@@ -20,7 +20,9 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
           "$JAVA_HOME_17_X64/bin/java" -version
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Install dependencies and build Main Net web assets
         run: |
