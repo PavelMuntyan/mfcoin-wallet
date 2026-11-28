@@ -35,7 +35,6 @@ jobs:
           NODE_ENV=production npm run build
       - name: Build and verify the signed release candidate
         env:
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
           MFC_ANDROID_KEYSTORE: ${{ runner.temp }}/mfcoin-wallet-release.jks
           MFC_ANDROID_STORE_PASSWORD: ${{ secrets.MFC_ANDROID_STORE_PASSWORD }}
           MFC_ANDROID_KEY_PASSWORD: ${{ secrets.MFC_ANDROID_KEY_PASSWORD }}
@@ -44,6 +43,7 @@ jobs:
           MFC_ANDROID_VERSION_SUFFIX: -rc
         run: |
           set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
           printf '%s' '${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$MFC_ANDROID_KEYSTORE"
           chmod 600 "$MFC_ANDROID_KEYSTORE"
           cd android
