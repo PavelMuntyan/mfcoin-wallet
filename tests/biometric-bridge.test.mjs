@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const biometric = require(`${process.env.MFC_TEST_BUILD}/biometric.cjs`);
+
+test('biometric API is absent outside the Android wrapper', async () => {
+  delete globalThis.MFCoinBiometric;
+  assert.deepEqual(await biometric.getBiometricStatus(), { supported: false, available: false, enabled: false });
+});
+
+test('Android bridge enables, unlocks and disables biometrics without browser storage', async () => {
+  let configuredPassword = '';
+  let disabled = false;
+  globalThis.MFCoinBiometric = {
+    getStatus() {
+      return JSON.stringify({ available: true, enabled: Boolean(configuredPassword) });
+    },
+    enable(password, callbackId) {
+      configuredPassword = password;
+      globalThis.MFCoinBiometricCallback(callbackId, JSON.stringify({ ok: true }));
+    },
+    unlock(callbackId) {
+      globalThis.MFCoinBiometricCallback(callbackId, JSON.stringify({ ok: true, password: configuredPassword }));
+    },
+    disable() {
+      configuredPassword = '';
+      disabled = true;
+    }
+  };
+  assert.deepEqual(await biometric.getBiometricStatus(), { supported: true, available: true, enabled: false });
+  await biometric.enableBiometric('correct horse battery staple');
+  assert.equal((await biometric.getBiometricStatus()).enabled, true);
+  assert.equal(await biometric.requestBiometricUnlock(), 'correct horse battery staple');
+  biometric.disableBiometric();
+  assert.equal(disabled, true);
+  assert.equal((await biometric.getBiometricStatus()).enabled, false);
+});
+
+test('Android bridge surfaces authentication failures', async () => {
+  globalThis.MFCoinBiometric = {
+    getStatus() { return JSON.stringify({ available: true, enabled: true }); },
+    enable(_password, _callbackId) { throw new Error('not used'); },
+    unlock(callbackId) {
+      globalThis.MFCoinBiometricCallback(callbackId, JSON.stringify({ ok: false, error: 'Biometric authentication was cancelled' }));
+    },
+    disable() {}
+  };
+  await assert.rejects(biometric.requestBiometricUnlock(), /cancelled/);
+});

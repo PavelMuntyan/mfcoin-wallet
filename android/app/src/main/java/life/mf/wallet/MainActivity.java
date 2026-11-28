@@ -1,6 +1,7 @@
 package life.mf.wallet;
 
-import android.app.Activity;
+import androidx.fragment.app.FragmentActivity;
+
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -15,7 +16,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends FragmentActivity {
     private FrameLayout rootView;
     private WebView webView;
 
@@ -28,6 +29,7 @@ public final class MainActivity extends Activity {
         rootView = new FrameLayout(this);
         rootView.setBackgroundColor(Color.rgb(11, 13, 10));
         webView = new WebView(this);
+        webView.addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric");
         webView.setBackgroundColor(Color.rgb(11, 13, 10));
         rootView.addView(webView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 

@@ -1,6 +1,8 @@
 # Android wallet
 
-The Android application wraps the same wallet logic as the browser extension. `src/web/chrome-shim.ts` adapts extension storage and runtime messaging to the web build; secrets remain encrypted by the existing wallet vault. The native wrapper has only the `INTERNET` permission, disables backups and WebView debugging, and opens external links in the browser.
+The Android application wraps the same wallet logic as the browser extension. `src/web/chrome-shim.ts` adapts extension storage and runtime messaging to the web build; secrets remain encrypted by the existing wallet vault. The native wrapper requests `INTERNET` and `USE_BIOMETRIC`, disables backups and WebView debugging, and opens external links in the browser.
+
+Biometric unlock is optional and requires Class 3 fingerprint or face authentication. After a successful password login, the user can opt in on the unlock screen. Android Keystore encrypts the wallet password with an AES-GCM key that requires fresh biometric authentication for every decryption. The encrypted credential stays in private app storage, is excluded from backups and can be disabled in Settings. Changing the enrolled biometrics invalidates the key; the original wallet password always remains available.
 
 The current APK is a **test build signed with the local Android debug key**. It is suitable for installation and testing, not for Play Store publication. A production release requires a separately protected signing key and a release signing configuration.
 
@@ -31,4 +33,4 @@ MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1b
 NODE_ENV=production npm run build
 ```
 
-Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.6.7-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
+Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.6.8-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.

@@ -14,7 +14,8 @@ try {
       'src/background/explorer-validation.ts',
       'src/background/asset-history.ts',
       'src/ui/format.ts',
-      'src/web/chrome-shim.ts'
+      'src/web/chrome-shim.ts',
+      'src/web/biometric.ts'
     ],
     outdir: output,
     entryNames: '[name]',

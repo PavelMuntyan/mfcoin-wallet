@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { PublicAccount, SecretFormat, WalletState } from '../shared/accounts';
+import { disableBiometric, getBiometricStatus, type BiometricStatus } from '../web/biometric';
 
 interface Props {
   account: PublicAccount;
@@ -22,6 +23,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
 
   useEffect(() => {
     setFormat(account.kind === 'seed' ? 'seedPhrase' : 'privateKey');
@@ -32,6 +34,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     setShowDelete(false);
     setError('');
     setNotice('');
+    void getBiometricStatus().then(setBiometric);
   }, [account.id, account.kind]);
 
   useEffect(() => {
@@ -69,6 +72,18 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     }
   }
 
+  function disableBiometrics() {
+    setError('');
+    setNotice('');
+    try {
+      disableBiometric();
+      setBiometric({ ...biometric, enabled: false });
+      setNotice('Biometric unlock is disabled. Your wallet password is still required.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Unable to disable biometric unlock');
+    }
+  }
+
   async function remove(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -93,6 +108,15 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
       <div className="settings-content">
         <section>
           <h3>Security & backup</h3>
+          {biometric.supported && (
+            <div className="biometric-setting">
+              <div>
+                <h4>Biometric unlock</h4>
+                <p>{biometric.enabled ? 'Enabled on this device. The encrypted credential is protected by Android Keystore.' : biometric.available ? 'To enable biometrics, lock the wallet and select the biometric option during password login.' : 'No compatible biometric authentication is currently enrolled.'}</p>
+              </div>
+              {biometric.enabled && <button className="secondary-button" type="button" onClick={disableBiometrics}>Disable</button>}
+            </div>
+          )}
           {account.kind !== 'watchOnly' ? (
             <>
               <p>Export only in a private place. Anyone with this secret controls your funds. Screenshots, screen recordings, other applications and clipboard history can expose it.</p>

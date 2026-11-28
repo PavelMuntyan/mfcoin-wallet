@@ -1,6 +1,7 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { WalletState } from '../shared/accounts';
+import { enableBiometric, getBiometricStatus, requestBiometricUnlock, type BiometricStatus } from '../web/biometric';
 
 interface Props {
   initialized: boolean;
@@ -12,6 +13,17 @@ export default function Onboarding({ initialized, onComplete }: Props) {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [useBiometric, setUseBiometric] = useState(false);
+  const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
+
+  useEffect(() => {
+    if (!initialized) return;
+    let active = true;
+    void getBiometricStatus().then((status) => {
+      if (active) setBiometric(status);
+    });
+    return () => { active = false; };
+  }, [initialized]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -26,14 +38,36 @@ export default function Onboarding({ initialized, onComplete }: Props) {
     }
 
     setBusy(true);
+    let unlocked = false;
     try {
       const response = await sendWalletRequest({
         type: initialized ? 'wallet.unlock' : 'wallet.createPassword',
         request: { password }
       });
+      unlocked = true;
+      if (initialized && useBiometric) await enableBiometric(password);
+      setPassword('');
+      setConfirmation('');
       onComplete(response.state);
     } catch (caught) {
+      if (unlocked) await sendWalletRequest({ type: 'wallet.lock' }).catch(() => undefined);
       setError(caught instanceof Error ? caught.message : 'Unable to unlock wallet');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlockWithBiometrics() {
+    setBusy(true);
+    setError('');
+    try {
+      const credential = await requestBiometricUnlock();
+      const response = await sendWalletRequest({ type: 'wallet.unlock', request: { password: credential } });
+      onComplete(response.state);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Biometric unlock failed. Use your password');
+      const status = await getBiometricStatus();
+      setBiometric(status);
     } finally {
       setBusy(false);
     }
@@ -45,9 +79,15 @@ export default function Onboarding({ initialized, onComplete }: Props) {
       <h1>{initialized ? 'Unlock your wallet.' : 'Create a strong password.'}</h1>
       <p className="intro">
         {initialized
-          ? 'Enter your password to decrypt your accounts on this device.'
+          ? 'Use biometrics or enter your password to decrypt your accounts on this device.'
           : 'This password encrypts your seed phrases and private keys. It cannot be recovered by MF Life.'}
       </p>
+      {initialized && biometric.enabled && (
+        <button className="secondary-button biometric-unlock" type="button" onClick={unlockWithBiometrics} disabled={busy}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a9 9 0 0 0-9 9m9-6a6 6 0 0 0-6 6m6-3a3 3 0 0 0-3 3c0 4-2 6-2 6m5-12a6 6 0 0 1 6 6m-9 3c0 3-1 5-2 7m5-10c0 4-1 7-2 9m5-15a9 9 0 0 1 3 6m-6 0c0 4-1 7-2 9m5-9c0 3-1 6-2 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+          {busy ? 'Please wait…' : 'Unlock with biometrics'}
+        </button>
+      )}
       <form className="form-stack" onSubmit={submit}>
         <label>
           Password
@@ -74,9 +114,15 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             />
           </label>
         )}
+        {initialized && biometric.available && !biometric.enabled && (
+          <label className="biometric-option">
+            <input type="checkbox" checked={useBiometric} onChange={(event) => setUseBiometric(event.target.checked)} />
+            <span>Enable biometric unlock after this password login</span>
+          </label>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button" type="submit" disabled={busy}>
-          {busy ? 'Please wait…' : initialized ? 'Unlock' : 'Create password'}
+          {busy ? 'Please wait…' : initialized ? 'Unlock with password' : 'Create password'}
         </button>
       </form>
     </section>

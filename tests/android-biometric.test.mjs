@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const manifest = readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+const gradle = readFileSync('android/app/build.gradle', 'utf8');
+const activity = readFileSync('android/app/src/main/java/life/mf/wallet/MainActivity.java', 'utf8');
+const bridge = readFileSync('android/app/src/main/java/life/mf/wallet/BiometricUnlock.java', 'utf8');
+const onboarding = readFileSync('src/ui/Onboarding.tsx', 'utf8');
+const settings = readFileSync('src/ui/SettingsPanel.tsx', 'utf8');
+
+test('Android wallet uses strong biometric authentication with password fallback', () => {
+  assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'));
+  assert.ok(manifest.includes('android.permission.INTERNET'));
+  assert.ok(gradle.includes("androidx.biometric:biometric:1.1.0"));
+  assert.ok(gradle.includes("versionName '0.6.8'"));
+  assert.ok(activity.includes('extends FragmentActivity'));
+  assert.ok(activity.includes('addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric")'));
+  assert.ok(bridge.includes('BiometricManager.Authenticators.BIOMETRIC_STRONG'));
+  assert.ok(bridge.includes('setNegativeButtonText("Use password")'));
+  assert.ok(onboarding.includes('Unlock with password'));
+  assert.ok(onboarding.includes('requestBiometricUnlock'));
+});
+
+test('biometric credential is encrypted by an authentication-bound Android Keystore key', () => {
+  assert.ok(bridge.includes('KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")'));
+  assert.ok(bridge.includes('Cipher.getInstance("AES/GCM/NoPadding")'));
+  assert.ok(bridge.includes('.setUserAuthenticationRequired(true)'));
+  assert.ok(bridge.includes('.setUserAuthenticationValidityDurationSeconds(-1)'));
+  assert.ok(bridge.includes('.setInvalidatedByBiometricEnrollment(true)'));
+  assert.ok(bridge.includes('new BiometricPrompt.CryptoObject(cipher)'));
+  assert.ok(bridge.includes('file:///android_asset/'));
+  assert.ok(!bridge.includes('putString("password"'));
+  assert.ok(!bridge.includes('MODE_WORLD'));
+  assert.ok(!bridge.includes('Log.'));
+});
+
+test('biometric unlock is opt-in and can be disabled from wallet settings', () => {
+  assert.ok(onboarding.includes('Enable biometric unlock after this password login'));
+  assert.ok(onboarding.includes('enableBiometric(password)'));
+  assert.ok(settings.includes('disableBiometric()'));
+  assert.ok(settings.includes('Biometric unlock'));
+});
