@@ -142,6 +142,17 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   const assetId = parseAssetId(input.assetId);
   const metadata = await assetMetadata(api, assetId);
   const amount = parseAssetAmount(input.amount || '', metadata.decimals);
+  if (input.operation === 'burn') {
+    const [account, extrinsic] = await Promise.all([
+      (api.query.assets as any).account!(assetId, sender),
+      (api.tx.assets as any).burn!(assetId, sender, amount)
+    ]);
+    const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
+    if (balance < amount) throw new Error('Insufficient asset balance');
+    const fee = await paymentFee(extrinsic, sender);
+    const native = await nativePreview(sender, fee);
+    return { operation: 'burn', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+  }
   if (input.operation === 'mint') {
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can mint');
     if (metadata.supply + amount > MAX_U128) throw new Error('Mint exceeds the asset supply range');
@@ -308,12 +319,14 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     const createFee = await paymentFee(create, account.accountId);
     const createOutcome = await signStage(api, pair, create, base, createFee);
     const current = (await readHistory()).find((entry) => entry.id === id)!;
-    if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, stage: 'create' };
-    return { operation: 'create', assetId: preview.assetId, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
+    if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, stage: 'create' };
+    return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
   }
   const extrinsic = preview.operation === 'mint'
     ? (api.tx.assets as any).mint!(preview.assetId, account.accountId, BigInt(preview.amount))
-    : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
+    : preview.operation === 'burn'
+      ? (api.tx.assets as any).burn!(preview.assetId, account.accountId, BigInt(preview.amount))
+      : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
   const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, stage: 'operation' };
 }
@@ -443,7 +456,7 @@ export async function getAssets(accountId: string): Promise<AssetBalances> {
 }
 
 function mapExplorerEvent(event: any, accountId: string): AssetHistoryEntry {
-  const operation: AssetOperation = event.kind === 'created' ? 'create' : event.kind === 'mint' ? 'mint' : event.kind === 'transfer' ? 'transfer' : 'create';
+  const operation: AssetOperation = event.kind === 'created' ? 'create' : event.kind === 'mint' ? 'mint' : event.kind === 'burn' ? 'burn' : event.kind === 'transfer' ? 'transfer' : 'create';
   return {
     id: `asset-${event.id}`,
     accountId,

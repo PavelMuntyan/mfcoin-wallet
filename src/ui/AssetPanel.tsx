@@ -8,7 +8,8 @@ import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network'
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
   { id: 'create', label: 'Create' },
   { id: 'transfer', label: 'Send' },
-  { id: 'mint', label: 'Mint' }
+  { id: 'mint', label: 'Mint' },
+  { id: 'burn', label: 'Burn' }
 ];
 
 function historyTitle(entry: AssetHistoryEntry): string {

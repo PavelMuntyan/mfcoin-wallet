@@ -3,7 +3,7 @@
   "name": "MFCoin Wallet",
   "short_name": "MFCoin",
   "description": "A minimal, security-first wallet for MFCoin.",
-  "version": "0.6.8",
+  "version": "0.7.0",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "sidePanel"],
   "side_panel": {
@@ -28,6 +28,20 @@
     "48": "images/mfcoin-48.png",
     "128": "images/mfcoin-128.png"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://mf.life/*"],
+      "js": ["content-inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://mf.life/*"],
+      "js": ["content-bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https://mf.life wss://mf.life"
   }

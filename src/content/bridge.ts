@@ -1,0 +1,12 @@
+const METHODS = new Set(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata']);
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window || event.origin !== window.location.origin) return;
+  const message = event.data;
+  if (!message || message.source !== 'mfcoin-wallet-request' || typeof message.id !== 'string' || !METHODS.has(message.method)) return;
+  void chrome.runtime.sendMessage({ type: 'dapp.request', request: { origin: window.location.origin, method: message.method, params: message.params } }).then(response => {
+    window.postMessage({ source: 'mfcoin-wallet-response', id: message.id, result: response?.ok ? response.data : undefined, error: response?.ok ? undefined : response?.error || 'Wallet request failed' }, window.location.origin);
+  }).catch(error => {
+    window.postMessage({ source: 'mfcoin-wallet-response', id: message.id, error: error instanceof Error ? error.message : 'Wallet request failed' }, window.location.origin);
+  });
+});

@@ -64,6 +64,28 @@ await Promise.all([
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
+  }),
+  build({
+    entryPoints: ['src/content/inject.ts'],
+    outfile: 'build/content-inject.js',
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: ['chrome111'],
+    minify: production,
+    sourcemap: !production,
+    logLevel: 'info'
+  }),
+  build({
+    entryPoints: ['src/content/bridge.ts'],
+    outfile: 'build/content-bridge.js',
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: ['chrome111'],
+    minify: production,
+    sourcemap: !production,
+    logLevel: 'info'
   })
 ]);
 

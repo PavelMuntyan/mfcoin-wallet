@@ -15,7 +15,8 @@ try {
       'src/background/asset-history.ts',
       'src/ui/format.ts',
       'src/web/chrome-shim.ts',
-      'src/web/biometric.ts'
+      'src/web/biometric.ts',
+      'tests/dapp-test-api.ts'
     ],
     outdir: output,
     entryNames: '[name]',
@@ -27,8 +28,8 @@ try {
     logLevel: 'error'
   });
   const tests = readdirSync('tests').filter((file) => file.endsWith('.test.mjs')).map((file) => join('tests', file));
-  const result = spawnSync(process.execPath, ['--test', ...tests], {
-    env: { ...process.env, MFC_TEST_BUILD: output },
+  const result = spawnSync(process.execPath, ['--test', '--test-force-exit', ...tests], {
+    env: { ...process.env, MFC_TEST_BUILD: output, MFCOIN_LOCK_TIMEOUT_MS: '1000' },
     stdio: 'inherit'
   });
   process.exitCode = result.status ?? 1;

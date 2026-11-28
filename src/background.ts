@@ -1,9 +1,11 @@
 import type { AccountRequest, AccountResponse, WalletState } from './shared/accounts';
 import type { ChainRequest, ChainResponse } from './shared/chain';
+import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, transfer } from './background/chain';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
 import { createVault, lockVault, unlockVault } from './background/vault';
+import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
   try {
@@ -109,14 +111,35 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
   }
 }
 
-chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest, sender, sendResponse) => {
+async function handleDapp(request: DappRequest, senderUrl?: string): Promise<DappResponse<unknown>> {
+  try {
+    return { ok: true, data: await handleDappRequest(request, senderUrl) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Provider request failed' };
+  }
+}
+
+async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknown>> {
+  try {
+    if (request.type === 'dapp.getPending') return { ok: true, data: await getPendingDappRequest(request.request.id) };
+    return { ok: true, data: await resolveDappRequest(request.request.id, request.request.approved, request.request.accountId) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Confirmation failed' };
+  }
+}
+
+chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
     const response: AccountResponse = { ok: false, error: 'Untrusted sender' };
     sendResponse(response);
     return false;
   }
 
-  if (request.type.startsWith('chain.')) {
+  if (request.type === 'dapp.request') {
+    void handleDapp(request.request, sender.url).then(sendResponse);
+  } else if (request.type.startsWith('dapp.')) {
+    void handleDappUi(request as DappUiRequest).then(sendResponse);
+  } else if (request.type.startsWith('chain.')) {
     void handleChain(request as ChainRequest).then(sendResponse);
   } else {
     void handle(request as AccountRequest).then(sendResponse);

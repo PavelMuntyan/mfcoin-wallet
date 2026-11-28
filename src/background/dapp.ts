@@ -1,0 +1,169 @@
+import type { DappMethod, DappPermission, DappRequest, PendingDappRequest } from '../shared/dapp';
+import type { AssetOperationInput } from '../shared/chain';
+import { getAccountById, getState } from './accounts';
+import { isUnlocked } from './vault';
+import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
+import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
+
+const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
+const ALLOWED_ORIGINS = new Set(['https://mf.life']);
+const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata']);
+const pending = new Map<string, PendingDappRequest & { windowId?: number }>();
+
+function storageGet<T>(key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(key, (values: Record<string, unknown>) => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error(error.message)) : resolve(values[key] as T | undefined);
+    });
+  });
+}
+
+function storageSet(values: Record<string, unknown>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set(values, () => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error(error.message)) : resolve();
+    });
+  });
+}
+
+async function readPermissions(): Promise<DappPermission[]> {
+  return (await storageGet<DappPermission[]>(PERMISSIONS_KEY)) || [];
+}
+
+async function savePermission(permission: DappPermission): Promise<void> {
+  const permissions = (await readPermissions()).filter(candidate => candidate.origin !== permission.origin);
+  permissions.push(permission);
+  await storageSet({ [PERMISSIONS_KEY]: permissions });
+}
+
+async function removePermission(origin: string): Promise<void> {
+  await storageSet({ [PERMISSIONS_KEY]: (await readPermissions()).filter(permission => permission.origin !== origin) });
+}
+
+function assertOrigin(origin: string): void {
+  if (!ALLOWED_ORIGINS.has(origin)) throw new Error('This site is not allowed to use the MFC wallet provider');
+}
+
+async function currentAccount() {
+  const state = await getState();
+  const account = state.accounts.find(candidate => candidate.id === state.currentAccountId) || state.accounts[0];
+  if (!account) throw new Error('Create a wallet account first');
+  if (account.kind === 'watchOnly') throw new Error('A signing account is required');
+  return account;
+}
+
+async function permittedAccount(origin: string) {
+  assertOrigin(origin);
+  if (!isUnlocked()) throw new Error('Unlock the wallet to continue');
+  const permission = (await readPermissions()).find(candidate => candidate.origin === origin);
+  if (!permission || permission.network !== WALLET_NETWORK) throw new Error('Connect this site in MFCoin Wallet first');
+  const account = await getAccountById(permission.accountId);
+  if (!account) {
+    await removePermission(origin);
+    throw new Error('The connected account no longer exists');
+  }
+  if (account.kind === 'watchOnly') throw new Error('The connected account cannot sign');
+  return account;
+}
+
+function publicAccount(account: Awaited<ReturnType<typeof currentAccount>>) {
+  return { id: account.id, accountId: account.accountId, address: account.address, name: account.name, kind: account.kind, network: account.network, createdAt: account.createdAt };
+}
+
+function openPending(request: PendingDappRequest): Promise<unknown> {
+  pending.set(request.id, request);
+  return new Promise((resolve, reject) => {
+    const route = request.kind === 'connect' ? 'connect' : 'sign';
+    chrome.windows.create({ url: chrome.runtime.getURL(`index.html#/dapp/${route}/${request.id}`), type: 'popup', width: 440, height: 680 }, (window) => {
+      const error = chrome.runtime.lastError;
+      if (error || !window?.id) {
+        pending.delete(request.id);
+        reject(new Error(error?.message || 'Unable to open wallet confirmation'));
+        return;
+      }
+      const current = pending.get(request.id)!;
+      current.windowId = window.id;
+      current.resolve = resolve;
+      current.reject = reject;
+    });
+  });
+}
+
+export async function getPendingDappRequest(id: string): Promise<PendingDappRequest> {
+  const request = pending.get(id);
+  if (!request) throw new Error('Confirmation request expired or was already handled');
+  const { resolve: _resolve, reject: _reject, windowId: _windowId, ...publicRequest } = request;
+  return publicRequest;
+}
+
+export async function resolveDappRequest(id: string, approved: boolean, accountId?: string): Promise<unknown> {
+  const request = pending.get(id);
+  if (!request) throw new Error('Confirmation request expired or was already handled');
+  pending.delete(id);
+  try {
+    if (!approved) throw new Error('User rejected the request');
+    if (request.kind === 'connect') {
+      const account = accountId ? await getAccountById(accountId) : request.account;
+      if (!account || account.kind === 'watchOnly') throw new Error('A signing account is required');
+      await savePermission({ origin: request.origin, accountId: account.id, network: WALLET_NETWORK, createdAt: Date.now() });
+      const result = [publicAccount(account)];
+      request.resolve?.(result);
+      return result;
+    }
+    const result = request.metadataId
+      ? await submitPendingMetadata(request.account.id, request.metadataId, request.preview!.fee)
+      : await submitAssetOperation(request.account.id, request.input!, request.preview!.fee);
+    request.resolve?.(result);
+    return result;
+  } catch (error) {
+    request.reject?.(error instanceof Error ? error : new Error('Wallet request failed'));
+    throw error;
+  }
+}
+
+export async function handleDappRequest(request: DappRequest, senderUrl?: string): Promise<unknown> {
+  assertOrigin(request.origin);
+  if (!senderUrl || new URL(senderUrl).origin !== request.origin) throw new Error('Provider origin mismatch');
+  if (!METHODS.has(request.method)) throw new Error('Unsupported provider method');
+  if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: [...METHODS] };
+  if (request.method === 'mfc_getAccounts') {
+    if (!isUnlocked()) return [];
+    const permission = (await readPermissions()).find(candidate => candidate.origin === request.origin);
+    if (!permission) return [];
+    const account = await permittedAccount(request.origin);
+    return [publicAccount(account)];
+  }
+  if (request.method === 'mfc_disconnect') {
+    await removePermission(request.origin);
+    return true;
+  }
+  if (request.method === 'mfc_requestAccounts') {
+    if (await readPermissions().then(permissions => permissions.some(permission => permission.origin === request.origin))) return [publicAccount(await permittedAccount(request.origin))];
+    const account = await currentAccount();
+    return openPending({ id: crypto.randomUUID(), kind: 'connect', origin: request.origin, account });
+  }
+  const account = await permittedAccount(request.origin);
+  if (request.method === 'mfc_submitTokenMetadata') {
+    const historyId = (request.params as { historyId?: string })?.historyId;
+    if (!historyId) throw new Error('A metadata history ID is required');
+    const preview = await previewPendingMetadata(account.id, historyId);
+    return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, metadataId: historyId, preview });
+  }
+  const input = request.params as AssetOperationInput;
+  const preview = await previewAssetOperation(account.accountId, input);
+  if (request.method === 'mfc_previewTokenOperation') return preview;
+  return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, input, preview });
+}
+
+if (chrome.windows?.onRemoved) {
+  chrome.windows.onRemoved.addListener(windowId => {
+    for (const [id, request] of pending) {
+      if (request.windowId === windowId) {
+        pending.delete(id);
+        request.reject?.(new Error('Confirmation window was closed'));
+      }
+    }
+  });
+}

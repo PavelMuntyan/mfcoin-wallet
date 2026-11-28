@@ -1,6 +1,6 @@
 # MFCoin Wallet
 
-A lightweight, English-only, non-custodial browser wallet for the MFCoin community. The trusted core intentionally excludes dApp connectivity and unrelated chains.
+A lightweight, English-only, non-custodial browser wallet for the MFCoin community. The trusted core supports MFChain and a narrowly restricted MF Tokens provider, not unrelated chains or arbitrary dApps.
 
 ## Security boundaries
 
@@ -11,7 +11,8 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Secret export and account deletion require the wallet password. Revealed secrets disappear after 10 seconds.
 - Watch-only accounts cannot sign or export a private key, including direct background calls.
 - Public-key verification before signing, pinned genesis checks on every new chain operation, and recipient-network validation.
-- No content scripts, injected providers, `tabs` permission, website signing, telemetry or remote configuration.
+- Two content scripts run only on `https://mf.life`. Account sharing requires explicit approval, and every asset operation requires separate wallet confirmation. No arbitrary signing, seed phrase, private key or automatic transaction is exposed.
+- No `tabs` permission, telemetry or remote configuration.
 
 ## Implemented
 
@@ -24,6 +25,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Explorer-backed incoming and outgoing history with rewards, fees, 30-event pages and links to finalized blocks and transactions. Responses are schema-validated; Explorer outages fall back to a clearly marked local-only view.
 - Native community-asset balances and 30-event account history. Assets are always marked unverified and identified by ID. Create and metadata are reviewed and signed separately, with an explicit retry after failed or expired metadata.
 - Asset operations revalidate the account, network, public key, genesis, issuer or balance and a user-approved fee cap in the background. Pending operations are bounded by their mortal expiry and never rebroadcast automatically.
+- The MF Tokens provider supports create, metadata, mint, transfer and burn. Creation preserves its history ID through create → metadata → initial mint to prevent duplicate assets.
 - Settings with password-gated seed/private-key export, timed reveal, clipboard copy and account deletion.
 - One-click copying of the public 32-byte AccountId (Hex) for mining, alongside the canonical receive address and without exposing account secrets.
 - MF Life visual language, dark theme by default and a light-theme toggle.
@@ -31,7 +33,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 
 ## Deliberately deferred
 
-- dApp connections and external signing.
+- Arbitrary dApp connections and arbitrary external signing.
 - EVM, TON, Cardano, Bitcoin and unrelated chains.
 - Swaps until a reviewed protocol or pallet exists.
 - Hardware wallets, proxies and advanced multisig workflows.
@@ -48,21 +50,4 @@ Requires Node.js 20.20 or newer.
 npm ci
 npm run typecheck
 npm test
-NODE_ENV=production npm run build
 ```
-
-The extension is generated in `build/`. Load that directory through `chrome://extensions` in developer mode. The default production manifest contains only `wss://mf.life/ws` connectivity and no localhost permissions.
-
-For a local devnet, set `MFCOIN_RPC_URL`, `MFCOIN_GENESIS_HASH` and optionally `MFCOIN_FINALITY_TIMEOUT_MS`, `MFCOIN_LOCK_TIMEOUT_MS` or `MFCOIN_EXPLORER_URL` before building. Localhost permissions are added only when the configured RPC URL is local.
-
-The default build remains pinned to Testnet 115 and preserves the existing storage keys. A Main Net build requires `MFCOIN_NETWORK=mainnet`, `MFCOIN_RPC_URL`, `MFCOIN_GENESIS_HASH`, `MFCOIN_EXPLORER_URL` and `MFCOIN_EXPLORER_WEB_URL`; it uses `mfcx` addresses, separate vault/account/history storage and a separate `mfcoin-wallet-chrome-mainnet-VERSION.zip` package. Use only the reviewed Main Net genesis hash and public production endpoints from `ANDROID.md`.
-
-The PWA build is generated in `dist-web/`. For the Android WebView wrapper and APK instructions, see [ANDROID.md](ANDROID.md).
-
-## Verification
-
-`npm test` covers mortal-expiry bounds, cross-history pending detection, exclusive account locks, explicit metadata requirements and malformed Explorer responses. TypeScript and production builds pass. `npm audit --omit=dev` reports no known vulnerabilities.
-
-## License
-
-Released into the public domain under [The Unlicense](LICENSE).

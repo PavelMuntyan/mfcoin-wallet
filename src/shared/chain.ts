@@ -69,7 +69,7 @@ export interface AssetBalances {
   truncated: boolean;
 }
 
-export type AssetOperation = 'create' | 'transfer' | 'mint';
+export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn';
 
 export interface AssetOperationInput {
   operation: AssetOperation;
@@ -97,6 +97,7 @@ export interface AssetPreview {
 export interface AssetResult {
   operation: AssetOperation;
   assetId: number;
+  historyId?: string;
   hash: string;
   blockHash: string | null;
   status: AssetTransferStatus;

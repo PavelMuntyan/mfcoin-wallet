@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { sendWalletRequest } from './ui/api';
 import Onboarding from './ui/Onboarding';
 import AccountDashboard from './ui/AccountDashboard';
+import DappRequestPanel from './ui/DappRequestPanel';
 import type { WalletState } from './shared/accounts';
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('mfcoin.theme') === 'light' ? 'light' : 'dark');
   const [state, setState] = useState<WalletState>();
   const [error, setError] = useState('');
+  const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign)\/([a-z0-9-]+)$/)?.[1];
 
   useEffect(() => {
     sendWalletRequest({ type: 'wallet.getState' })
@@ -44,7 +46,7 @@ export default function App() {
           <strong className="brand-version">2.0</strong>
         </a>
         <div className="topbar-actions">
-          {supportsSidePanel && (
+          {supportsSidePanel && !dappId && (
             <button className="side-panel-button" type="button" onClick={openSidePanel} title="Open in browser side panel" aria-label="Open wallet in browser side panel">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 8h6M15 12h6M15 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg>
             </button>
@@ -61,6 +63,8 @@ export default function App() {
         <p className="intro">Initializing wallet…</p>
       ) : !state.unlocked ? (
         <Onboarding initialized={state.initialized} onComplete={setState} />
+      ) : dappId ? (
+        <DappRequestPanel id={dappId} state={state} />
       ) : (
         <AccountDashboard state={state} onChange={setState} onLock={lock} />
       )}
