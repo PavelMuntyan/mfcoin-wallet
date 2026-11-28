@@ -16,7 +16,7 @@ WORK=$(mktemp -d)
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
 chmod 700 "$WORK"
-gh run download "$RUN_ID" --name android-wallet-release-key-encrypted --dir "$WORK/artifact"
+gh run download "$RUN_ID" --repo PavelMuntyan/mf-life --name android-wallet-release-key-encrypted --dir "$WORK/artifact"
 openssl pkeyutl -decrypt -inkey "$PRIVATE_KEY" \
   -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
   -in "$WORK/artifact/android-release-aes-key.enc" -out "$WORK/aes-key.bin"
