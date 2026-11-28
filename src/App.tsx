@@ -9,6 +9,7 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('mfcoin.theme') === 'light' ? 'light' : 'dark');
   const [state, setState] = useState<WalletState>();
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign)\/([a-z0-9-]+)$/)?.[1];
 
   useEffect(() => {
@@ -32,8 +33,14 @@ export default function App() {
     setTheme(next);
   }
 
+  function complete(nextState: WalletState, nextNotice = '') {
+    setNotice(nextNotice);
+    setState(nextState);
+  }
+
   async function lock() {
     const response = await sendWalletRequest({ type: 'wallet.lock' });
+    setNotice('');
     setState(response.state);
   }
 
@@ -59,10 +66,11 @@ export default function App() {
       </header>
 
       {error && <p className="form-error" role="alert">{error}</p>}
+      {notice && <p className="form-notice" role="status">{notice}</p>}
       {!state ? (
         <p className="intro">Initializing wallet…</p>
       ) : !state.unlocked ? (
-        <Onboarding initialized={state.initialized} onComplete={setState} />
+        <Onboarding initialized={state.initialized} onComplete={complete} />
       ) : dappId ? (
         <DappRequestPanel id={dappId} state={state} />
       ) : (

@@ -59,3 +59,16 @@ test('WebAuthn PRF requires an authenticator result', async () => {
   };
   await assert.rejects(enableWebAuthn('correct horse battery staple'), /PRF extension/);
 });
+
+test('WebAuthn rejects credential managers without extension results', async () => {
+  globalThis.PublicKeyCredential = {
+    async isUserVerifyingPlatformAuthenticatorAvailable() { return true; }
+  };
+  globalThis.navigator = {
+    credentials: {
+      async create() { return { rawId: new Uint8Array([1]) }; }
+    }
+  };
+  await assert.rejects(enableWebAuthn('correct horse battery staple'), /credential manager does not support the WebAuthn PRF extension/);
+  assert.equal(values.has('mfcoin.webauthn.credential.v1'), false);
+});

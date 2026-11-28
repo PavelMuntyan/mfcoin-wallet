@@ -5,7 +5,7 @@ import { enableBiometric, getBiometricStatus, requestBiometricUnlock, type Biome
 
 interface Props {
   initialized: boolean;
-  onComplete: (state: WalletState) => void;
+  onComplete: (state: WalletState, notice?: string) => void;
 }
 
 export default function Onboarding({ initialized, onComplete }: Props) {
@@ -38,19 +38,23 @@ export default function Onboarding({ initialized, onComplete }: Props) {
     }
 
     setBusy(true);
-    let unlocked = false;
     try {
       const response = await sendWalletRequest({
         type: initialized ? 'wallet.unlock' : 'wallet.createPassword',
         request: { password }
       });
-      unlocked = true;
-      if (initialized && useBiometric) await enableBiometric(password);
+      let biometricNotice = '';
+      if (initialized && useBiometric) {
+        try { await enableBiometric(password); }
+        catch (caught) {
+          const reason = caught instanceof Error ? caught.message : 'Unsupported authenticator';
+          biometricNotice = `Biometric unlock was not enabled: ${reason}. Your wallet is unlocked with the password.`;
+        }
+      }
       setPassword('');
       setConfirmation('');
-      onComplete(response.state);
+      onComplete(response.state, biometricNotice);
     } catch (caught) {
-      if (unlocked) await sendWalletRequest({ type: 'wallet.lock' }).catch(() => undefined);
       setError(caught instanceof Error ? caught.message : 'Unable to unlock wallet');
     } finally {
       setBusy(false);

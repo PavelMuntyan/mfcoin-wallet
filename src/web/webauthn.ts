@@ -55,6 +55,7 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 function prfBytes(credential: PrfCredential): Uint8Array {
+  if (typeof credential.getExtensionResults !== 'function') throw new Error('This credential manager does not support the WebAuthn PRF extension');
   const value = credential.getExtensionResults().prf?.results?.first;
   if (!value) throw new Error('This authenticator does not support the WebAuthn PRF extension');
   return new Uint8Array(value);

@@ -13,8 +13,8 @@ test('Android wallet uses strong biometric authentication with password fallback
   assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'));
   assert.ok(manifest.includes('android.permission.INTERNET'));
   assert.ok(gradle.includes("androidx.biometric:biometric:1.1.0"));
-  assert.ok(gradle.includes("versionName '0.7.2'"));
-  assert.ok(gradle.includes('versionCode 702'));
+  assert.ok(gradle.includes("versionName '0.7.3'"));
+  assert.ok(gradle.includes('versionCode 703'));
   assert.ok(activity.includes('extends FragmentActivity'));
   assert.ok(activity.includes('addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric")'));
   assert.ok(bridge.includes('BiometricManager.Authenticators.BIOMETRIC_STRONG'));
@@ -41,4 +41,12 @@ test('biometric unlock is opt-in and can be disabled from wallet settings', () =
   assert.ok(onboarding.includes('enableBiometric(password)'));
   assert.ok(settings.includes('disableBiometric()'));
   assert.ok(settings.includes('Biometric unlock'));
+});
+
+test('password unlock is preserved when optional biometric setup fails', () => {
+  assert.ok(onboarding.includes('try { await enableBiometric(password); }'));
+  assert.ok(onboarding.includes('onComplete(response.state, biometricNotice)'));
+  assert.ok(!onboarding.includes("type: 'wallet.lock'"));
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.ok(app.includes('{notice && <p className="form-notice" role="status">{notice}</p>}'));
 });
