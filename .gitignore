@@ -15,3 +15,4 @@ android/app/src/main/assets/
 .DS_Store
 .env
 .env.*
+.visual-check/

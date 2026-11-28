@@ -2,9 +2,23 @@ plugins {
     id 'com.android.application'
 }
 
+def keystorePath = System.getenv('MFC_ANDROID_KEYSTORE')
+def hasReleaseSigning = keystorePath && System.getenv('MFC_ANDROID_STORE_PASSWORD') && System.getenv('MFC_ANDROID_KEY_PASSWORD') && System.getenv('MFC_ANDROID_KEY_ALIAS')
+
 android {
     namespace 'life.mf.wallet'
     compileSdk 35
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('MFC_ANDROID_STORE_PASSWORD')
+                keyAlias System.getenv('MFC_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('MFC_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
 
     defaultConfig {
         applicationId 'life.mf.wallet'
@@ -17,6 +31,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            applicationIdSuffix System.getenv('MFC_ANDROID_APPLICATION_ID_SUFFIX') ?: ''
+            versionNameSuffix System.getenv('MFC_ANDROID_VERSION_SUFFIX') ?: ''
+            if (hasReleaseSigning) signingConfig signingConfigs.release
         }
     }
 
@@ -37,6 +54,15 @@ tasks.register('syncWebAssets', Sync) {
     }
 }
 preBuild.dependsOn(syncWebAssets)
+
+tasks.register('validateReleaseSigning') {
+    doLast {
+        if (!hasReleaseSigning) {
+            throw new GradleException('Release signing requires MFC_ANDROID_KEYSTORE, MFC_ANDROID_STORE_PASSWORD, MFC_ANDROID_KEY_ALIAS and MFC_ANDROID_KEY_PASSWORD')
+        }
+    }
+}
+tasks.named('preReleaseBuild').configure { dependsOn validateReleaseSigning }
 
 dependencies {
     implementation 'androidx.biometric:biometric:1.1.0'

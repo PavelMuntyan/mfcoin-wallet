@@ -34,3 +34,18 @@ NODE_ENV=production npm run build
 ```
 
 Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.6.8-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
+
+## Signed release candidates
+
+The `release` build type never falls back to the Android debug key. It requires all of these environment variables:
+
+```sh
+MFC_ANDROID_KEYSTORE=/protected/path/mfcoin-wallet-release.jks
+MFC_ANDROID_STORE_PASSWORD=...
+MFC_ANDROID_KEY_ALIAS=mfcoin-wallet
+MFC_ANDROID_KEY_PASSWORD=...
+```
+
+PKCS12 uses one password for the store and private key, so `MFC_ANDROID_STORE_PASSWORD` and `MFC_ANDROID_KEY_PASSWORD` must match. `preReleaseBuild` fails when any signing input is absent. Keystores and passwords are excluded from Git and must be supplied through the protected production environment.
+
+The manual GitHub workflow **Build signed Android release candidate** builds `life.mf.wallet.candidate` with version suffix `-rc`, verifies APK Signature v2 and publishes the APK only as a private workflow artifact. The `.candidate` application ID can coexist with the debug wallet during device testing. Final production distribution uses `life.mf.wallet` without those suffixes and is not approved until device checks and a separate publication decision are complete.
