@@ -62,7 +62,9 @@ tasks.register('validateReleaseSigning') {
         }
     }
 }
-tasks.named('preReleaseBuild').configure { dependsOn validateReleaseSigning }
+afterEvaluate {
+    tasks.named('preReleaseBuild').configure { dependsOn validateReleaseSigning }
+}
 
 dependencies {
     implementation 'androidx.biometric:biometric:1.1.0'
