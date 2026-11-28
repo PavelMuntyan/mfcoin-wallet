@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const values = new Map();
+globalThis.localStorage = {
+  getItem(key) { return values.has(key) ? values.get(key) : null; },
+  setItem(key, value) { values.set(key, String(value)); },
+  removeItem(key) { values.delete(key); }
+};
+const { installWebChrome } = require(`${process.env.MFC_TEST_BUILD}/chrome-shim.cjs`);
+installWebChrome();
 const biometric = require(`${process.env.MFC_TEST_BUILD}/biometric.cjs`);
 
 test('biometric API is absent outside the Android wrapper', async () => {

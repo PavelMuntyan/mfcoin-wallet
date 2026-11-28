@@ -76,18 +76,19 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
   pending.set(request.id, request);
   return new Promise((resolve, reject) => {
     const route = request.kind === 'connect' ? 'connect' : 'sign';
-    chrome.windows.create({ url: chrome.runtime.getURL(`index.html#/dapp/${route}/${request.id}`), type: 'popup', width: 440, height: 680 }, (window) => {
-      const error = chrome.runtime.lastError;
-      if (error || !window?.id) {
-        pending.delete(request.id);
-        reject(new Error(error?.message || 'Unable to open wallet confirmation'));
-        return;
-      }
-      const current = pending.get(request.id)!;
-      current.windowId = window.id;
-      current.resolve = resolve;
-      current.reject = reject;
-    });
+    const path = `sidepanel.html#/dapp/${route}/${request.id}`;
+    const current = pending.get(request.id)!;
+    current.resolve = resolve;
+    current.reject = reject;
+    const fallbackToTab = async () => {
+      const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
+      current.windowId = tab.windowId;
+    };
+    if (chrome.sidePanel?.open) {
+      void chrome.windows.getCurrent().then(window => chrome.sidePanel.open({ windowId: window.id, path } as chrome.sidePanel.OpenOptions & { path: string })).catch(fallbackToTab);
+    } else {
+      void fallbackToTab();
+    }
   });
 }
 

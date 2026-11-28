@@ -27,7 +27,7 @@ export function installWebChrome(): void {
       return lastError;
     },
     getManifest() {
-      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.0' };
+      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.1' };
     },
     onMessage: {
       addListener(next: MessageListener) {

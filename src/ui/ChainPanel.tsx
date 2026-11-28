@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
-import { formatMfc, shortHash } from './format';
+import { formatMfc, formatMfcBalance, shortHash } from './format';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import type { PublicAccount, WalletState } from '../shared/accounts';
@@ -166,7 +166,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       {account.network === WALLET_NETWORK && (
         <div className="balance-line">
           <div className="balance-topline"><span>Available</span><button className="text-button" type="button" onClick={() => loadBalance()}>Refresh</button></div>
-          <strong className="balance-value">{balance ? formatMfc(balance) : 'Loading…'}</strong>
+          <strong className="balance-value" title={balance ? formatMfc(balance) : ''}>{balance ? <>{formatMfcBalance(balance).whole}<small>.{formatMfcBalance(balance).fraction} MFC</small></> : 'Loading…'}</strong>
         </div>
       )}
 

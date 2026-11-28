@@ -1,3 +1,5 @@
+import { disableWebAuthn, enableWebAuthn, getWebAuthnStatus, unlockWebAuthn } from './webauthn';
+
 export interface BiometricStatus {
   supported: boolean;
   available: boolean;
@@ -63,7 +65,7 @@ function invoke(start: (callbackId: string) => void): Promise<string> {
 }
 
 export async function getBiometricStatus(): Promise<BiometricStatus> {
-  if (!globalThis.MFCoinBiometric) return { supported: false, available: false, enabled: false };
+  if (!globalThis.MFCoinBiometric) return getWebAuthnStatus();
   try {
     const status = JSON.parse(nativeBridge().getStatus()) as Partial<BiometricStatus>;
     return { supported: true, available: status.available === true, enabled: status.enabled === true };
@@ -73,15 +75,26 @@ export async function getBiometricStatus(): Promise<BiometricStatus> {
 }
 
 export async function enableBiometric(password: string): Promise<void> {
-  await invoke((callbackId) => nativeBridge().enable(password, callbackId));
+  if (globalThis.MFCoinBiometric) {
+    await invoke((callbackId) => nativeBridge().enable(password, callbackId));
+    return;
+  }
+  await enableWebAuthn(password);
 }
 
 export async function requestBiometricUnlock(): Promise<string> {
-  const password = await invoke((callbackId) => nativeBridge().unlock(callbackId));
-  if (!password) throw new Error('Biometric unlock did not return a credential');
-  return password;
+  if (globalThis.MFCoinBiometric) {
+    const password = await invoke((callbackId) => nativeBridge().unlock(callbackId));
+    if (!password) throw new Error('Biometric unlock did not return a credential');
+    return password;
+  }
+  return unlockWebAuthn();
 }
 
 export function disableBiometric(): void {
-  nativeBridge().disable();
+  if (globalThis.MFCoinBiometric) {
+    nativeBridge().disable();
+    return;
+  }
+  void disableWebAuthn();
 }

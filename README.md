@@ -11,7 +11,8 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Secret export and account deletion require the wallet password. Revealed secrets disappear after 10 seconds.
 - Watch-only accounts cannot sign or export a private key, including direct background calls.
 - Public-key verification before signing, pinned genesis checks on every new chain operation, and recipient-network validation.
-- Two content scripts run only on `https://mf.life`. Account sharing requires explicit approval, and every asset operation requires separate wallet confirmation. No arbitrary signing, seed phrase, private key or automatic transaction is exposed.
+- Two content scripts run only on `https://mf.life`. Account sharing requires explicit approval, and every asset operation requires separate wallet confirmation in the existing side panel. No arbitrary signing, seed phrase, private key or automatic transaction is exposed.
+- Optional biometric unlock on supported devices: Android Keystore on Android and WebAuthn PRF on desktop. Password and derived keys are not persisted, and password unlock remains available.
 - No `tabs` permission, telemetry or remote configuration.
 
 ## Implemented

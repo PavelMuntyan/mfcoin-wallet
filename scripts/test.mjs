@@ -16,6 +16,7 @@ try {
       'src/ui/format.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',
+      'src/web/webauthn.ts',
       'tests/dapp-test-api.ts'
     ],
     outdir: output,

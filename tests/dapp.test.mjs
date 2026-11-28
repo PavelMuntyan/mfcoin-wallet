@@ -14,9 +14,18 @@ installWebChrome();
 const popups = [];
 globalThis.chrome.runtime.getURL = path => `chrome-extension://mfc-test/${path}`;
 globalThis.chrome.windows = {
-  create(options, callback) {
+  getCurrent: async () => ({ id: 42 }),
+  onRemoved: { addListener() {} }
+};
+globalThis.chrome.sidePanel = {
+  async open(options) {
     popups.push(options);
-    callback({ id: popups.length });
+  }
+};
+globalThis.chrome.tabs = {
+  create: async options => {
+    popups.push(options);
+    return { windowId: 42 };
   },
   onRemoved: { addListener() {} }
 };
@@ -38,7 +47,8 @@ test('account sharing requires explicit approval and can be revoked', async () =
   const pending = api.handleDappRequest({ origin, method: 'mfc_requestAccounts' }, senderUrl);
   while (popups.length === 0) await new Promise(resolve => setImmediate(resolve));
   assert.equal(popups.length, 1);
-  const id = popups[0].url.split('/').pop();
+  const id = popups[0].path.split('/').pop();
+  assert.ok(popups[0].path.startsWith('sidepanel.html#/dapp/'));
   const confirmation = await api.getPendingDappRequest(id);
   assert.equal(confirmation.kind, 'connect');
   assert.equal(confirmation.origin, origin);
