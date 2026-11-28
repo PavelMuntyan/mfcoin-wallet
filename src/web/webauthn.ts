@@ -81,7 +81,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
   const salt = random(32);
   const credential = await navigator.credentials.create({ publicKey: {
     challenge: random(32),
-    rp: { id: `chrome-extension://${chrome.runtime.id}`, name: 'MFCoin Wallet' },
+    rp: { name: 'MFCoin Wallet' },
     user: { id: random(32), name: 'MFCoin Wallet', displayName: 'MFCoin Wallet' },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required' },

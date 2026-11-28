@@ -25,14 +25,17 @@ test('WebAuthn PRF enables and unlocks without storing the password', async () =
   globalThis.PublicKeyCredential = {
     async isUserVerifyingPlatformAuthenticatorAvailable() { return true; }
   };
+  let creationOptions;
   globalThis.navigator = {
     credentials: {
-      async create() { return credential(); },
+      async create(options) { creationOptions = options; return credential(); },
       async get() { return credential(); }
     }
   };
   assert.deepEqual(await getWebAuthnStatus(), { supported: true, available: true, enabled: false });
   await enableWebAuthn('correct horse battery staple');
+  assert.equal(creationOptions.publicKey.rp.id, undefined);
+  assert.equal(creationOptions.publicKey.rp.name, 'MFCoin Wallet');
   const status = await getWebAuthnStatus();
   assert.equal(status.enabled, true);
   const stored = JSON.parse(values.get('mfcoin.webauthn.credential.v1'));
