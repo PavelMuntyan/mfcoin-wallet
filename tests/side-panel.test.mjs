@@ -9,7 +9,7 @@ const sidePanel = readFileSync('public/sidepanel.html', 'utf8');
 const entry = readFileSync('src/index.tsx', 'utf8');
 
 test('extension supports a right browser side panel and preserves the popup', () => {
-  assert.equal(manifest.version, '0.7.3');
+  assert.equal(manifest.version, '0.7.4');
   assert.equal(manifest.minimum_chrome_version, '116');
   assert.ok(manifest.permissions.includes('sidePanel'));
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
@@ -30,4 +30,14 @@ test('side panel normalizes narrow viewports caused by browser zoom', () => {
   assert.ok(entry.includes("window.addEventListener('resize', fitSidePanel)"));
   assert.ok(styles.includes('@media (max-width: 319px)'));
   assert.ok(styles.includes('zoom: var(--side-panel-scale)'));
+});
+
+test('dApp confirmation reuses an open panel and never falls back to a browser tab', () => {
+  const dapp = readFileSync('src/background/dapp.ts', 'utf8');
+  assert.ok(dapp.includes("type: 'wallet.openDapp', path"));
+  assert.ok(dapp.includes('response?.navigated === true'));
+  assert.ok(!dapp.includes('chrome.tabs.create'));
+  assert.ok(!dapp.includes('fallbackToTab'));
+  assert.ok(app.includes("message.type !== 'wallet.openDapp'"));
+  assert.ok(app.includes('sendResponse({ navigated: true })'));
 });

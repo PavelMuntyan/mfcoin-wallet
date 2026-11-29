@@ -52,15 +52,15 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | perl -ne 'print if /^package:|^uses-permission:|^application-label:|^sdkVersion:|^targetSdkVersion:/'
-          sha256sum "$APK" > mfcoin-wallet-android-mainnet-0.7.3-rc.apk.sha256
-          cp "$APK" mfcoin-wallet-android-mainnet-0.7.3-rc.apk
+          sha256sum "$APK" > mfcoin-wallet-android-mainnet-0.7.4-rc.apk.sha256
+          cp "$APK" mfcoin-wallet-android-mainnet-0.7.4-rc.apk
       - name: Publish the release candidate without deploying it to the website
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mfcoin-wallet-android-mainnet-0.7.3-release-candidate
+          name: mfcoin-wallet-android-mainnet-0.7.4-release-candidate
           path: |
-            android/mfcoin-wallet-android-mainnet-0.7.3-rc.apk
-            android/mfcoin-wallet-android-mainnet-0.7.3-rc.apk.sha256
+            android/mfcoin-wallet-android-mainnet-0.7.4-rc.apk
+            android/mfcoin-wallet-android-mainnet-0.7.4-rc.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0

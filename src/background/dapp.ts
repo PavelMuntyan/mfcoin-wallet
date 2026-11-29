@@ -8,7 +8,7 @@ import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkS
 const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
 const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata']);
-const pending = new Map<string, PendingDappRequest & { windowId?: number }>();
+const pending = new Map<string, PendingDappRequest>();
 
 function storageGet<T>(key: string): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
@@ -80,22 +80,26 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
     const current = pending.get(request.id)!;
     current.resolve = resolve;
     current.reject = reject;
-    const fallbackToTab = async () => {
-      const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
-      current.windowId = tab.windowId;
+    const showConfirmation = async () => {
+      const response = await chrome.runtime.sendMessage({ type: 'wallet.openDapp', path }).catch(() => undefined);
+      if (response?.navigated === true) return;
+      if (!chrome.sidePanel?.open) throw new Error('Side panel is unavailable');
+      const window = await chrome.windows.getCurrent();
+      if (window.id === undefined) throw new Error('Current browser window is unavailable');
+      await chrome.sidePanel.open({ windowId: window.id, path } as chrome.sidePanel.OpenOptions & { path: string });
     };
-    if (chrome.sidePanel?.open) {
-      void chrome.windows.getCurrent().then(window => chrome.sidePanel.open({ windowId: window.id, path } as chrome.sidePanel.OpenOptions & { path: string })).catch(fallbackToTab);
-    } else {
-      void fallbackToTab();
-    }
+    void showConfirmation().catch(() => {
+      if (pending.get(request.id) !== current) return;
+      pending.delete(request.id);
+      reject(new Error('Open the MFCoin Wallet side panel and retry the request'));
+    });
   });
 }
 
 export async function getPendingDappRequest(id: string): Promise<PendingDappRequest> {
   const request = pending.get(id);
   if (!request) throw new Error('Confirmation request expired or was already handled');
-  const { resolve: _resolve, reject: _reject, windowId: _windowId, ...publicRequest } = request;
+  const { resolve: _resolve, reject: _reject, ...publicRequest } = request;
   return publicRequest;
 }
 
@@ -156,15 +160,4 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
   const preview = await previewAssetOperation(account.accountId, input);
   if (request.method === 'mfc_previewTokenOperation') return preview;
   return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, input, preview });
-}
-
-if (chrome.windows?.onRemoved) {
-  chrome.windows.onRemoved.addListener(windowId => {
-    for (const [id, request] of pending) {
-      if (request.windowId === windowId) {
-        pending.delete(id);
-        request.reject?.(new Error('Confirmation window was closed'));
-      }
-    }
-  });
 }

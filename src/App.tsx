@@ -13,6 +13,21 @@ export default function App() {
   const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign)\/([a-z0-9-]+)$/)?.[1];
 
   useEffect(() => {
+    const openDapp = (message: { type?: string; path?: string }, _sender: chrome.runtime.MessageSender, sendResponse: (response: { navigated: boolean }) => void) => {
+      if (message.type !== 'wallet.openDapp' || !/^sidepanel\.html#\/dapp\/(connect|sign)\/[a-z0-9-]+$/.test(message.path || '')) return false;
+      const hash = message.path!.slice('sidepanel.html'.length);
+      if (window.location.hash !== hash) {
+        window.location.hash = hash;
+        setTimeout(() => window.location.reload(), 0);
+      }
+      sendResponse({ navigated: true });
+      return true;
+    };
+    chrome.runtime.onMessage.addListener(openDapp);
+    return () => chrome.runtime.onMessage.removeListener(openDapp);
+  }, []);
+
+  useEffect(() => {
     sendWalletRequest({ type: 'wallet.getState' })
       .then((response) => setState(response.state))
       .catch((caught) => setError(caught instanceof Error ? caught.message : 'Unable to initialize wallet'));

@@ -1,6 +1,6 @@
 {
   "name": "mfcoin-wallet",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "type": "module",
   "description": "A minimal, security-first browser wallet for MFCoin.",
