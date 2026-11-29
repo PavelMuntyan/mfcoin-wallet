@@ -86,7 +86,7 @@ function assertSupported(api: ApiPromise): void {
   if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Community assets are not supported by this runtime yet');
 }
 
-async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
+async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; admin: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
   assertSupported(api);
   const [details, metadata] = await Promise.all([
     (api.query.assets as any).asset!(assetId),
@@ -99,6 +99,7 @@ async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: 
     symbol: metadata.symbol.toUtf8(),
     decimals: metadata.decimals.toNumber(),
     issuer: asset.issuer.toHex(),
+    admin: asset.admin.toHex(),
     supply: BigInt(asset.supply.toString()),
     isSufficient: asset.isSufficient.isTrue
   };
@@ -116,6 +117,13 @@ async function nativePreview(sender: string, fee: bigint, deposit = 0n): Promise
 async function paymentFee(extrinsic: { paymentInfo(account: string): Promise<unknown> }, sender: string): Promise<bigint> {
   const info = await extrinsic.paymentInfo(sender) as RuntimeDispatchInfo;
   return BigInt(info.partialFee.toString());
+}
+
+function burnExtrinsic(api: ApiPromise, assetId: number, who: string, amount: bigint, admin: string) {
+  const burnOwned = (api.tx as any).mfcAssetsMeta?.burnOwned;
+  if (burnOwned) return burnOwned(assetId, amount);
+  if (admin !== who) throw new Error('Self-burn requires runtime 119; only the asset admin can burn on this runtime');
+  return (api.tx.assets as any).burn!(assetId, who, amount);
 }
 
 function bytesFromBase64(value: string): Uint8Array {
@@ -186,13 +194,13 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   if (input.operation === 'burn') {
     const [account, extrinsic] = await Promise.all([
       (api.query.assets as any).account!(assetId, sender),
-      (api.tx.assets as any).burn!(assetId, sender, amount)
+      burnExtrinsic(api, assetId, sender, amount, metadata.admin)
     ]);
     const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
     if (balance < amount) throw new Error('Insufficient asset balance');
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
-    return { operation: 'burn', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+    return { operation: 'burn', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, admin: metadata.admin };
   }
   if (input.operation === 'mint') {
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can mint');
@@ -371,7 +379,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   const extrinsic = preview.operation === 'mint'
     ? (api.tx.assets as any).mint!(preview.assetId, account.accountId, BigInt(preview.amount))
     : preview.operation === 'burn'
-      ? (api.tx.assets as any).burn!(preview.assetId, account.accountId, BigInt(preview.amount))
+      ? burnExtrinsic(api, preview.assetId, account.accountId, BigInt(preview.amount), preview.admin!)
       : preview.operation === 'destroy'
         ? (api.tx.assets as any).clearMetadata!(preview.assetId)
         : preview.operation === 'lockMint'

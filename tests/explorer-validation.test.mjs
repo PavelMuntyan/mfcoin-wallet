@@ -53,6 +53,13 @@ test('destroy preview requires the issuer and zero remaining supply', () => {
   assert.ok(assets.includes('(api.tx.assets as any).clearMetadata!(preview.assetId)'));
 });
 
+test('self-burn uses runtime support with an admin fallback for older runtimes', () => {
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  assert.ok(assets.includes('(api.tx as any).mfcAssetsMeta?.burnOwned'));
+  assert.ok(assets.includes('Self-burn requires runtime 119'));
+  assert.ok(assets.includes('burnExtrinsic(api, preview.assetId, account.accountId, BigInt(preview.amount), preview.admin!)'));
+});
+
 test('project metadata validation accepts safe fields and rejects unsafe links and MIME', () => {
   const asset = { assetId: 1, name: 'Token', symbol: 'TKN', decimals: 6, owner: account, admin: account, supply: '1', minBalance: '1', destroyed: false, balance: '1', logoMime: 'image/png', logoData: 'AQID', website: 'https://example.org', xHandle: '@example' };
   assert.equal(validateAssetBalances({ assets: [asset], supported: true, truncated: false }).assets.length, 1);

@@ -98,6 +98,7 @@ export interface AssetPreview {
   name: string;
   symbol: string;
   decimals: number;
+  admin?: string;
   recipient?: string;
   projectMetadataSupported?: boolean;
   logoMime?: string;
