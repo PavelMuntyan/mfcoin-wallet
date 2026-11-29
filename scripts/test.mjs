@@ -13,6 +13,7 @@ try {
       'src/background/transaction-lock.ts',
       'src/background/explorer-validation.ts',
       'src/background/asset-history.ts',
+      'src/background/asset-confirmation.ts',
       'src/ui/format.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',

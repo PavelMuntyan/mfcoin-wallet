@@ -170,7 +170,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     try {
       const response = metadataId
         ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee } })
-        : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee } });
+        : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview } });
       if (generation !== requestGeneration.current) return;
       setResult(response.data);
       setPreview(undefined);

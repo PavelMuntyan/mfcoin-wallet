@@ -119,7 +119,7 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
     }
     const result = request.metadataId
       ? await submitPendingMetadata(request.account.id, request.metadataId, request.preview!.fee)
-      : await submitAssetOperation(request.account.id, request.input!, request.preview!.fee);
+      : await submitAssetOperation(request.account.id, request.input!, request.preview!.fee, request.preview);
     request.resolve?.(result);
     return result;
   } catch (error) {

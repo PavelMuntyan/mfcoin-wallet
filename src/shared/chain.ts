@@ -163,7 +163,7 @@ export type ChainRequest =
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.assets'; request: { accountId: string } }
   | { type: 'chain.assetPreview'; request: { sender: string; input: AssetOperationInput } }
-  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string } }
+  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview } }
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
   | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string } }
   | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } };

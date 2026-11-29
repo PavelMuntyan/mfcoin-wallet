@@ -91,7 +91,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await previewAssetOperation(request.request.sender, request.request.input);
         break;
       case 'chain.assetSubmit':
-        data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee);
+        data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
         break;
       case 'chain.assetMetadataPreview':
         data = await previewPendingMetadata(request.request.accountId, request.request.historyId);
