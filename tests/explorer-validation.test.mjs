@@ -36,3 +36,11 @@ test('asset responses reject dangerous decimals and invalid amounts', () => {
   assert.equal(formatAsset('1', 1e9, 'TKN'), 'Unsupported asset');
   assert.equal(formatMfc('not-a-number'), 'Invalid amount');
 });
+
+import { readFileSync } from 'node:fs';
+
+test('transfer preview rejects destinations that cannot hold a non-sufficient asset', () => {
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  assert.ok(assets.includes('recipientSystem.providers.toNumber() === 0'));
+  assert.ok(assets.includes('Recipient cannot hold this non-sufficient asset'));
+});

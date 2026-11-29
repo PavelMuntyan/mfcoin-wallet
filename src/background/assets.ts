@@ -86,19 +86,21 @@ function assertSupported(api: ApiPromise): void {
   if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Community assets are not supported by this runtime yet');
 }
 
-async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; supply: bigint; balance?: bigint }> {
+async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
   assertSupported(api);
   const [details, metadata] = await Promise.all([
     (api.query.assets as any).asset!(assetId),
     (api.query.assets as any).metadata!(assetId)
   ]);
   if (details.isNone) throw new Error('Asset does not exist');
+  const asset = details.unwrap();
   return {
     name: metadata.name.toUtf8(),
     symbol: metadata.symbol.toUtf8(),
     decimals: metadata.decimals.toNumber(),
-    issuer: details.unwrap().issuer.toHex(),
-    supply: BigInt(details.unwrap().supply.toString())
+    issuer: asset.issuer.toHex(),
+    supply: BigInt(asset.supply.toString()),
+    isSufficient: asset.isSufficient.isTrue
   };
 }
 
@@ -165,10 +167,15 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   if (input.operation !== 'transfer') throw new Error('Unsupported asset operation');
   const decoded = decodeAddress(input.recipient || '');
   if (decoded.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);
-  const [account, extrinsic] = await Promise.all([
+  const [account, extrinsic, recipientAsset, recipientSystem] = await Promise.all([
     (api.query.assets as any).account!(assetId, sender),
-    (api.tx.assets as any).transfer!(assetId, decoded.accountId, amount)
+    (api.tx.assets as any).transfer!(assetId, decoded.accountId, amount),
+    (api.query.assets as any).account!(assetId, decoded.accountId),
+    (api.query.system as any).account!(decoded.accountId)
   ]);
+  if (!metadata.isSufficient && recipientAsset.isNone && recipientSystem.providers.toNumber() === 0) {
+    throw new Error('Recipient cannot hold this non-sufficient asset. Use a funded destination account or choose Burn instead');
+  }
   const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
   if (balance < amount) throw new Error('Insufficient asset balance');
   const fee = await paymentFee(extrinsic, sender);

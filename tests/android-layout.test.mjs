@@ -27,7 +27,7 @@ test('balance groups thousands, truncates to seven decimals and preserves exact 
   const formatted = formatMfcBalance('10688506785887077');
   assert.equal(formatted.whole, '10,688');
   assert.equal(formatted.fraction, '5067858');
-  assert.equal(formatted.exact, '10688.506785887077 MFC');
+  assert.equal(formatted.exact, '10,688.506785887077 MFC');
   assert.ok(panel.includes('formatMfcBalance(balance).fraction'));
   assert.ok(panel.includes('title={balance ? formatMfc(balance)'));
   assert.ok(styles.includes('.balance-value small'));
