@@ -32,3 +32,9 @@ test('balance groups thousands, truncates to seven decimals and preserves exact 
   assert.ok(panel.includes('title={balance ? formatMfc(balance)'));
   assert.ok(styles.includes('.balance-value small'));
 });
+
+test('transaction preview groups native MFC and preserves all twelve decimals', () => {
+  const { formatMfcExact } = require(`${process.env.MFC_TEST_BUILD}/format.cjs`);
+  assert.equal(formatMfcExact('10885867668308999'), '10,885.867668308999 MFC');
+  assert.equal(formatMfcExact('2846801597'), '0.002846801597 MFC');
+});

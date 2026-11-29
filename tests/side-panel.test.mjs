@@ -9,7 +9,7 @@ const sidePanel = readFileSync('public/sidepanel.html', 'utf8');
 const entry = readFileSync('src/index.tsx', 'utf8');
 
 test('extension supports a right browser side panel and preserves the popup', () => {
-  assert.equal(manifest.version, '0.7.4');
+  assert.equal(manifest.version, '0.7.5');
   assert.equal(manifest.minimum_chrome_version, '116');
   assert.ok(manifest.permissions.includes('sidePanel'));
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
@@ -40,4 +40,15 @@ test('dApp confirmation reuses an open panel and never falls back to a browser t
   assert.ok(!dapp.includes('fallbackToTab'));
   assert.ok(app.includes("message.type !== 'wallet.openDapp'"));
   assert.ok(app.includes('sendResponse({ navigated: true })'));
+});
+
+test('dApp signing shows finalization progress and keeps the wallet panel open', () => {
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.ok(panel.includes("setPhase('signing')"));
+  assert.ok(panel.includes('Signing and sending.'));
+  assert.ok(panel.includes('Transaction finalized.'));
+  assert.ok(panel.includes('Back to wallet'));
+  assert.ok(!panel.includes('window.close'));
+  assert.ok(styles.includes('.transaction-spinner'));
+  assert.ok(styles.includes('.dapp-confirmation .preview-card p { display: grid; grid-template-columns: 1fr;'));
 });

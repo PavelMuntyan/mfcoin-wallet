@@ -15,6 +15,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
   const [busy, setBusy] = useState(false);
   const [useBiometric, setUseBiometric] = useState(false);
   const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
+  const [biometricError, setBiometricError] = useState(() => localStorage.getItem('mfcoin.biometric.setupError.v1') || '');
 
   useEffect(() => {
     if (!initialized) return;
@@ -45,9 +46,17 @@ export default function Onboarding({ initialized, onComplete }: Props) {
       });
       let biometricNotice = '';
       if (initialized && useBiometric) {
-        try { await enableBiometric(password); }
-        catch (caught) {
+        try {
+          await enableBiometric(password);
+          const status = await getBiometricStatus();
+          if (!status.enabled) throw new Error('The biometric credential was not saved on this device');
+          localStorage.removeItem('mfcoin.biometric.setupError.v1');
+          setBiometricError('');
+          biometricNotice = 'Biometric unlock is enabled on this device.';
+        } catch (caught) {
           const reason = caught instanceof Error ? caught.message : 'Unsupported authenticator';
+          localStorage.setItem('mfcoin.biometric.setupError.v1', reason);
+          setBiometricError(reason);
           biometricNotice = `Biometric unlock was not enabled: ${reason}. Your wallet is unlocked with the password.`;
         }
       }
@@ -83,7 +92,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
       <h1>{initialized ? 'Unlock your wallet.' : 'Create a strong password.'}</h1>
       <p className="intro">
         {initialized
-          ? 'Use biometrics or enter your password to decrypt your accounts on this device.'
+          ? biometric.enabled ? 'Use biometrics or enter your password to decrypt your accounts on this device.' : 'Enter your password to decrypt your accounts on this device.'
           : 'This password encrypts your seed phrases and private keys. It cannot be recovered by MF Life.'}
       </p>
       {initialized && biometric.enabled && (
@@ -118,6 +127,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             />
           </label>
         )}
+        {initialized && biometricError && !biometric.enabled && <p className="form-notice" role="status">Biometric unlock is not enabled: {biometricError}. Your password remains available.</p>}
         {initialized && biometric.available && !biometric.enabled && (
           <label className="biometric-option">
             <input type="checkbox" checked={useBiometric} onChange={(event) => setUseBiometric(event.target.checked)} />

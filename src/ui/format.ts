@@ -8,6 +8,14 @@ export function formatMfc(value: string): string {
   return `${whole.toString()}${fraction ? `.${fraction}` : ''} MFC`;
 }
 
+export function formatMfcExact(value: string): string {
+  if (!/^\d+$/.test(value)) return 'Invalid amount';
+  const units = BigInt(value);
+  const whole = (units / UNIT).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fraction = (units % UNIT).toString().padStart(12, '0');
+  return `${whole}.${fraction} MFC`;
+}
+
 export function formatMfcBalance(value: string): { whole: string; fraction: string; exact: string } {
   if (!/^\d+$/.test(value)) return { whole: 'Invalid amount', fraction: '', exact: 'Invalid amount' };
   const units = BigInt(value);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PendingDappRequest } from '../shared/dapp';
 import type { WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
-import { formatAsset, formatMfc } from './format';
+import { formatAsset, formatMfcExact } from './format';
 
 interface Props {
   id: string;
@@ -14,6 +14,8 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [accountId, setAccountId] = useState(state.currentAccountId || state.accounts[0]?.id || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'review' | 'signing' | 'complete'>('review');
+  const [resultStatus, setResultStatus] = useState('');
 
   useEffect(() => {
     void sendDappRequest<PendingDappRequest>('dapp.getPending', { id })
@@ -21,19 +23,58 @@ export default function DappRequestPanel({ id, state }: Props) {
       .catch(caught => setError(caught instanceof Error ? caught.message : 'Unable to load confirmation'));
   }, [id]);
 
+  function backToWallet() {
+    window.location.hash = '';
+    window.location.reload();
+  }
+
   async function resolve(approved: boolean) {
     setBusy(true);
     setError('');
+    if (approved) setPhase('signing');
     try {
-      await sendDappRequest('dapp.resolve', { id, approved, accountId });
-      window.close();
+      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId });
+      if (!approved) {
+        backToWallet();
+        return;
+      }
+      setResultStatus(result.status || 'finalized');
+      setPhase('complete');
     } catch (caught) {
+      setPhase('review');
       setError(caught instanceof Error ? caught.message : 'Unable to complete request');
       setBusy(false);
     }
   }
 
-  if (error && !pending) return <section className="onboarding"><p className="eyebrow">DAPP REQUEST</p><h1>Request unavailable.</h1><p className="form-error" role="alert">{error}</p><button className="secondary-button" type="button" onClick={() => window.close()}>Close</button></section>;
+  if (phase === 'signing') return (
+    <section className="onboarding dapp-confirmation transaction-state" aria-busy="true">
+      <p className="eyebrow">TRANSACTION IN PROGRESS</p>
+      <span className="transaction-spinner" aria-hidden="true"></span>
+      <h1>Signing and sending.</h1>
+      <p className="intro" role="status">Keep this panel open. The transaction is being signed, broadcast and awaited until finalization. MF Tokens will advance when it completes.</p>
+    </section>
+  );
+
+  if (phase === 'complete' && pending) return (
+    <section className="onboarding dapp-confirmation transaction-state">
+      <p className="eyebrow">TRANSACTION COMPLETE</p>
+      <span className="transaction-success" aria-hidden="true">✓</span>
+      <h1>{resultStatus === 'metadataRequired' ? 'Asset created.' : 'Transaction finalized.'}</h1>
+      <p className="intro" role="status">
+        {pending.metadataId
+          ? 'Metadata is finalized. Return to MF Tokens to continue with the initial mint.'
+          : pending.input?.operation === 'create'
+            ? 'The asset is created. Return to MF Tokens to sign its metadata.'
+            : pending.input?.operation === 'mint'
+              ? 'The initial mint is finalized. Return to MF Tokens to see your token.'
+              : 'The operation is finalized. Return to MF Tokens to review your assets.'}
+      </p>
+      <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
+    </section>
+  );
+
+  if (error && !pending) return <section className="onboarding"><p className="eyebrow">DAPP REQUEST</p><h1>Request unavailable.</h1><p className="form-error" role="alert">{error}</p><button className="secondary-button" type="button" onClick={backToWallet}>Back to wallet</button></section>;
   if (!pending) return <p className="intro">Loading confirmation…</p>;
   const preview = pending.preview;
 
@@ -53,7 +94,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         </>
       ) : (
         <>
-          <p className="intro">Every operation requires your explicit signature. Verify the network, asset, amount and fee before continuing.</p>
+          <p className="intro">Verify the network, asset, amount and fee. The wallet will show transaction progress until finalization.</p>
           <div className="confirmation-address"><span>Account</span><code>{pending.account.address}</code></div>
           {preview && (
             <div className="preview-card">
@@ -61,9 +102,9 @@ export default function DappRequestPanel({ id, state }: Props) {
               {preview.name && <p>Name <strong>{preview.name} {preview.symbol ? `(${preview.symbol})` : ''}</strong></p>}
               {preview.recipient && <div className="confirmation-address"><span>Recipient</span><code>{preview.recipient}</code></div>}
               {preview.operation !== 'create' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
-              <p>Maximum total gas <strong>{formatMfc(preview.fee)}</strong></p>
-              <p>Gas + refundable reserves <strong>{formatMfc(preview.nativeTotal)}</strong></p>
-              <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
+              <p>Maximum total gas <strong>{formatMfcExact(preview.fee)}</strong></p>
+              <p>Gas + refundable reserves <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>
+              <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
             </div>
           )}
         </>

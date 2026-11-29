@@ -265,3 +265,15 @@ html.side-panel { --side-panel-scale: 1; }
 .transaction-link code { color: var(--text); overflow-wrap: anywhere; }
 @keyframes transaction-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .transaction-spinner { animation: none; } }
+
+.dapp-confirmation .preview-card { gap: 0; padding: 6px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.dapp-confirmation .preview-card p { display: grid; grid-template-columns: 1fr; gap: 5px; margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+.dapp-confirmation .preview-card p:last-child { border-bottom: 0; }
+.dapp-confirmation .preview-card strong { display: block; color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
+.dapp-confirmation .preview-card .confirmation-address { margin: 12px 0; }
+.transaction-state { padding-top: 72px; }
+.transaction-state .primary-button { width: 100%; margin-top: 24px; }
+.transaction-spinner { display: block; width: 42px; height: 42px; margin: 28px 0; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: transaction-spin .8s linear infinite; }
+.transaction-success { display: grid; place-items: center; width: 46px; height: 46px; margin: 28px 0; border: 1px solid var(--accent); border-radius: 50%; color: var(--accent); font-size: 25px; }
+@keyframes transaction-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .transaction-spinner { animation: none; border-color: var(--accent); } }
