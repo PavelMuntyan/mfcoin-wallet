@@ -52,3 +52,11 @@ test('destroy preview requires the issuer and zero remaining supply', () => {
   assert.ok(assets.includes('Burn all remaining supply before complete removal'));
   assert.ok(assets.includes('(api.tx.assets as any).clearMetadata!(preview.assetId)'));
 });
+
+test('project metadata validation accepts safe fields and rejects unsafe links and MIME', () => {
+  const asset = { assetId: 1, name: 'Token', symbol: 'TKN', decimals: 6, owner: account, admin: account, supply: '1', minBalance: '1', destroyed: false, balance: '1', logoMime: 'image/png', logoData: 'AQID', website: 'https://example.org', xHandle: '@example' };
+  assert.equal(validateAssetBalances({ assets: [asset], supported: true, truncated: false }).assets.length, 1);
+  assert.throws(() => validateAssetBalances({ assets: [{ ...asset, logoMime: 'image/svg+xml' }], supported: true, truncated: false }), /logo MIME/);
+  assert.throws(() => validateAssetBalances({ assets: [{ ...asset, website: 'http://example.org' }], supported: true, truncated: false }), /project website/);
+  assert.throws(() => validateAssetBalances({ assets: [{ ...asset, xHandle: 'example' }], supported: true, truncated: false }), /X handle/);
+});

@@ -69,7 +69,7 @@ export interface AssetBalances {
   truncated: boolean;
 }
 
-export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn' | 'destroy';
+export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn' | 'destroy' | 'lockMint' | 'projectMetadata';
 
 export interface AssetOperationInput {
   operation: AssetOperation;
@@ -79,6 +79,10 @@ export interface AssetOperationInput {
   name?: string;
   symbol?: string;
   decimals?: number;
+  logoMime?: string;
+  logoData?: string;
+  website?: string;
+  xHandle?: string;
 }
 
 export interface AssetPreview {
@@ -92,6 +96,11 @@ export interface AssetPreview {
   symbol: string;
   decimals: number;
   recipient?: string;
+  projectMetadataSupported?: boolean;
+  logoMime?: string;
+  logoData?: string;
+  website?: string;
+  xHandle?: string;
 }
 
 export interface AssetResult {

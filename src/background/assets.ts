@@ -118,6 +118,11 @@ async function paymentFee(extrinsic: { paymentInfo(account: string): Promise<unk
   return BigInt(info.partialFee.toString());
 }
 
+function bytesFromBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
 export async function previewAssetOperation(sender: string, input: AssetOperationInput): Promise<AssetPreview> {
   const api = await getApi();
   assertSupported(api);
@@ -138,11 +143,37 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
       + BigInt((api.consts.assets as any)!.metadataDepositBase!.toString())
       + BigInt((api.consts.assets as any)!.metadataDepositPerByte!.toString()) * byteLength;
     const native = await nativePreview(sender, createFee + metadataFee, deposit);
-    return { operation: 'create', assetId, amount: '0', fee: (createFee + metadataFee).toString(), ...native, name, symbol, decimals };
+    return { operation: 'create', assetId, amount: '0', fee: (createFee + metadataFee).toString(), ...native, name, symbol, decimals, projectMetadataSupported: Boolean((api.tx as any).mfcAssetsMeta?.setProjectMetadata) };
   }
 
   const assetId = parseAssetId(input.assetId);
   const metadata = await assetMetadata(api, assetId);
+  if (input.operation === 'projectMetadata') {
+    const setProjectMetadata = (api.tx as any).mfcAssetsMeta?.setProjectMetadata;
+    if (!setProjectMetadata) throw new Error('On-chain project metadata requires runtime 118');
+    const logoMime = input.logoMime || '';
+    const logoData = bytesFromBase64(input.logoData || '');
+    const website = input.website || '';
+    const xHandle = input.xHandle || '';
+    if (logoMime !== 'image/png' && logoMime !== 'image/jpeg') throw new Error('Logo must be PNG or JPEG');
+    if (!logoData.length || logoData.length > 65_536) throw new Error('Logo must contain between 1 and 65536 bytes');
+    if (website && !website.startsWith('https://')) throw new Error('Project website must start with https://');
+    if (xHandle && (xHandle.length < 2 || !xHandle.startsWith('@'))) throw new Error('X handle must start with @');
+    if (new TextEncoder().encode(website).length > 256 || new TextEncoder().encode(xHandle).length > 64) throw new Error('Project link is too long');
+    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can set project metadata');
+    const extrinsic = setProjectMetadata(assetId, new TextEncoder().encode(logoMime), logoData, new TextEncoder().encode(website), new TextEncoder().encode(xHandle));
+    const fee = await paymentFee(extrinsic, sender);
+    const native = await nativePreview(sender, fee);
+    return { operation: 'projectMetadata', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, logoMime, logoData: input.logoData, website, xHandle };
+  }
+  if (input.operation === 'lockMint') {
+    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can lock additional mint');
+    const zero = new Uint8Array(32);
+    const extrinsic = (api.tx.assets as any).setTeam!(assetId, zero, sender, sender);
+    const fee = await paymentFee(extrinsic, sender);
+    const native = await nativePreview(sender, fee);
+    return { operation: 'lockMint', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+  }
   if (input.operation === 'destroy') {
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can destroy it');
     if (metadata.supply !== 0n) throw new Error('Burn all remaining supply before complete removal');
@@ -343,7 +374,11 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
       ? (api.tx.assets as any).burn!(preview.assetId, account.accountId, BigInt(preview.amount))
       : preview.operation === 'destroy'
         ? (api.tx.assets as any).clearMetadata!(preview.assetId)
-        : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
+        : preview.operation === 'lockMint'
+          ? (api.tx.assets as any).setTeam!(preview.assetId, new Uint8Array(32), account.accountId, account.accountId)
+          : preview.operation === 'projectMetadata'
+            ? (api.tx as any).mfcAssetsMeta.setProjectMetadata!(preview.assetId, new TextEncoder().encode(preview.logoMime), bytesFromBase64(preview.logoData!), new TextEncoder().encode(preview.website || ''), new TextEncoder().encode(preview.xHandle || ''))
+            : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
   const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, stage: 'operation' };
 }

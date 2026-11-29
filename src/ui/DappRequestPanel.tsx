@@ -100,6 +100,10 @@ export default function DappRequestPanel({ id, state }: Props) {
             <div className="preview-card">
               <p>Operation <strong>{preview.operation.toUpperCase()} · ASSET #{preview.assetId}</strong></p>
               {preview.name && <p>Name <strong>{preview.name} {preview.symbol ? `(${preview.symbol})` : ''}</strong></p>}
+              {preview.logoMime && <p>Logo <strong>{preview.logoMime} · {Math.floor((preview.logoData || '').length * 3 / 4)} bytes</strong></p>}
+              {preview.website && <p>Website <strong>{preview.website}</strong></p>}
+              {preview.xHandle && <p>X <strong>{preview.xHandle}</strong></p>}
+              {preview.operation === 'lockMint' && <p>Additional mint <strong>Disabled permanently by setting issuer to zero</strong></p>}
               {preview.recipient && <div className="confirmation-address"><span>Recipient</span><code>{preview.recipient}</code></div>}
               {preview.operation !== 'create' && preview.operation !== 'destroy' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
               <p>Maximum total gas <strong>{formatMfcExact(preview.fee)}</strong></p>

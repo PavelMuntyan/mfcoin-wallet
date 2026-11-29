@@ -86,6 +86,10 @@ function validateAsset(value: unknown): void {
   uint(asset.supply, 'asset supply');
   uint(asset.minBalance, 'asset minimum balance');
   if (typeof asset.destroyed !== 'boolean') throw new Error('Invalid Explorer asset status');
+  if (asset.logoMime !== null && asset.logoMime !== undefined && !['image/png', 'image/jpeg'].includes(asset.logoMime as string)) throw new Error('Invalid Explorer logo MIME');
+  if (asset.logoData !== null && asset.logoData !== undefined && (typeof asset.logoData !== 'string' || asset.logoData.length > 90_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(asset.logoData))) throw new Error('Invalid Explorer logo data');
+  if (asset.website !== null && asset.website !== undefined && (typeof asset.website !== 'string' || !asset.website.startsWith('https://') || asset.website.length > 256)) throw new Error('Invalid Explorer project website');
+  if (asset.xHandle !== null && asset.xHandle !== undefined && (typeof asset.xHandle !== 'string' || !asset.xHandle.startsWith('@') || asset.xHandle.length > 64)) throw new Error('Invalid Explorer X handle');
   if (asset.balance !== undefined) uint(asset.balance, 'asset balance');
 }
 
