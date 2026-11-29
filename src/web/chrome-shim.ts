@@ -1,6 +1,6 @@
 type MessageListener = (request: unknown, sender: { id: string }, sendResponse: (response: unknown) => void) => boolean | void;
 
-let listener: MessageListener | undefined;
+const listeners = new Set<MessageListener>();
 let lastError: { message: string } | undefined;
 
 function readValue(key: string): unknown {
@@ -27,26 +27,35 @@ export function installWebChrome(): void {
       return lastError;
     },
     getManifest() {
-      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.10' };
+      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.11' };
     },
     onMessage: {
       addListener(next: MessageListener) {
-        listener = next;
+        listeners.add(next);
+      },
+      removeListener(next: MessageListener) {
+        listeners.delete(next);
       }
     },
     async sendMessage(request: unknown): Promise<unknown> {
-      if (!listener) throw new Error('Wallet background is not initialized');
+      if (listeners.size === 0) throw new Error('Wallet background is not initialized');
       return new Promise((resolve, reject) => {
         let responded = false;
-        try {
-          const asynchronous = listener!(request, { id: runtime.id }, (response) => {
-            responded = true;
-            resolve(response);
-          });
-          if (asynchronous !== true && !responded) reject(new Error('Wallet background did not respond'));
-        } catch (error) {
-          reject(error);
+        let asynchronous = false;
+        let caught: unknown;
+        for (const next of [...listeners]) {
+          try {
+            const result = next(request, { id: runtime.id }, (response) => {
+              if (responded) return;
+              responded = true;
+              resolve(response);
+            });
+            if (result === true) asynchronous = true;
+          } catch (error) {
+            caught ||= error;
+          }
         }
+        if (!responded && !asynchronous) reject(caught || new Error('Wallet background did not respond'));
       });
     }
   };
