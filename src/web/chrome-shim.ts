@@ -27,7 +27,7 @@ export function installWebChrome(): void {
       return lastError;
     },
     getManifest() {
-      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.5' };
+      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.6' };
     },
     onMessage: {
       addListener(next: MessageListener) {
@@ -51,6 +51,26 @@ export function installWebChrome(): void {
     }
   };
 
+  const sessionValues = new Map<string, string>();
+  const session = {
+    get(key: string, callback: (values: Record<string, unknown>) => void) {
+      const value = sessionValues.get(key);
+      callbackWithError(() => callback({ [key]: value === undefined ? undefined : JSON.parse(value) }));
+    },
+    set(values: Record<string, unknown>, callback: () => void) {
+      callbackWithError(() => {
+        for (const [key, value] of Object.entries(values)) sessionValues.set(key, JSON.stringify(value));
+        callback();
+      });
+    },
+    remove(key: string, callback: () => void) {
+      callbackWithError(() => {
+        sessionValues.delete(key);
+        callback();
+      });
+    }
+  };
+
   const chrome = {
     runtime,
     storage: {
@@ -70,7 +90,8 @@ export function installWebChrome(): void {
             callback();
           });
         }
-      }
+      },
+      session
     }
   };
 

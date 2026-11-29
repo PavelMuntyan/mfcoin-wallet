@@ -4,6 +4,8 @@ export interface BiometricStatus {
   supported: boolean;
   available: boolean;
   enabled: boolean;
+  sessionReady?: boolean;
+  mode?: 'prf' | 'assertion' | 'none';
 }
 
 interface NativeBiometricBridge {

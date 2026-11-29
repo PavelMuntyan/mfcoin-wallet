@@ -15,7 +15,7 @@ const biometric = require(`${process.env.MFC_TEST_BUILD}/biometric.cjs`);
 
 test('biometric API is absent outside the Android wrapper', async () => {
   delete globalThis.MFCoinBiometric;
-  assert.deepEqual(await biometric.getBiometricStatus(), { supported: false, available: false, enabled: false });
+  assert.deepEqual(await biometric.getBiometricStatus(), { supported: false, available: false, enabled: false, sessionReady: true, mode: 'none' });
 });
 
 test('Android bridge enables, unlocks and disables biometrics without browser storage', async () => {
