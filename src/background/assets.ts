@@ -365,7 +365,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     const createFee = await paymentFee(create, account.accountId);
     const createOutcome = await signStage(api, pair, create, base, createFee);
     const current = (await readHistory()).find((entry) => entry.id === id)!;
-    if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, stage: 'create' };
+    if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, error: createOutcome.error, stage: 'create' };
     return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
   }
   const extrinsic = preview.operation === 'mint'
@@ -380,7 +380,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
             ? (api.tx as any).mfcAssetsMeta.setProjectMetadata!(preview.assetId, new TextEncoder().encode(preview.logoMime), bytesFromBase64(preview.logoData!), new TextEncoder().encode(preview.website || ''), new TextEncoder().encode(preview.xHandle || ''))
             : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
   const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
-  return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, stage: 'operation' };
+  return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
 }
 
 export async function submitAssetOperation(accountId: string, input: AssetOperationInput, maxFee: string): Promise<AssetResult> {
@@ -437,7 +437,7 @@ export async function submitPendingMetadata(accountId: string, historyId: string
     const api = await getApi();
     const outcome = await submitMetadata(api, { ...entry, maxFee });
     const final = (await readHistory()).find((candidate) => candidate.id === historyId)!;
-    return { operation: 'create', assetId: entry.assetId, hash: final.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, stage: 'metadata' };
+    return { operation: 'create', assetId: entry.assetId, hash: final.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'metadata' };
   } finally {
     release();
   }

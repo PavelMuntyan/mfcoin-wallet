@@ -5,3 +5,9 @@ export function normalizeAssetHistory(entries: AssetHistoryEntry[]): AssetHistor
     ? { ...entry, status: 'metadataRequired' }
     : entry);
 }
+
+export function assetHistoryDirection(entry: AssetHistoryEntry, accountId: string): 'in' | 'out' | 'neutral' {
+  if (entry.operation === 'mint' || (entry.operation === 'transfer' && entry.recipient === accountId)) return 'in';
+  if (entry.operation === 'burn' || entry.operation === 'transfer') return 'out';
+  return 'neutral';
+}

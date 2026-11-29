@@ -56,7 +56,10 @@ export interface CommunityAsset {
   decimals: number;
   owner: string;
   ownerAddress: string;
+  issuer?: string | null;
+  issuerAddress?: string | null;
   admin: string;
+  adminAddress?: string;
   supply: string;
   minBalance: string;
   destroyed: boolean;
@@ -112,6 +115,7 @@ export interface AssetResult {
   status: AssetTransferStatus;
   fee: string;
   stage: 'create' | 'metadata' | 'operation';
+  error?: string;
 }
 
 export interface AssetHistoryEntry {

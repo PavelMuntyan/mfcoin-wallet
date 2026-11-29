@@ -82,6 +82,7 @@ function validateAsset(value: unknown): void {
   text(asset.symbol, 'asset symbol', 32);
   number(asset.decimals, 'asset decimals', 18);
   account(asset.owner, 'asset owner');
+  if (asset.issuer !== undefined) account(asset.issuer, 'asset issuer');
   account(asset.admin, 'asset admin');
   uint(asset.supply, 'asset supply');
   uint(asset.minBalance, 'asset minimum balance');

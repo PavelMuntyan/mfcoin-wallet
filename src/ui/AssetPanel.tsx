@@ -4,6 +4,7 @@ import { formatAsset, formatMfc, shortHash } from './format';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
+import { assetHistoryDirection } from '../background/asset-history';
 
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
   { id: 'create', label: 'Create' },
@@ -11,18 +12,6 @@ const OPERATIONS: { id: AssetOperation; label: string }[] = [
   { id: 'mint', label: 'Mint' },
   { id: 'burn', label: 'Burn' }
 ];
-
-function historyTitle(entry: AssetHistoryEntry): string {
-  if (entry.status === 'metadataRequired') return 'Metadata required';
-  if (entry.kind === 'metadataSet') return 'Metadata';
-  if (entry.kind === 'burn') return 'Burn';
-  if (entry.kind === 'destroyed' || entry.operation === 'destroy') return 'Complete removal';
-  if (entry.operation === 'lockMint') return 'Mint locked';
-  if (entry.operation === 'projectMetadata') return 'Project metadata';
-  if (entry.kind === 'created') return 'Create asset';
-  if (entry.operation === 'create') return entry.stage === 'metadata' ? 'Create + metadata' : 'Create asset';
-  return entry.operation === 'mint' ? 'Mint' : 'Asset transfer';
-}
 
 export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [operation, setOperation] = useState<AssetOperation>('create');
@@ -40,6 +29,9 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [copiedHash, setCopiedHash] = useState('');
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const requestGeneration = useRef(0);
   const history = historyPage?.assetEvents || [];
   const hasPending = history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
@@ -86,6 +78,36 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     } catch (caught) {
       if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to load community assets');
     }
+  }
+
+  function historyAmount(entry: AssetHistoryEntry): string {
+    const value = formatAsset(entry.amount || '0', entry.decimals ?? 0, entry.symbol || '');
+    const direction = assetHistoryDirection(entry, account.accountId);
+    return direction === 'in' ? `+${value}` : direction === 'out' ? `−${value}` : value;
+  }
+
+  async function copyHistoryLink(entry: AssetHistoryEntry) {
+    const url = entry.hash ? `${EXPLORER_WEB_URL}/#/tx/${entry.hash}` : `${EXPLORER_WEB_URL}/#/asset/${entry.assetId}`;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const field = document.createElement('textarea');
+      field.value = url;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.append(field);
+      field.select();
+      const copied = document.execCommand('copy');
+      field.remove();
+      if (!copied) {
+        setError('Unable to copy the Explorer link');
+        return;
+      }
+    }
+    clearTimeout(copyTimer.current);
+    setCopiedHash(entry.hash || entry.id || '');
+    copyTimer.current = setTimeout(() => setCopiedHash(''), 1800);
   }
 
   function changeOperation(next: AssetOperation) {
@@ -142,6 +164,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
+    setSigning(true);
     setError('');
     setNotice('');
     try {
@@ -163,7 +186,10 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         await refresh(generation);
       }
     } finally {
-      if (generation === requestGeneration.current) setBusy(false);
+      if (generation === requestGeneration.current) {
+        setBusy(false);
+        setSigning(false);
+      }
     }
   }
 
@@ -222,6 +248,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
                 <button className="primary-button" type="button" disabled={busy || hasPending} onClick={submit}>{metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'}</button>
               </div>
             )}
+            {signing && <div className="transaction-state" role="status"><span className="transaction-spinner" aria-hidden="true"></span><p>Signing and sending. Awaiting finalization…</p></div>}
             {result && <p className="form-notice">{result.status}: <code>{shortHash(result.hash)}</code></p>}
           </div>
         )}
@@ -232,22 +259,17 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         <section className="asset-history">
           <h3>Asset history</h3>
           {historyPage?.source === 'local' && <p className="watch-note">Explorer is unavailable. Showing local asset history only.</p>}
-          {history.length ? history.map((entry) => (
-            <article className="history-entry" key={entry.id || entry.hash}>
-              <a href={entry.hash ? `${EXPLORER_WEB_URL}/#/tx/${entry.hash}` : `${EXPLORER_WEB_URL}/#/asset/${entry.assetId}`} target="_blank" rel="noreferrer">
-                <div><strong>{historyTitle(entry)} · #{entry.assetId}</strong><span>{entry.status}</span></div>
-                <p>{entry.amount && entry.decimals !== undefined ? formatAsset(entry.amount, entry.decimals, entry.symbol || '') : entry.name || entry.symbol || 'Asset operation'}</p>
-                <p>Fee {formatMfc(entry.fee)}{entry.stage === 'metadata' ? ' · two transactions' : ''}</p>
-                {entry.error && <p>{entry.error}</p>}
-                <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
-              </a>
+          {history.length ? history.slice(0, 5).map((entry) => (
+            <article className="history-row" key={entry.id || entry.hash}>
+              <span className="history-amount">{historyAmount(entry)}</span>
+              <small>#{entry.assetId} · {entry.status}</small>
+              <button className="history-copy" type="button" title="Copy Explorer link" aria-label="Copy Explorer link" onClick={() => void copyHistoryLink(entry)}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Link copied</span>}
+              </button>
               {entry.status === 'metadataRequired' && <button className="secondary-button" type="button" disabled={busy} onClick={() => reviewMetadata(entry)}>Review metadata</button>}
             </article>
           )) : <p className="watch-note">No asset operations yet.</p>}
-          <nav className="pagination-controls" aria-label="Asset history pages">
-            <button className="load-more" type="button" hidden={!historyPage?.hasNewer} onClick={() => loadHistory('after')}>← Newer 30</button>
-            <button className="load-more" type="button" hidden={!historyPage?.hasOlder} onClick={() => loadHistory('before')}>Older 30 →</button>
-          </nav>
         </section>
       </div>
     </details>

@@ -7,7 +7,7 @@ const bridge = readFileSync('src/content/bridge.ts', 'utf8');
 const tokens = readFileSync('../tokens/tokens.js', 'utf8');
 
 test('wallet provider is limited to MF Life and structured token methods', () => {
-  assert.equal(manifest.version, '0.7.9');
+  assert.equal(manifest.version, '0.7.10');
   assert.equal(manifest.content_scripts.length, 2);
   for (const script of manifest.content_scripts) {
     assert.deepEqual(script.matches, ['https://mf.life/*']);

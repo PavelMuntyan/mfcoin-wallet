@@ -29,7 +29,7 @@ test('web runtime delivers a request through the background listener', async () 
   });
   const response = await chrome.runtime.sendMessage({ amount: 21n });
   assert.deepEqual(response, { ok: true, balance: 42n });
-  assert.equal(chrome.runtime.getManifest().version, '0.7.9');
+  assert.equal(chrome.runtime.getManifest().version, '0.7.10');
 });
 
 test('web session storage is independent from persistent storage', async () => {
