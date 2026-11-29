@@ -33,7 +33,7 @@ MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1b
 NODE_ENV=production npm run build
 ```
 
-Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.7.7-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
+Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.7.8-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
 
 ## Signed release candidates
 

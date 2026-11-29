@@ -69,7 +69,7 @@ export interface AssetBalances {
   truncated: boolean;
 }
 
-export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn';
+export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn' | 'destroy';
 
 export interface AssetOperationInput {
   operation: AssetOperation;

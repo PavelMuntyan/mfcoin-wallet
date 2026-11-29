@@ -143,6 +143,14 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
 
   const assetId = parseAssetId(input.assetId);
   const metadata = await assetMetadata(api, assetId);
+  if (input.operation === 'destroy') {
+    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can destroy it');
+    if (metadata.supply !== 0n) throw new Error('Burn all remaining supply before complete removal');
+    const extrinsic = (api.tx.assets as any).clearMetadata!(assetId);
+    const fee = await paymentFee(extrinsic, sender);
+    const native = await nativePreview(sender, fee);
+    return { operation: 'destroy', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+  }
   const amount = parseAssetAmount(input.amount || '', metadata.decimals);
   if (input.operation === 'burn') {
     const [account, extrinsic] = await Promise.all([
@@ -333,7 +341,9 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     ? (api.tx.assets as any).mint!(preview.assetId, account.accountId, BigInt(preview.amount))
     : preview.operation === 'burn'
       ? (api.tx.assets as any).burn!(preview.assetId, account.accountId, BigInt(preview.amount))
-      : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
+      : preview.operation === 'destroy'
+        ? (api.tx.assets as any).clearMetadata!(preview.assetId)
+        : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
   const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, stage: 'operation' };
 }
@@ -463,7 +473,7 @@ export async function getAssets(accountId: string): Promise<AssetBalances> {
 }
 
 function mapExplorerEvent(event: any, accountId: string): AssetHistoryEntry {
-  const operation: AssetOperation = event.kind === 'created' ? 'create' : event.kind === 'mint' ? 'mint' : event.kind === 'burn' ? 'burn' : event.kind === 'transfer' ? 'transfer' : 'create';
+  const operation: AssetOperation = event.kind === 'created' ? 'create' : event.kind === 'mint' ? 'mint' : event.kind === 'burn' ? 'burn' : event.kind === 'destroyed' || event.kind === 'metadataCleared' ? 'destroy' : event.kind === 'transfer' ? 'transfer' : 'create';
   return {
     id: `asset-${event.id}`,
     accountId,

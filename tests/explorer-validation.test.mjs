@@ -44,3 +44,11 @@ test('transfer preview rejects destinations that cannot hold a non-sufficient as
   assert.ok(assets.includes('recipientSystem.providers.toNumber() === 0'));
   assert.ok(assets.includes('Recipient cannot hold this non-sufficient asset'));
 });
+
+test('destroy preview requires the issuer and zero remaining supply', () => {
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  assert.ok(assets.includes("input.operation === 'destroy'"));
+  assert.ok(assets.includes('Only the asset issuer can destroy it'));
+  assert.ok(assets.includes('Burn all remaining supply before complete removal'));
+  assert.ok(assets.includes('(api.tx.assets as any).clearMetadata!(preview.assetId)'));
+});

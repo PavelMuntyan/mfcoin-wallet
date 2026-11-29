@@ -16,6 +16,7 @@ function historyTitle(entry: AssetHistoryEntry): string {
   if (entry.status === 'metadataRequired') return 'Metadata required';
   if (entry.kind === 'metadataSet') return 'Metadata';
   if (entry.kind === 'burn') return 'Burn';
+  if (entry.kind === 'destroyed' || entry.operation === 'destroy') return 'Complete removal';
   if (entry.kind === 'created') return 'Create asset';
   if (entry.operation === 'create') return entry.stage === 'metadata' ? 'Create + metadata' : 'Create asset';
   return entry.operation === 'mint' ? 'Mint' : 'Asset transfer';
