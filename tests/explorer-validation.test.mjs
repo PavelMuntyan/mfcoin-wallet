@@ -53,11 +53,13 @@ test('destroy preview requires the issuer and zero remaining supply', () => {
   assert.ok(assets.includes('(api.tx.assets as any).clearMetadata!(preview.assetId)'));
 });
 
-test('self-burn uses runtime support with an admin fallback for older runtimes', () => {
+test('burn transfers to zero and touches the zero asset account only when needed', () => {
   const assets = readFileSync('src/background/assets.ts', 'utf8');
-  assert.ok(assets.includes('(api.tx as any).mfcAssetsMeta?.burnOwned'));
-  assert.ok(assets.includes('Self-burn requires runtime 119'));
-  assert.ok(assets.includes('burnExtrinsic(api, preview.assetId, account.accountId, BigInt(preview.amount), preview.admin!)'));
+  assert.ok(assets.includes('const ZERO_ACCOUNT = `0x${"00".repeat(32)}`'));
+  assert.ok(assets.includes('zeroTransferPlan(api, assetId, amount, sender)'));
+  assert.ok(assets.includes('(api.tx.assets as any).touchOther!(assetId, ZERO_ACCOUNT)'));
+  assert.ok(assets.includes('(api.tx.assets as any).transfer!(assetId, ZERO_ACCOUNT, amount)'));
+  assert.ok(!assets.includes('burnExtrinsic'));
 });
 
 test('project metadata validation accepts safe fields and rejects unsafe links and MIME', () => {

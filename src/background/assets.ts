@@ -119,11 +119,24 @@ async function paymentFee(extrinsic: { paymentInfo(account: string): Promise<unk
   return BigInt(info.partialFee.toString());
 }
 
-function burnExtrinsic(api: ApiPromise, assetId: number, who: string, amount: bigint, admin: string) {
-  const burnOwned = (api.tx as any).mfcAssetsMeta?.burnOwned;
-  if (burnOwned) return burnOwned(assetId, amount);
-  if (admin !== who) throw new Error('Self-burn requires runtime 119; only the asset admin can burn on this runtime');
-  return (api.tx.assets as any).burn!(assetId, who, amount);
+const ZERO_ACCOUNT = `0x${"00".repeat(32)}`;
+
+async function zeroTransferPlan(api: ApiPromise, assetId: number, amount: bigint, sender: string) {
+  const zeroAccount = await (api.query.assets as any).account!(assetId, ZERO_ACCOUNT);
+  const transfer = (api.tx.assets as any).transfer!(assetId, ZERO_ACCOUNT, amount);
+  const transferFee = await paymentFee(transfer, sender);
+  if (zeroAccount.isSome) return { transfer, transferFee, touch: null, touchFee: 0n, fee: transferFee, deposit: 0n, zeroTouchRequired: false };
+  const touch = (api.tx.assets as any).touchOther!(assetId, ZERO_ACCOUNT);
+  const touchFee = await paymentFee(touch, sender);
+  return {
+    transfer,
+    transferFee,
+    touch,
+    touchFee,
+    fee: touchFee + transferFee,
+    deposit: BigInt((api.consts.assets as any).assetAccountDeposit!.toString()),
+    zeroTouchRequired: true
+  };
 }
 
 function bytesFromBase64(value: string): Uint8Array {
@@ -192,15 +205,14 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   }
   const amount = parseAssetAmount(input.amount || '', metadata.decimals);
   if (input.operation === 'burn') {
-    const [account, extrinsic] = await Promise.all([
+    const [account, plan] = await Promise.all([
       (api.query.assets as any).account!(assetId, sender),
-      burnExtrinsic(api, assetId, sender, amount, metadata.admin)
+      zeroTransferPlan(api, assetId, amount, sender)
     ]);
     const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
     if (balance < amount) throw new Error('Insufficient asset balance');
-    const fee = await paymentFee(extrinsic, sender);
-    const native = await nativePreview(sender, fee);
-    return { operation: 'burn', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, admin: metadata.admin };
+    const native = await nativePreview(sender, plan.fee, plan.deposit);
+    return { operation: 'burn', assetId, amount: amount.toString(), fee: plan.fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, recipient: ZERO_ACCOUNT, zeroTouchRequired: plan.zeroTouchRequired };
   }
   if (input.operation === 'mint') {
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can mint');
@@ -376,11 +388,20 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, error: createOutcome.error, stage: 'create' };
     return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
   }
+  if (preview.operation === 'burn') {
+    const plan = await zeroTransferPlan(api, preview.assetId, BigInt(preview.amount), account.accountId);
+    if (plan.zeroTouchRequired) {
+      const touchOutcome = await signStage(api, pair, plan.touch, base, plan.touchFee);
+      if (touchOutcome.status !== 'finalized') return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
+      const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee, BigInt(touchOutcome.fee));
+      return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
+    }
+    const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee);
+    return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
+  }
   const extrinsic = preview.operation === 'mint'
     ? (api.tx.assets as any).mint!(preview.assetId, account.accountId, BigInt(preview.amount))
-    : preview.operation === 'burn'
-      ? burnExtrinsic(api, preview.assetId, account.accountId, BigInt(preview.amount), preview.admin!)
-      : preview.operation === 'destroy'
+    : preview.operation === 'destroy'
         ? (api.tx.assets as any).clearMetadata!(preview.assetId)
         : preview.operation === 'lockMint'
           ? (api.tx.assets as any).setTeam!(preview.assetId, new Uint8Array(32), account.accountId, account.accountId)

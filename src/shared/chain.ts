@@ -100,6 +100,7 @@ export interface AssetPreview {
   decimals: number;
   admin?: string;
   recipient?: string;
+  zeroTouchRequired?: boolean;
   projectMetadataSupported?: boolean;
   logoMime?: string;
   logoData?: string;
