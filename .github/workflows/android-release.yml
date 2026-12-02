@@ -49,9 +49,9 @@ jobs:
           MFC_ANDROID_KEY_PASSWORD: ${{ secrets.MFC_ANDROID_KEY_PASSWORD }}
           MFC_ANDROID_KEY_ALIAS: ${{ secrets.MFC_ANDROID_KEY_ALIAS }}
           MFC_ANDROID_KEYSTORE_BASE64: ${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}
-          MFC_ANDROID_APPLICATION_ID_SUFFIX: ${{ inputs.channel == 'production' && '' || '.candidate' }}
-          MFC_ANDROID_VERSION_SUFFIX: ${{ inputs.channel == 'production' && '' || '-rc' }}
-          PACKAGE_SUFFIX: ${{ inputs.channel == 'production' && '' || '-rc' }}
+          MFC_ANDROID_APPLICATION_ID_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '.candidate' }}
+          MFC_ANDROID_VERSION_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '-rc' }}
+          PACKAGE_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '-rc' }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -71,8 +71,8 @@ jobs:
         with:
           name: mfcoin-wallet-android-mainnet-0.7.15-${{ inputs.channel }}
           path: |
-            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'production' && '' || '-rc' }}.apk
-            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'production' && '' || '-rc' }}.apk.sha256
+            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'candidate' && '' || '-rc' }}.apk
+            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'candidate' && '' || '-rc' }}.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
