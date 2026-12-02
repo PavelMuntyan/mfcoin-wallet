@@ -2,6 +2,15 @@ name: Build signed Android release candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Package channel and application ID suffix
+        required: true
+        default: candidate
+        type: choice
+        options:
+          - candidate
+          - production
 
 permissions:
   contents: read
@@ -33,15 +42,16 @@ jobs:
           MFCOIN_EXPLORER_WEB_URL=https://mf.life/mainnet-explorer/ \
           MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e \
           NODE_ENV=production npm run build
-      - name: Build and verify the signed release candidate
+      - name: Build and verify the signed Android package
         env:
           MFC_ANDROID_KEYSTORE: ${{ runner.temp }}/mfcoin-wallet-release.jks
           MFC_ANDROID_STORE_PASSWORD: ${{ secrets.MFC_ANDROID_STORE_PASSWORD }}
           MFC_ANDROID_KEY_PASSWORD: ${{ secrets.MFC_ANDROID_KEY_PASSWORD }}
           MFC_ANDROID_KEY_ALIAS: ${{ secrets.MFC_ANDROID_KEY_ALIAS }}
           MFC_ANDROID_KEYSTORE_BASE64: ${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}
-          MFC_ANDROID_APPLICATION_ID_SUFFIX: .candidate
-          MFC_ANDROID_VERSION_SUFFIX: -rc
+          MFC_ANDROID_APPLICATION_ID_SUFFIX: ${{ inputs.channel == 'production' && '' || '.candidate' }}
+          MFC_ANDROID_VERSION_SUFFIX: ${{ inputs.channel == 'production' && '' || '-rc' }}
+          PACKAGE_SUFFIX: ${{ inputs.channel == 'production' && '' || '-rc' }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -54,15 +64,15 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | perl -ne 'print if /^package:|^uses-permission:|^application-label:|^sdkVersion:|^targetSdkVersion:/'
-          sha256sum "$APK" > mfcoin-wallet-android-mainnet-0.7.15-rc.apk.sha256
-          cp "$APK" mfcoin-wallet-android-mainnet-0.7.15-rc.apk
-      - name: Publish the release candidate without deploying it to the website
+          sha256sum "$APK" > "mfcoin-wallet-android-mainnet-0.7.15${PACKAGE_SUFFIX}.apk.sha256"
+          cp "$APK" "mfcoin-wallet-android-mainnet-0.7.15${PACKAGE_SUFFIX}.apk"
+      - name: Publish the signed package without deploying it to the website
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mfcoin-wallet-android-mainnet-0.7.15-release-candidate
+          name: mfcoin-wallet-android-mainnet-0.7.15-${{ inputs.channel }}
           path: |
-            android/mfcoin-wallet-android-mainnet-0.7.15-rc.apk
-            android/mfcoin-wallet-android-mainnet-0.7.15-rc.apk.sha256
+            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'production' && '' || '-rc' }}.apk
+            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'production' && '' || '-rc' }}.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
