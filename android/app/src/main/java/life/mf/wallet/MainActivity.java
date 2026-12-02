@@ -1,8 +1,8 @@
 package life.mf.wallet;
 
 import androidx.fragment.app.FragmentActivity;
-import androidx.webkit.WebResourceRequest;
-import androidx.webkit.WebResourceResponse;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
