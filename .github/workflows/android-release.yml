@@ -49,12 +49,17 @@ jobs:
           MFC_ANDROID_KEY_PASSWORD: ${{ secrets.MFC_ANDROID_KEY_PASSWORD }}
           MFC_ANDROID_KEY_ALIAS: ${{ secrets.MFC_ANDROID_KEY_ALIAS }}
           MFC_ANDROID_KEYSTORE_BASE64: ${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}
-          MFC_ANDROID_APPLICATION_ID_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '.candidate' }}
-          MFC_ANDROID_VERSION_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '-rc' }}
-          PACKAGE_SUFFIX: ${{ inputs.channel == 'candidate' && '' || '-rc' }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          case "$CHANNEL" in
+            production) PACKAGE_SUFFIX="" ;;
+            candidate) PACKAGE_SUFFIX="-rc" ;;
+            *) echo "Unsupported Android release channel: $CHANNEL" >&2; exit 1 ;;
+          esac
+          export MFC_ANDROID_APPLICATION_ID_SUFFIX="$PACKAGE_SUFFIX"
+          export MFC_ANDROID_VERSION_SUFFIX="$PACKAGE_SUFFIX"
           umask 077
           printf '%s' "$MFC_ANDROID_KEYSTORE_BASE64" | base64 -d > "$MFC_ANDROID_KEYSTORE"
           chmod 600 "$MFC_ANDROID_KEYSTORE"
@@ -71,8 +76,8 @@ jobs:
         with:
           name: mfcoin-wallet-android-mainnet-0.7.15-${{ inputs.channel }}
           path: |
-            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'candidate' && '' || '-rc' }}.apk
-            android/mfcoin-wallet-android-mainnet-0.7.15${{ inputs.channel == 'candidate' && '' || '-rc' }}.apk.sha256
+            android/*.apk
+            android/*.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
