@@ -16,11 +16,15 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'review' | 'signing' | 'complete'>('review');
   const [resultStatus, setResultStatus] = useState('');
+  const [confirmReady, setConfirmReady] = useState(false);
 
   useEffect(() => {
+    setConfirmReady(false);
+    const timer = setTimeout(() => setConfirmReady(true), 750);
     void sendDappRequest<PendingDappRequest>('dapp.getPending', { id })
       .then(setPending)
       .catch(caught => setError(caught instanceof Error ? caught.message : 'Unable to load confirmation'));
+    return () => clearTimeout(timer);
   }, [id]);
 
   function backToWallet() {
@@ -116,7 +120,7 @@ export default function DappRequestPanel({ id, state }: Props) {
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="delete-actions">
         <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
-        <button className="primary-button" type="button" disabled={busy || (pending.kind === 'connect' && !accountId)} onClick={() => resolve(true)}>{pending.kind === 'connect' ? 'Approve connection' : 'Sign and send'}</button>
+        <button className="primary-button" type="button" disabled={!confirmReady || busy || (pending.kind === 'connect' && !accountId)} onClick={() => resolve(true)}>{pending.kind === 'connect' ? 'Approve connection' : 'Sign and send'}</button>
       </div>
     </section>
   );

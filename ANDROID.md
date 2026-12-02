@@ -33,7 +33,7 @@ MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1b
 NODE_ENV=production npm run build
 ```
 
-Then run the Gradle build shown above. The resulting Main Net debug package is distributed as `mfcoin-wallet-android-mainnet-0.7.14-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
+Then run the Gradle build shown above. The legacy Main Net debug package was distributed as `mfcoin-wallet-android-mainnet-0.7.14-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
 
 ## Signed release candidates
 
@@ -48,4 +48,6 @@ MFC_ANDROID_KEY_PASSWORD=...
 
 PKCS12 uses one password for the store and private key, so `MFC_ANDROID_STORE_PASSWORD` and `MFC_ANDROID_KEY_PASSWORD` must match. `preReleaseBuild` fails when any signing input is absent. Keystores and passwords are excluded from Git and must be supplied through the protected production environment.
 
-The manual GitHub workflow **Build signed Android release candidate** builds `life.mf.wallet.candidate` with version suffix `-rc`, verifies APK Signature v2 and publishes the APK only as a private workflow artifact. The `.candidate` application ID can coexist with the debug wallet during device testing. Final production distribution uses `life.mf.wallet` without those suffixes and is not approved until device checks and a separate publication decision are complete.
+The manual GitHub workflow **Build signed Android release candidate** builds `life.mf.wallet.mainnet.candidate` with version suffix `-rc`, verifies APK Signature v2 and publishes the APK only as a private workflow artifact. The `.candidate` application ID can coexist with the debug wallet during device testing. Final production distribution uses the new permanent `life.mf.wallet.mainnet` application ID without that suffix and is not approved until device checks and a separate publication decision are complete.
+
+The production package can be installed alongside the legacy debug-signed `life.mf.wallet` package. Users must restore their seed phrase in the new app, verify every address and make a small test transfer before deleting the old app. Do not move seed phrases through a website or shared storage. The isolated `https://appassets.androidplatform.net` origin replaces the legacy `file://` origin, so no automatic localStorage migration is assumed.

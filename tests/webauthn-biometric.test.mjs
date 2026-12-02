@@ -55,56 +55,29 @@ test('WebAuthn PRF enables and unlocks without storing the password', async () =
   assert.equal((await getWebAuthnStatus()).enabled, false);
 });
 
-test('WebAuthn assertion fallback unlocks without PRF and renews an expired session without a new passkey', async () => {
+test('WebAuthn rejects non-PRF authenticators without storing a session password', async () => {
   platformAuthenticator();
-  let createCalls = 0;
-  let assertionOptions;
   globalThis.navigator = {
     credentials: {
-      async create() { createCalls += 1; return { rawId: new Uint8Array([1]) }; },
-      async get(options) { assertionOptions = options; return { rawId: new Uint8Array([1]) }; }
+      async create() { return { rawId: new Uint8Array([1]) }; },
+      async get() { return { rawId: new Uint8Array([1]) }; }
     }
   };
-  await enableWebAuthn('correct horse battery staple');
-  assert.equal(createCalls, 1);
-  const enabled = await getWebAuthnStatus();
-  assert.equal(enabled.enabled, true);
-  assert.equal(enabled.mode, 'assertion');
-  assert.equal(enabled.sessionReady, true);
-  const stored = JSON.parse(values.get('mfcoin.webauthn.credential.v1'));
-  assert.equal(stored.mode, 'assertion');
-  assert.ok(!JSON.stringify(stored).includes('correct horse'));
-  assert.equal(await unlockWebAuthn(), 'correct horse battery staple');
-  assert.equal(assertionOptions.publicKey.extensions, undefined);
-
-  await clearSession();
-  const expired = await getWebAuthnStatus();
-  assert.equal(expired.enabled, true);
-  assert.equal(expired.sessionReady, false);
-  await assert.rejects(unlockWebAuthn(), /Biometric session expired/);
-
-  await enableWebAuthn('correct horse battery staple');
-  assert.equal(createCalls, 1);
-  assert.equal((await getWebAuthnStatus()).sessionReady, true);
-  assert.equal(await unlockWebAuthn(), 'correct horse battery staple');
-  await disableWebAuthn();
+  await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension/);
   assert.equal((await getWebAuthnStatus()).enabled, false);
+  assert.equal(values.has('mfcoin.webauthn.credential.v1'), false);
+  await clearSession();
 });
 
-test('WebAuthn assertion fallback handles empty PRF results', async () => {
+test('WebAuthn rejects empty PRF results without an assertion fallback', async () => {
   platformAuthenticator();
   globalThis.navigator = {
     credentials: {
       async create() {
         return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
-      },
-      async get() {
-        return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
       }
     }
   };
-  await enableWebAuthn('correct horse battery staple');
-  assert.equal((await getWebAuthnStatus()).mode, 'assertion');
-  assert.equal(await unlockWebAuthn(), 'correct horse battery staple');
-  await disableWebAuthn();
+  await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension/);
+  assert.equal((await getWebAuthnStatus()).enabled, false);
 });

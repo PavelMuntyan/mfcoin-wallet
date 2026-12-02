@@ -20,6 +20,8 @@ interface EncryptedValue {
 
 let vaultKey: CryptoKey | undefined;
 let lockTimer: ReturnType<typeof setTimeout> | undefined;
+let failedUnlocks = 0;
+let unlockNotBefore = 0;
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -117,6 +119,8 @@ export async function createVault(password: string): Promise<void> {
 }
 
 export async function unlockVault(password: string): Promise<void> {
+  const delay = unlockNotBefore - Date.now();
+  if (delay > 0) throw new Error(`Too many incorrect attempts. Try again in ${Math.ceil(delay / 1000)} seconds`);
   const meta = await storageGet<VaultMeta>(VAULT_META_KEY);
   if (!meta) throw new Error('Create a password first');
 
@@ -124,8 +128,14 @@ export async function unlockVault(password: string): Promise<void> {
   try {
     await decrypt({ ciphertext: meta.verifier, iv: meta.iv }, key);
     vaultKey = key;
+    failedUnlocks = 0;
+    unlockNotBefore = 0;
     scheduleLock();
   } catch {
+    failedUnlocks += 1;
+    if (failedUnlocks >= 5) {
+      unlockNotBefore = Date.now() + Math.min(30_000, 1_000 * 2 ** (failedUnlocks - 5));
+    }
     throw new Error('Incorrect password');
   }
 }

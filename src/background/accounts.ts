@@ -11,6 +11,7 @@ const ACCOUNTS_KEY = networkStorageKey('mfcoin.accounts.v1');
 const CURRENT_KEY = networkStorageKey('mfcoin.currentAccount.v1');
 let cryptoReady: Promise<unknown> | undefined;
 let pendingCreation: (BackupChallenge & { name: string; accountId: string }) | undefined;
+let pendingCreationTimer: ReturnType<typeof setTimeout> | undefined;
 
 function waitForCrypto(): Promise<unknown> {
   cryptoReady ||= waitReady();
@@ -94,6 +95,8 @@ function backupWordIndexes(): number[] {
 }
 
 export function discardPendingCreation(): void {
+  if (pendingCreationTimer) clearTimeout(pendingCreationTimer);
+  pendingCreationTimer = undefined;
   pendingCreation = undefined;
 }
 
@@ -110,7 +113,9 @@ export async function createAccount(name: string): Promise<{ state: WalletState;
     mnemonic,
     wordIndexes: backupWordIndexes()
   };
+  if (pendingCreationTimer) clearTimeout(pendingCreationTimer);
   pendingCreation = { ...backup, name: normalizedName, accountId };
+  pendingCreationTimer = setTimeout(discardPendingCreation, 5 * 60 * 1000);
   return { state: await getState(), backup };
 }
 
@@ -121,7 +126,7 @@ export async function confirmBackup(creationId: string, words: string[]): Promis
   const valid = pending.wordIndexes.every((wordIndex, index) => words[index]?.trim().toLowerCase() === expectedWords[wordIndex]);
   if (!valid) throw new Error('Backup words do not match');
   const state = await persistAccount(pending.creationId, pending.name, 'seed', WALLET_NETWORK, pending.accountId, pending.mnemonic);
-  pendingCreation = undefined;
+  discardPendingCreation();
   return state;
 }
 

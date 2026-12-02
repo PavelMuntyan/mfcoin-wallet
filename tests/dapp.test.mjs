@@ -68,3 +68,17 @@ test('provider rejects origin spoofing and unapproved sites', async () => {
   await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, 'https://example.com'), /origin mismatch/);
   await assert.rejects(api.handleDappRequest({ origin: 'https://example.com', method: 'mfc_getNetwork' }, 'https://example.com'), /not allowed/);
 });
+
+
+test('a second confirmation cannot replace the active request', async () => {
+  const before = popups.length;
+  const first = api.handleDappRequest({ origin, method: 'mfc_requestAccounts' }, senderUrl);
+  while (popups.length === before) await new Promise(resolve => setImmediate(resolve));
+  const id = popups.at(-1).path.split('/').pop();
+  await assert.rejects(
+    api.handleDappRequest({ origin, method: 'mfc_requestAccounts' }, senderUrl),
+    /Another wallet confirmation is already pending/
+  );
+  await assert.rejects(api.resolveDappRequest(id, false), /User rejected/);
+  await assert.rejects(first, /User rejected/);
+});

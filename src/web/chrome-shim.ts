@@ -1,4 +1,4 @@
-type MessageListener = (request: unknown, sender: { id: string }, sendResponse: (response: unknown) => void) => boolean | void;
+type MessageListener = (request: unknown, sender: { id: string; url: string }, sendResponse: (response: unknown) => void) => boolean | void;
 
 const listeners = new Set<MessageListener>();
 let lastError: { message: string } | undefined;
@@ -27,7 +27,10 @@ export function installWebChrome(): void {
       return lastError;
     },
     getManifest() {
-      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.14' };
+      return { version: process.env.MFCOIN_WALLET_VERSION || '0.7.15' };
+    },
+    getURL(path: string) {
+      return new URL(path, globalThis.location?.href || 'https://appassets.androidplatform.net/assets/index.html').href;
     },
     onMessage: {
       addListener(next: MessageListener) {
@@ -45,7 +48,7 @@ export function installWebChrome(): void {
         let caught: unknown;
         for (const next of [...listeners]) {
           try {
-            const result = next(request, { id: runtime.id }, (response) => {
+            const result = next(request, { id: runtime.id, url: runtime.getURL('index.html') }, (response) => {
               if (responded) return;
               responded = true;
               resolve(response);

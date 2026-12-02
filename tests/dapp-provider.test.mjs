@@ -7,7 +7,7 @@ const bridge = readFileSync('src/content/bridge.ts', 'utf8');
 const tokens = readFileSync('../tokens/tokens.js', 'utf8');
 
 test('wallet provider is limited to MF Life and structured token methods', () => {
-  assert.equal(manifest.version, '0.7.14');
+  assert.equal(manifest.version, '0.7.15');
   assert.equal(manifest.content_scripts.length, 2);
   for (const script of manifest.content_scripts) {
     assert.deepEqual(script.matches, ['https://mf.life/*']);
@@ -26,4 +26,13 @@ test('Tokens uses staged metadata signing and never embeds secrets or raw metada
   assert.ok(!tokens.includes('innerHTML'));
   assert.ok(!tokens.includes('secretPhrase'));
   assert.ok(!tokens.includes('privateKey'));
+});
+
+
+test('background separates content-script requests from privileged wallet UI', () => {
+  const background = readFileSync('src/background.ts', 'utf8');
+  assert.ok(background.includes('sender.tab === undefined'));
+  assert.ok(background.includes('sender.url.startsWith(extensionOrigin)'));
+  assert.ok(background.includes('Privileged wallet UI required'));
+  assert.ok(background.includes('Invalid dApp sender'));
 });

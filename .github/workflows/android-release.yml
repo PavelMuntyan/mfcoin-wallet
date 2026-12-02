@@ -39,12 +39,14 @@ jobs:
           MFC_ANDROID_STORE_PASSWORD: ${{ secrets.MFC_ANDROID_STORE_PASSWORD }}
           MFC_ANDROID_KEY_PASSWORD: ${{ secrets.MFC_ANDROID_KEY_PASSWORD }}
           MFC_ANDROID_KEY_ALIAS: ${{ secrets.MFC_ANDROID_KEY_ALIAS }}
+          MFC_ANDROID_KEYSTORE_BASE64: ${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}
           MFC_ANDROID_APPLICATION_ID_SUFFIX: .candidate
           MFC_ANDROID_VERSION_SUFFIX: -rc
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          printf '%s' '${{ secrets.MFC_ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$MFC_ANDROID_KEYSTORE"
+          umask 077
+          printf '%s' "$MFC_ANDROID_KEYSTORE_BASE64" | base64 -d > "$MFC_ANDROID_KEYSTORE"
           chmod 600 "$MFC_ANDROID_KEYSTORE"
           cd android
           ./gradlew --no-daemon assembleRelease lint
@@ -52,15 +54,15 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | perl -ne 'print if /^package:|^uses-permission:|^application-label:|^sdkVersion:|^targetSdkVersion:/'
-          sha256sum "$APK" > mfcoin-wallet-android-mainnet-0.7.14-rc.apk.sha256
-          cp "$APK" mfcoin-wallet-android-mainnet-0.7.14-rc.apk
+          sha256sum "$APK" > mfcoin-wallet-android-mainnet-0.7.15-rc.apk.sha256
+          cp "$APK" mfcoin-wallet-android-mainnet-0.7.15-rc.apk
       - name: Publish the release candidate without deploying it to the website
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mfcoin-wallet-android-mainnet-0.7.14-release-candidate
+          name: mfcoin-wallet-android-mainnet-0.7.15-release-candidate
           path: |
-            android/mfcoin-wallet-android-mainnet-0.7.14-rc.apk
-            android/mfcoin-wallet-android-mainnet-0.7.14-rc.apk.sha256
+            android/mfcoin-wallet-android-mainnet-0.7.15-rc.apk
+            android/mfcoin-wallet-android-mainnet-0.7.15-rc.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0

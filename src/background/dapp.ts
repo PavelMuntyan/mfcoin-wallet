@@ -9,6 +9,14 @@ const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
 const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata']);
 const pending = new Map<string, PendingDappRequest>();
+const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearPending(id: string): void {
+  pending.delete(id);
+  const timeout = pendingTimeouts.get(id);
+  if (timeout) clearTimeout(timeout);
+  pendingTimeouts.delete(id);
+}
 
 function storageGet<T>(key: string): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
@@ -73,6 +81,7 @@ function publicAccount(account: Awaited<ReturnType<typeof currentAccount>>) {
 }
 
 function openPending(request: PendingDappRequest): Promise<unknown> {
+  if (pending.size > 0) throw new Error('Another wallet confirmation is already pending');
   pending.set(request.id, request);
   return new Promise((resolve, reject) => {
     const route = request.kind === 'connect' ? 'connect' : 'sign';
@@ -80,6 +89,11 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
     const current = pending.get(request.id)!;
     current.resolve = resolve;
     current.reject = reject;
+    pendingTimeouts.set(request.id, setTimeout(() => {
+      if (pending.get(request.id) !== current) return;
+      clearPending(request.id);
+      reject(new Error('Confirmation request expired'));
+    }, 120_000));
     const showConfirmation = async () => {
       const response = await chrome.runtime.sendMessage({ type: 'wallet.openDapp', path }).catch(() => undefined);
       if (response?.navigated === true) return;
@@ -90,7 +104,7 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
     };
     void showConfirmation().catch(() => {
       if (pending.get(request.id) !== current) return;
-      pending.delete(request.id);
+      clearPending(request.id);
       reject(new Error('Open the MFCoin Wallet side panel and retry the request'));
     });
   });
@@ -106,7 +120,7 @@ export async function getPendingDappRequest(id: string): Promise<PendingDappRequ
 export async function resolveDappRequest(id: string, approved: boolean, accountId?: string): Promise<unknown> {
   const request = pending.get(id);
   if (!request) throw new Error('Confirmation request expired or was already handled');
-  pending.delete(id);
+  clearPending(id);
   try {
     if (!approved) throw new Error('User rejected the request');
     if (request.kind === 'connect') {

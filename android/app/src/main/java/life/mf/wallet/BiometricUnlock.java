@@ -28,6 +28,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 public final class BiometricUnlock {
+    private static final String WALLET_ORIGIN = "https://appassets.androidplatform.net/assets/";
     private static final String KEY_ALIAS = "mfcoin.wallet.unlock.v1";
     private static final String PREFERENCES = "mfcoin.biometric.v1";
     private static final String CIPHERTEXT = "ciphertext";
@@ -207,7 +208,7 @@ public final class BiometricUnlock {
     private void complete(String callbackId, JSONObject result) {
         if (!validCallback(callbackId)) return;
         mainHandler.post(() -> {
-            if (webView.getUrl() == null || !webView.getUrl().startsWith("file:///android_asset/")) return;
+            if (webView.getUrl() == null || !webView.getUrl().startsWith(WALLET_ORIGIN)) return;
             String script = "globalThis.MFCoinBiometricCallback(" + JSONObject.quote(callbackId) + "," + JSONObject.quote(result.toString()) + ")";
             webView.evaluateJavascript(script, null);
         });

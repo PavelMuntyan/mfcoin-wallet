@@ -129,15 +129,26 @@ async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknow
 }
 
 chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id) {
-    const response: AccountResponse = { ok: false, error: 'Untrusted sender' };
-    sendResponse(response);
-    return false;
-  }
+  const extensionOrigin = chrome.runtime.getURL('');
+  const isPrivilegedUi = sender.id === chrome.runtime.id
+    && sender.tab === undefined
+    && typeof sender.url === 'string'
+    && sender.url.startsWith(extensionOrigin);
 
   if (request.type === 'dapp.request') {
+    if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url) {
+      sendResponse({ ok: false, error: 'Invalid dApp sender' });
+      return false;
+    }
     void handleDapp(request.request, sender.url).then(sendResponse);
-  } else if (request.type.startsWith('dapp.')) {
+    return true;
+  }
+
+  if (!isPrivilegedUi) {
+    sendResponse({ ok: false, error: 'Privileged wallet UI required' });
+    return false;
+  }
+  if (request.type.startsWith('dapp.')) {
     void handleDappUi(request as DappUiRequest).then(sendResponse);
   } else if (request.type.startsWith('chain.')) {
     void handleChain(request as ChainRequest).then(sendResponse);

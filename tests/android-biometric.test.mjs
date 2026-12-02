@@ -13,8 +13,8 @@ test('Android wallet uses strong biometric authentication with password fallback
   assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'));
   assert.ok(manifest.includes('android.permission.INTERNET'));
   assert.ok(gradle.includes("androidx.biometric:biometric:1.1.0"));
-  assert.ok(gradle.includes("versionName '0.7.14'"));
-  assert.ok(gradle.includes('versionCode 714'));
+  assert.ok(gradle.includes("versionName '0.7.15'"));
+  assert.ok(gradle.includes('versionCode 715'));
   assert.ok(activity.includes('extends FragmentActivity'));
   assert.ok(activity.includes('addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric")'));
   assert.ok(bridge.includes('BiometricManager.Authenticators.BIOMETRIC_STRONG'));
@@ -30,7 +30,7 @@ test('biometric credential is encrypted by an authentication-bound Android Keyst
   assert.ok(bridge.includes('.setUserAuthenticationValidityDurationSeconds(-1)'));
   assert.ok(bridge.includes('.setInvalidatedByBiometricEnrollment(true)'));
   assert.ok(bridge.includes('new BiometricPrompt.CryptoObject(cipher)'));
-  assert.ok(bridge.includes('file:///android_asset/'));
+  assert.ok(bridge.includes('https://appassets.androidplatform.net/assets/'));
   assert.ok(!bridge.includes('putString("password"'));
   assert.ok(!bridge.includes('MODE_WORLD'));
   assert.ok(!bridge.includes('Log.'));
