@@ -7,10 +7,10 @@ import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network'
 import { assetHistoryDirection } from '../background/asset-history';
 
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
-  { id: 'create', label: 'Create' },
-  { id: 'transfer', label: 'Send' },
-  { id: 'mint', label: 'Mint' },
-  { id: 'burn', label: 'Burn' }
+  { id: 'create', label: 'Создать' },
+  { id: 'transfer', label: 'Отправить' },
+  { id: 'mint', label: 'Выпуск' },
+  { id: 'burn', label: 'Сжигание' }
 ];
 
 export default function AssetPanel({ account }: { account: PublicAccount }) {
@@ -76,7 +76,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       await Promise.all([loadAssets(generation), loadHistory(undefined, generation)]);
       if (generation === requestGeneration.current) setError('');
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to load community assets');
+      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Не удалось загрузить community-активы');
     }
   }
 
@@ -89,7 +89,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   async function copyHistoryLink(entry: AssetHistoryEntry) {
     const url = entry.hash ? `${EXPLORER_WEB_URL}/#/tx/${entry.hash}` : `${EXPLORER_WEB_URL}/#/asset/${entry.assetId}`;
     try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API недоступен');
       await navigator.clipboard.writeText(url);
     } catch {
       const field = document.createElement('textarea');
@@ -101,7 +101,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       const copied = document.execCommand('copy');
       field.remove();
       if (!copied) {
-        setError('Unable to copy the Explorer link');
+        setError('Не удалось скопировать ссылку на Explorer');
         return;
       }
     }
@@ -133,7 +133,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     } catch (caught) {
       if (generation === requestGeneration.current) {
         setPreview(undefined);
-        setError(caught instanceof Error ? caught.message : 'Unable to preview asset operation');
+        setError(caught instanceof Error ? caught.message : 'Не удалось рассчитать операцию с активом');
       }
     } finally {
       if (generation === requestGeneration.current) setBusy(false);
@@ -154,7 +154,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         setPreview(response.data);
       }
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to preview metadata');
+      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Не удалось рассчитать метаданные');
     } finally {
       if (generation === requestGeneration.current) setBusy(false);
     }
@@ -175,14 +175,14 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       setResult(response.data);
       setPreview(undefined);
       setMetadataId('');
-      if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : 'Asset transaction finalized');
-      else if (response.data.status === 'metadataRequired') setNotice('Asset created. Review and sign its metadata to finish.');
-      else if (response.data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
-      else setError('Asset transaction was not finalized successfully. Review its history before trying again.');
+      if (response.data.status === 'finalized') setNotice(metadataId ? 'Метаданные актива финализированы' : response.data.operation === 'create' ? 'Актив и метаданные финализированы двумя транзакциями' : 'Транзакция актива финализирована');
+      else if (response.data.status === 'metadataRequired') setNotice('Актив создан. Проверьте и подпишите его метаданные, чтобы завершить.');
+      else if (response.data.status === 'pending') setNotice('Отправлено. Ожидаем финализацию; не отправляйте повторно.');
+      else setError('Транзакция актива не была успешно финализирована. Проверьте её историю перед повторной попыткой.');
       await refresh(generation);
     } catch (caught) {
       if (generation === requestGeneration.current) {
-        setError(caught instanceof Error ? caught.message : 'Asset transaction failed');
+        setError(caught instanceof Error ? caught.message : 'Транзакция актива не удалась');
         await refresh(generation);
       }
     } finally {
@@ -195,81 +195,81 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
 
   return (
     <details className="assets-panel">
-      <summary>Community assets</summary>
+      <summary>Community-активы</summary>
       <div className="assets-content">
         {!balances.supported ? (
-          <p className="watch-note">This runtime does not support community assets yet.</p>
+          <p className="watch-note">Этот runtime пока не поддерживает community-активы.</p>
         ) : (
           <>
-            {balances.truncated && <p className="watch-note">Only the first 200 indexed asset balances were loaded.</p>}
+            {balances.truncated && <p className="watch-note">Загружены только первые 200 проиндексированных балансов активов.</p>}
             <div className="asset-balances">
               {balances.assets.length ? balances.assets.map((asset) => (
-                <button key={asset.assetId} type="button" title={`Unverified community asset. Owner: ${asset.ownerAddress}`} onClick={() => { setAssetId(String(asset.assetId)); changeOperation('transfer'); }}>
-                  <span><strong>{asset.symbol || `#${asset.assetId}`}</strong><small>{asset.name || `Asset ${asset.assetId}`} · ID {asset.assetId} · UNVERIFIED</small></span>
+                <button key={asset.assetId} type="button" title={`Непроверенный community-актив. Владелец: ${asset.ownerAddress}`} onClick={() => { setAssetId(String(asset.assetId)); changeOperation('transfer'); }}>
+                  <span><strong>{asset.symbol || `#${asset.assetId}`}</strong><small>{asset.name || `Актив ${asset.assetId}`} · ID {asset.assetId} · НЕ ПРОВЕРЕН</small></span>
                   <b>{formatAsset(asset.balance || '0', asset.decimals, asset.symbol)}</b>
                 </button>
-              )) : <p className="watch-note">No community asset balances on this account.</p>}
+              )) : <p className="watch-note">Балансов community-активов на этом аккаунте нет.</p>}
             </div>
           </>
         )}
 
         {account.kind !== 'watchOnly' && balances.supported && (
           <div className="asset-operations">
-            <div className="account-tabs" role="tablist" aria-label="Asset operations">
+            <div className="account-tabs" role="tablist" aria-label="Операции с активами">
               {OPERATIONS.map((item) => <button key={item.id} type="button" role="tab" aria-selected={operation === item.id} onClick={() => changeOperation(item.id)}>{item.label}</button>)}
             </div>
-            {hasPending && <p className="watch-note">An asset transaction is pending. Wait for a final status before signing another one.</p>}
+            {hasPending && <p className="watch-note">Есть незавершённая транзакция с активом. Дождитесь финального статуса перед подписью следующей.</p>}
             <form className="form-stack" onSubmit={calculate}>
               {operation === 'create' ? (
                 <>
-                  <p>Create reserves 100 MFC plus metadata deposits. Creation and metadata are reviewed and signed separately. Names and symbols are unverified.</p>
-                  <label>Asset name<input value={name} onChange={(event) => { setName(event.target.value); setPreview(undefined); }} maxLength={64} required /></label>
-                  <label>Symbol<input value={symbol} onChange={(event) => { setSymbol(event.target.value.toUpperCase()); setPreview(undefined); }} maxLength={16} required /></label>
-                  <label>Decimals<input type="number" min={0} max={18} step={1} value={decimals} onChange={(event) => { setDecimals(Number(event.target.value)); setPreview(undefined); }} required /></label>
+                  <p>Создание резервирует 100 MFC плюс депозиты за метаданные. Создание и метаданные проверяются и подписываются отдельно. Имена и символы не проходят проверку.</p>
+                  <label>Название актива<input value={name} onChange={(event) => { setName(event.target.value); setPreview(undefined); }} maxLength={64} required /></label>
+                  <label>Символ<input value={symbol} onChange={(event) => { setSymbol(event.target.value.toUpperCase()); setPreview(undefined); }} maxLength={16} required /></label>
+                  <label>Десятичных знаков<input type="number" min={0} max={18} step={1} value={decimals} onChange={(event) => { setDecimals(Number(event.target.value)); setPreview(undefined); }} required /></label>
                 </>
               ) : (
                 <>
-                  <label>Asset ID<input value={assetId} onChange={(event) => { setAssetId(event.target.value); setPreview(undefined); }} inputMode="numeric" placeholder="1" required /></label>
-                  <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} inputMode="decimal" placeholder="0.001" required /></label>
-                  {operation === 'transfer' && <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>}
-                  {operation === 'mint' && <p>Only the issuer can mint. New units are issued to the selected account.</p>}
+                  <label>ID актива<input value={assetId} onChange={(event) => { setAssetId(event.target.value); setPreview(undefined); }} inputMode="numeric" placeholder="1" required /></label>
+                  <label>Сумма<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} inputMode="decimal" placeholder="0.001" required /></label>
+                  {operation === 'transfer' && <label>Адрес получателя<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>}
+                  {operation === 'mint' && <p>Выпускать может только эмиттер. Новые единицы зачисляются выбранному аккаунту.</p>}
                 </>
               )}
-              <button className="primary-button" type="submit" disabled={busy || hasPending}>Review operation</button>
+              <button className="primary-button" type="submit" disabled={busy || hasPending}>Проверить операцию</button>
             </form>
             {preview && (
               <div className="preview-card">
-                <div className="confirmation-address"><span>{metadataId ? 'SET METADATA' : preview.operation.toUpperCase()} · ASSET #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · UNVERIFIED</span><code>{preview.name || 'Metadata is not set'} {preview.symbol ? `(${preview.symbol})` : ''}</code></div>
-                {preview.recipient && <div className="confirmation-address"><span>Recipient</span><code>{preview.recipient}</code></div>}
-                {preview.operation !== 'create' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
-                <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>
-                <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
-                <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
-                <button className="primary-button" type="button" disabled={busy || hasPending} onClick={submit}>{metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'}</button>
+                <div className="confirmation-address"><span>{metadataId ? 'УСТАНОВКА МЕТАДАННЫХ' : preview.operation.toUpperCase()} · АКТИВ #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · НЕ ПРОВЕРЕН</span><code>{preview.name || 'Метаданные не заданы'} {preview.symbol ? `(${preview.symbol})` : ''}</code></div>
+                {preview.recipient && <div className="confirmation-address"><span>Получатель</span><code>{preview.recipient}</code></div>}
+                {preview.operation !== 'create' && <p>Сумма <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
+                <p>{metadataId ? 'Максимальный общий газ (создание + метаданные)' : 'Максимальный общий газ'} <strong>{formatMfc(preview.fee)}</strong></p>
+                <p>{metadataId ? 'Газ + резерв метаданных' : 'Газ + возвратные резервы'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
+                <p>Остаток нативного MFC <strong>{formatMfc(preview.remaining)}</strong></p>
+                <button className="primary-button" type="button" disabled={busy || hasPending} onClick={submit}>{metadataId ? 'Подписать метаданные' : preview.operation === 'create' ? 'Подписать создание актива' : 'Подписать и отправить'}</button>
               </div>
             )}
-            {signing && <div className="transaction-state" role="status"><span className="transaction-spinner" aria-hidden="true"></span><p>Signing and sending. Awaiting finalization…</p></div>}
+            {signing && <div className="transaction-state" role="status"><span className="transaction-spinner" aria-hidden="true"></span><p>Подписываем и отправляем. Ожидание финализации…</p></div>}
             {result && <p className="form-notice">{result.status}: <code>{shortHash(result.hash)}</code></p>}
           </div>
         )}
-        {account.kind === 'watchOnly' && <p className="watch-note">Watch-only accounts cannot create, mint or transfer assets.</p>}
+        {account.kind === 'watchOnly' && <p className="watch-note">Watch-only аккаунты не могут создавать, выпускать или переводить активы.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="form-notice" role="status">{notice}</p>}
 
         <section className="asset-history">
-          <h3>Asset history</h3>
-          {historyPage?.source === 'local' && <p className="watch-note">Explorer is unavailable. Showing local asset history only.</p>}
+          <h3>История активов</h3>
+          {historyPage?.source === 'local' && <p className="watch-note">Explorer недоступен. Показана только локальная история активов.</p>}
           {history.length ? history.slice(0, 5).map((entry) => (
             <article className="history-row" key={entry.id || entry.hash}>
               <span className="history-amount">{historyAmount(entry)}</span>
               <small>#{entry.assetId} · {entry.status}</small>
-              <button className="history-copy" type="button" title="Copy Explorer link" aria-label="Copy Explorer link" onClick={() => void copyHistoryLink(entry)}>
+              <button className="history-copy" type="button" title="Скопировать ссылку на Explorer" aria-label="Скопировать ссылку на Explorer" onClick={() => void copyHistoryLink(entry)}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Link copied</span>}
+                {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Ссылка скопирована</span>}
               </button>
-              {entry.status === 'metadataRequired' && <button className="secondary-button" type="button" disabled={busy} onClick={() => reviewMetadata(entry)}>Review metadata</button>}
+              {entry.status === 'metadataRequired' && <button className="secondary-button" type="button" disabled={busy} onClick={() => reviewMetadata(entry)}>Проверить метаданные</button>}
             </article>
-          )) : <p className="watch-note">No asset operations yet.</p>}
+          )) : <p className="watch-note">Операций с активами пока нет.</p>}
         </section>
       </div>
     </details>

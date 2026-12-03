@@ -48,7 +48,7 @@ globalThis.MFCoinBiometricCallback = (callbackId, payload) => {
 };
 
 function nativeBridge(): NativeBiometricBridge {
-  if (!globalThis.MFCoinBiometric) throw new Error('Biometric unlock is available only in the Android wallet');
+  if (!globalThis.MFCoinBiometric) throw new Error('Биометрическая разблокировка доступна только в Android-кошельке');
   return globalThis.MFCoinBiometric;
 }
 
@@ -87,7 +87,7 @@ export async function enableBiometric(password: string): Promise<void> {
 export async function requestBiometricUnlock(): Promise<string> {
   if (globalThis.MFCoinBiometric) {
     const password = await invoke((callbackId) => nativeBridge().unlock(callbackId));
-    if (!password) throw new Error('Biometric unlock did not return a credential');
+    if (!password) throw new Error('Биометрическая разблокировка не вернула данные');
     return password;
   }
   return unlockWebAuthn();

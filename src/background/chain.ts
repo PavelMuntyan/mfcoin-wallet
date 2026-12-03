@@ -25,7 +25,7 @@ let reconciling = false;
 
 async function assertGenesis(api: ApiPromise): Promise<void> {
   const genesis = await api.rpc.chain.getBlockHash(0);
-  if (genesis.toHex() !== GENESIS_HASH) throw new Error('RPC genesis mismatch');
+  if (genesis.toHex() !== GENESIS_HASH) throw new Error('Несовпадение genesis с RPC');
 }
 
 export async function getApi(): Promise<ApiPromise> {
@@ -60,11 +60,11 @@ export function formatMfc(value: bigint): string {
 export function parseMfcAmount(value: string): bigint {
   const normalized = value.trim();
   if (!/^\d+(?:\.\d{1,12})?$/.test(normalized)) {
-    throw new Error('Amount must be a positive decimal with at most 12 decimal places');
+    throw new Error('Сумма должна быть положительным числом с не более чем 12 знаками после запятой');
   }
   const [whole = '0', fraction = ''] = normalized.split('.');
   const amount = BigInt(whole) * UNIT + BigInt(fraction.padEnd(12, '0'));
-  if (amount <= 0n) throw new Error('Amount must be greater than zero');
+  if (amount <= 0n) throw new Error('Сумма должна быть больше нуля');
   return amount;
 }
 
@@ -211,18 +211,18 @@ async function reconcilePending(): Promise<void> {
 
 async function transferUnlocked(accountId: string, recipient: string, amount: string, maxFee: string): Promise<TransferResult> {
   const account = await getAccountById(accountId);
-  if (!account) throw new Error('Account not found');
-  if (account.kind === 'watchOnly') throw new Error('Watch-only accounts cannot sign');
+  if (!account) throw new Error('Аккаунт не найден');
+  if (account.kind === 'watchOnly') throw new Error('Watch-only аккаунты не могут подписывать');
   assertWalletNetwork(account.network);
 
   const preview = await createPreview(account.accountId, recipient, amount);
-  if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
-  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
+  if (!/^\d+$/.test(maxFee)) throw new Error('Требуется корректный максимальный предел комиссии');
+  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Комиссия выросла после расчёта; проверьте новую комиссию перед подписью');
 
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
-  if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
+  if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Расшифрованный ключ не совпадает с выбранным аккаунтом');
 
   const api = await getApi();
   const recipientAccountId = decodeAddress(recipient).accountId;
@@ -273,7 +273,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
         return;
       }
       if (!submission.events.some(({ event }) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash: submission.status.asFinalized.toHex(), fee: preview.fee, error: 'Finalized transaction has no success event' });
+        finish({ status: 'failed', blockHash: submission.status.asFinalized.toHex(), fee: preview.fee, error: 'Финализированная транзакция не содержит события успеха' });
         return;
       }
       const feeEvent = submission.events.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
@@ -309,8 +309,8 @@ export async function transfer(accountId: string, recipient: string, amount: str
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
-    if (!account) throw new Error('Account not found');
-    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
+    if (!account) throw new Error('Аккаунт не найден');
+    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('Для этого аккаунта уже есть незавершённая транзакция');
     return await transferUnlocked(accountId, recipient, amount, maxFee);
   } finally {
     release();
@@ -366,7 +366,7 @@ export async function getHistory(accountId: string, direction?: HistoryDirection
       headers: { Accept: 'application/json' },
       signal: (AbortSignal as unknown as { timeout(milliseconds: number): AbortSignal }).timeout(10_000)
     });
-    if (!response.ok) throw new Error('Explorer history is unavailable');
+    if (!response.ok) throw new Error('История из Explorer недоступна');
     const page = validateHistoryPage(await response.json()) as ExplorerHistoryPage;
     const events = page.balanceEvents.map(mapExplorerMovement);
     const localOnly = localHistory.filter((local) => !local.hash || !events.some((event) => event.hash === local.hash));

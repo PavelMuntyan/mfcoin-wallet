@@ -41,7 +41,7 @@ export function installWebChrome(): void {
       }
     },
     async sendMessage(request: unknown): Promise<unknown> {
-      if (listeners.size === 0) throw new Error('Wallet background is not initialized');
+      if (listeners.size === 0) throw new Error('Фоновый процесс кошелька не инициализирован');
       return new Promise((resolve, reject) => {
         let responded = false;
         let asynchronous = false;
