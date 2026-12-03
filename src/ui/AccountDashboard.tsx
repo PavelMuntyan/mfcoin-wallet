@@ -13,8 +13,8 @@ interface Props {
 type AccountTab = 'new' | 'import' | 'watchOnly';
 
 const ACCOUNT_TABS: { id: AccountTab; label: string }[] = [
-  { id: 'new', label: 'New' },
-  { id: 'import', label: 'Import' },
+  { id: 'new', label: 'Новый' },
+  { id: 'import', label: 'Импорт' },
   { id: 'watchOnly', label: 'Watch-only' }
 ];
 
@@ -25,7 +25,7 @@ function shortAddress(account?: PublicAccount): string {
 
 function accountType(account: PublicAccount): string {
   if (account.kind === 'watchOnly') return 'Watch-only';
-  return account.kind === 'seed' ? 'Seed phrase' : 'Private key';
+  return account.kind === 'seed' ? 'Сид-фраза' : 'Приватный ключ';
 }
 
 function Chevron() {
@@ -33,7 +33,7 @@ function Chevron() {
 }
 
 export default function AccountDashboard({ state, onChange, onLock }: Props) {
-  const [name, setName] = useState(`Account ${state.accounts.length + 1}`);
+  const [name, setName] = useState(`Аккаунт ${state.accounts.length + 1}`);
   const [mnemonic, setMnemonic] = useState('');
   const [privateKey, setPrivateKey] = useState('');
   const [watchAddress, setWatchAddress] = useState('');
@@ -76,7 +76,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
       onChange(response.state);
       return response;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Request failed');
+      setError(caught instanceof Error ? caught.message : 'Запрос не выполнен');
       return undefined;
     } finally {
       setBusy(false);
@@ -90,7 +90,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
       setBackup(response.backup);
       setBackupHidden(false);
       setBackupWords(response.backup.wordIndexes.map(() => ''));
-      setName(`Account ${response.state.accounts.length + 2}`);
+      setName(`Аккаунт ${response.state.accounts.length + 2}`);
     }
   }
 
@@ -101,7 +101,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     if (response) {
       setBackup(undefined);
       setBackupWords([]);
-      setNotice('Backup verified. Account created.');
+      setNotice('Резервная копия подтверждена. Аккаунт создан.');
     }
   }
 
@@ -110,7 +110,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     const response = await run(() => sendWalletRequest({ type: 'accounts.importSeed', request: { name, mnemonic } }));
     if (response) {
       setMnemonic('');
-      setNotice('Seed phrase imported');
+      setNotice('Сид-фраза импортирована');
     }
   }
 
@@ -119,7 +119,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     const response = await run(() => sendWalletRequest({ type: 'accounts.importPrivateKey', request: { name, privateKey } }));
     if (response) {
       setPrivateKey('');
-      setNotice('Private key imported');
+      setNotice('Приватный ключ импортирован');
     }
   }
 
@@ -128,7 +128,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     const response = await run(() => sendWalletRequest({ type: 'accounts.watchOnly', request: { name, address: watchAddress, network: WALLET_NETWORK } }));
     if (response) {
       setWatchAddress('');
-      setNotice('Watch-only account added');
+      setNotice('Watch-only аккаунт добавлен');
     }
   }
 
@@ -155,30 +155,30 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     <section className="dashboard">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">ACCOUNTS</p>
-          <h1>Your wallet.</h1>
+          <p className="eyebrow">АККАУНТЫ</p>
+          <h1>Ваш кошелёк.</h1>
         </div>
-        <button className="secondary-button" type="button" onClick={onLock}>Lock</button>
+        <button className="secondary-button" type="button" onClick={onLock}>Заблокировать</button>
       </div>
 
       {backup && (
-        <section className="backup-card" aria-label="Seed phrase backup">
-          <p className="eyebrow">SAVE THIS SEED PHRASE OFFLINE</p>
-          <h2>Confirm your backup.</h2>
-          <p>Write these words down. The account will not be activated until you confirm three randomly selected words.</p>
-          <code className="seed-backup">{backupHidden ? '••••••••••••••••••••••••' : backup.mnemonic}</code>
+        <section className="backup-card" aria-label="Резервная копия сид-фразы">
+          <p className="eyebrow">СОХРАНИТЕ СИД-ФРАЗУ ОФЛАЙН</p>
+          <h2>Подтвердите резервную копию.</h2>
+          <p>Запишите эти слова. Аккаунт не будет активирован, пока вы не подтвердите три случайно выбранных слова.</p>
+          <code className="seed-backup">{backupHidden ? '••••••••••••••••••••••••••••' : backup.mnemonic}</code>
           {!backupHidden ? (
-            <button className="primary-button" type="button" onClick={() => setBackupHidden(true)}>I wrote down the seed phrase</button>
+            <button className="primary-button" type="button" onClick={() => setBackupHidden(true)}>Я записал сид-фразу</button>
           ) : (
             <form className="form-stack" onSubmit={confirmBackup}>
               {backup.wordIndexes.map((wordIndex, index) => (
-                <label key={wordIndex}>Word #{wordIndex + 1}<input value={backupWords[index] || ''} onChange={(event) => {
+                <label key={wordIndex}>Слово #{wordIndex + 1}<input value={backupWords[index] || ''} onChange={(event) => {
                   const words = [...backupWords];
                   words[index] = event.target.value;
                   setBackupWords(words);
                 }} autoComplete="off" spellCheck={false} required /></label>
               ))}
-              <button className="primary-button" type="submit" disabled={busy}>Verify backup and create account</button>
+              <button className="primary-button" type="submit" disabled={busy}>Проверить копию и создать аккаунт</button>
             </form>
           )}
         </section>
@@ -186,7 +186,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
 
       {current ? (
         <article className="account-card" ref={accountMenuRef}>
-          <button className="account-card-switch" type="button" aria-label={`Choose account. Current: ${current.name}`} aria-haspopup="listbox" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} disabled={busy}>
+          <button className="account-card-switch" type="button" aria-label={`Выбрать аккаунт. Текущий: ${current.name}`} aria-haspopup="listbox" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} disabled={busy}>
             <span className="account-card-heading">
               <img src="images/mfcoin-original.svg" alt="" width="42" height="42" />
               <span className="account-card-copy">
@@ -197,13 +197,13 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
             <Chevron />
           </button>
           <button className="address-button" type="button" onClick={copyAddress} title={current.address}>
-            {shortAddress(current)} <span>{copied ? 'Copied' : 'Copy'}</span>
+            {shortAddress(current)} <span>{copied ? 'Скопировано' : 'Копировать'}</span>
           </button>
-          <button className="address-button" type="button" onClick={copyAccountId} title={current.accountId} aria-label="Copy AccountId (Hex) for mining">
-            AccountId (Hex) for mining <span>{hexCopied ? 'Copied' : 'Copy'}</span>
+          <button className="address-button" type="button" onClick={copyAccountId} title={current.accountId} aria-label="Скопировать AccountId (Hex) для майнинга">
+            AccountId (Hex) для майнинга <span>{hexCopied ? 'Скопировано' : 'Копировать'}</span>
           </button>
           {accountMenuOpen && (
-            <div className="account-options" role="listbox" aria-label="Available accounts">
+            <div className="account-options" role="listbox" aria-label="Доступные аккаунты">
               {state.accounts.map((account) => (
                 <button key={account.id} type="button" role="option" aria-selected={account.id === current.id} onClick={() => chooseAccount(account.id)}>
                   <span className="account-option-copy"><strong>{account.name}</strong><small>{accountType(account)} · {NETWORK_LABEL}</small></span>
@@ -215,18 +215,18 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         </article>
       ) : (
         <article className="account-card empty-account">
-          <h2>No accounts yet</h2>
-          <p>Create your first Sr25519 account or add a public watch-only address.</p>
+          <h2>Пока нет аккаунтов</h2>
+          <p>Создайте первый аккаунт Sr25519 или добавьте публичный watch-only адрес.</p>
         </article>
       )}
 
-      {current && <ChainPanel account={current} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice('Account deleted from this device'); }} />}
+      {current && <ChainPanel account={current} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice('Аккаунт удалён с этого устройства'); }} />}
 
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
 
       <div className="account-actions">
-        <div className="account-tabs" role="tablist" aria-label="Account management" onKeyDown={(event) => {
+        <div className="account-tabs" role="tablist" aria-label="Управление аккаунтами" onKeyDown={(event) => {
           const currentIndex = ACCOUNT_TABS.findIndex((tab) => tab.id === activeTab);
           let nextIndex: number | undefined;
           if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % ACCOUNT_TABS.length;
@@ -258,38 +258,38 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         <section className="account-tab-panel" id={`account-panel-${activeTab}`} role="tabpanel" aria-labelledby={`account-tab-${activeTab}`}>
           {activeTab === 'new' && (
             <form className="form-stack" onSubmit={create}>
-              <h2>Create account</h2>
-              <p>Generate a new Sr25519 account and back up its seed phrase offline.</p>
-              <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
-              <button className="primary-button" type="submit" disabled={busy}>Create account</button>
+              <h2>Создать аккаунт</h2>
+              <p>Создайте новый аккаунт Sr25519 и сохраните его сид-фразу офлайн.</p>
+              <label>Имя аккаунта<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
+              <button className="primary-button" type="submit" disabled={busy}>Создать аккаунт</button>
             </form>
           )}
 
           {activeTab === 'import' && (
             <div className="import-forms">
               <form className="form-stack" onSubmit={importSeed}>
-                <h2>Import seed phrase</h2>
-                <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
-                <label>Seed phrase<textarea value={mnemonic} onChange={(event) => setMnemonic(event.target.value)} autoComplete="off" spellCheck={false} rows={3} required /></label>
-                <button className="primary-button" type="submit" disabled={busy}>Import seed phrase</button>
+                <h2>Импорт сид-фразы</h2>
+                <label>Имя аккаунта<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
+                <label>Сид-фраза<textarea value={mnemonic} onChange={(event) => setMnemonic(event.target.value)} autoComplete="off" spellCheck={false} rows={3} required /></label>
+                <button className="primary-button" type="submit" disabled={busy}>Импортировать сид-фразу</button>
               </form>
               <form className="form-stack" onSubmit={importKey}>
-                <h2>Import private key</h2>
-                <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
-                <label>Private key<input type="password" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} autoComplete="off" placeholder="0x…" required /></label>
-                <button className="secondary-button" type="submit" disabled={busy}>Import private key</button>
+                <h2>Импорт приватного ключа</h2>
+                <label>Имя аккаунта<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
+                <label>Приватный ключ<input type="password" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} autoComplete="off" placeholder="0x…" required /></label>
+                <button className="secondary-button" type="submit" disabled={busy}>Импортировать приватный ключ</button>
               </form>
             </div>
           )}
 
           {activeTab === 'watchOnly' && (
             <form className="form-stack" onSubmit={addWatchOnly}>
-              <h2>Add watch-only account</h2>
-              <p>Track a public address. Watch-only accounts can never sign transactions.</p>
-              <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
-              <p>Network: <strong>{NETWORK_LABEL}</strong></p>
-              <label>Public address<input value={watchAddress} onChange={(event) => setWatchAddress(event.target.value)} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
-              <button className="primary-button" type="submit" disabled={busy}>Add watch-only</button>
+              <h2>Добавить watch-only аккаунт</h2>
+              <p>Отслеживайте публичный адрес. Watch-only аккаунты никогда не подписывают транзакции.</p>
+              <label>Имя аккаунта<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
+              <p>Сеть: <strong>{NETWORK_LABEL}</strong></p>
+              <label>Публичный адрес<input value={watchAddress} onChange={(event) => setWatchAddress(event.target.value)} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
+              <button className="primary-button" type="submit" disabled={busy}>Добавить watch-only</button>
             </form>
           )}
         </section>

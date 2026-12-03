@@ -30,14 +30,14 @@ export default function App() {
   useEffect(() => {
     sendWalletRequest({ type: 'wallet.getState' })
       .then((response) => setState(response.state))
-      .catch((caught) => setError(caught instanceof Error ? caught.message : 'Unable to initialize wallet'));
+      .catch((caught) => setError(caught instanceof Error ? caught.message : 'Не удалось инициализировать кошелёк'));
   }, []);
 
   const supportsSidePanel = typeof chrome.sidePanel?.open === 'function';
 
   async function openSidePanel() {
     const currentWindow = await chrome.windows.getCurrent();
-    if (currentWindow.id === undefined) throw new Error('Current browser window is unavailable');
+    if (currentWindow.id === undefined) throw new Error('Текущее окно браузера недоступно');
     await chrome.sidePanel.open({ windowId: currentWindow.id });
     window.close();
   }
@@ -69,13 +69,13 @@ export default function App() {
         </a>
         <div className="topbar-actions">
           {supportsSidePanel && !dappId && (
-            <button className="side-panel-button" type="button" onClick={openSidePanel} title="Open in browser side panel" aria-label="Open wallet in browser side panel">
+            <button className="side-panel-button" type="button" onClick={openSidePanel} title="Открыть в боковой панели браузера" aria-label="Открыть кошелёк в боковой панели браузера">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 8h6M15 12h6M15 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg>
             </button>
           )}
-          <button className="theme-button" type="button" onClick={changeTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} aria-pressed={theme === 'dark'}>
+          <button className="theme-button" type="button" onClick={changeTheme} aria-label={`Переключить на ${theme === 'dark' ? 'светлую' : 'тёмную'} тему`} aria-pressed={theme === 'dark'}>
             <span className="theme-icon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-            <span className="theme-label">{theme === 'dark' ? 'Light' : 'Dark'} theme</span>
+            <span className="theme-label">{theme === 'dark' ? 'Светлая' : 'Тёмная'} тема</span>
           </button>
         </div>
       </header>
@@ -83,7 +83,7 @@ export default function App() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
       {!state ? (
-        <p className="intro">Initializing wallet…</p>
+        <p className="intro">Инициализация кошелька…</p>
       ) : !state.unlocked ? (
         <Onboarding initialized={state.initialized} onComplete={complete} />
       ) : dappId ? (

@@ -59,9 +59,9 @@ async function upsertHistory(entry: AssetHistoryEntry): Promise<void> {
 }
 
 function parseAssetId(value: string | undefined): number {
-  if (!value || !/^\d{1,10}$/.test(value)) throw new Error('Asset ID must be an integer');
+  if (!value || !/^\d{1,10}$/.test(value)) throw new Error('ID актива должен быть целым числом');
   const id = Number(value);
-  if (!Number.isSafeInteger(id) || id < 1 || id > 4_294_967_295) throw new Error('Asset ID is outside the supported range');
+  if (!Number.isSafeInteger(id) || id < 1 || id > 4_294_967_295) throw new Error('ID актива вне поддерживаемого диапазона');
   return id;
 }
 
@@ -71,8 +71,8 @@ export function parseAssetAmount(value: string, decimals: number): bigint {
   if (!pattern.test(normalized)) throw new Error(`Amount must have at most ${decimals} decimal places`);
   const [whole = '0', fraction = ''] = normalized.split('.');
   const amount = BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(fraction.padEnd(decimals, '0') || '0');
-  if (amount <= 0n) throw new Error('Amount must be greater than zero');
-  if (amount > MAX_U128) throw new Error('Amount exceeds the asset balance range');
+  if (amount <= 0n) throw new Error('Сумма должна быть больше нуля');
+  if (amount > MAX_U128) throw new Error('Сумма превышает допустимый диапазон баланса актива');
   return amount;
 }
 
@@ -84,7 +84,7 @@ function metadataText(value: string | undefined, label: string, maximum: number)
 }
 
 function assertSupported(api: ApiPromise): void {
-  if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Community assets are not supported by this runtime yet');
+  if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Этот runtime пока не поддерживает community-активы');
 }
 
 async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; admin: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
@@ -93,7 +93,7 @@ async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: 
     (api.query.assets as any).asset!(assetId),
     (api.query.assets as any).metadata!(assetId)
   ]);
-  if (details.isNone) throw new Error('Asset does not exist');
+  if (details.isNone) throw new Error('Актив не существует');
   const asset = details.unwrap();
   return {
     name: metadata.name.toUtf8(),
@@ -111,7 +111,7 @@ async function nativePreview(sender: string, fee: bigint, deposit = 0n): Promise
   const free = BigInt(balance.free);
   const nativeTotal = fee + deposit;
   const remaining = free - nativeTotal;
-  if (remaining < BigInt(balance.existentialDeposit)) throw new Error('Insufficient MFC for fees, deposits and the existential deposit');
+  if (remaining < BigInt(balance.existentialDeposit)) throw new Error('Недостаточно MFC для комиссии, депозитов и экзистенциального депозита');
   return { nativeTotal: nativeTotal.toString(), remaining: remaining.toString() };
 }
 
@@ -151,12 +151,12 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   if (input.operation === 'create') {
     const name = metadataText(input.name, 'Asset name', 64);
     const symbol = metadataText(input.symbol, 'Asset symbol', 16);
-    if (!Number.isInteger(input.decimals) || input.decimals! < 0 || input.decimals! > 18) throw new Error('Decimals must be an integer between 0 and 18');
+    if (!Number.isInteger(input.decimals) || input.decimals! < 0 || input.decimals! > 18) throw new Error('Десятичных знаков должно быть целое число от 0 до 18');
     const decimals = input.decimals!;
     const nextId = await (api.query.assets as any).nextAssetId!();
-    if (!nextId.isSome) throw new Error('Automatic asset IDs are not initialized');
+    if (!nextId.isSome) throw new Error('Автоматические ID активов не инициализированы');
     const assetId = nextId.unwrap().toNumber();
-    if (assetId < 1) throw new Error('Invalid next asset ID');
+    if (assetId < 1) throw new Error('Некорректный следующий ID актива');
     const create = (api.tx.assets as any).create!(assetId, sender, 1);
     const setMetadata = (api.tx.assets as any).setMetadata!(assetId, name, symbol, decimals);
     const [createFee, metadataFee] = await Promise.all([paymentFee(create, sender), paymentFee(setMetadata, sender)]);
@@ -172,24 +172,24 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   const metadata = await assetMetadata(api, assetId);
   if (input.operation === 'projectMetadata') {
     const setProjectMetadata = (api.tx as any).mfcAssetsMeta?.setProjectMetadata;
-    if (!setProjectMetadata) throw new Error('On-chain project metadata requires runtime 118');
+    if (!setProjectMetadata) throw new Error('Метаданные проекта в блокчейне требуют runtime 118');
     const logoMime = input.logoMime || '';
     const logoData = bytesFromBase64(input.logoData || '');
     const website = input.website || '';
     const xHandle = input.xHandle || '';
-    if (logoMime !== 'image/png' && logoMime !== 'image/jpeg') throw new Error('Logo must be PNG or JPEG');
-    if (!logoData.length || logoData.length > 65_536) throw new Error('Logo must contain between 1 and 65536 bytes');
-    if (website && !website.startsWith('https://')) throw new Error('Project website must start with https://');
-    if (xHandle && (xHandle.length < 2 || !xHandle.startsWith('@'))) throw new Error('X handle must start with @');
-    if (new TextEncoder().encode(website).length > 256 || new TextEncoder().encode(xHandle).length > 64) throw new Error('Project link is too long');
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can set project metadata');
+    if (logoMime !== 'image/png' && logoMime !== 'image/jpeg') throw new Error('Логотип должен быть PNG или JPEG');
+    if (!logoData.length || logoData.length > 65_536) throw new Error('Логотип должен содержать от 1 до 65536 байт');
+    if (website && !website.startsWith('https://')) throw new Error('Сайт проекта должен начинаться с https://');
+    if (xHandle && (xHandle.length < 2 || !xHandle.startsWith('@'))) throw new Error('X-аккаунт должен начинаться с @');
+    if (new TextEncoder().encode(website).length > 256 || new TextEncoder().encode(xHandle).length > 64) throw new Error('Ссылка проекта слишком длинная');
+    if (metadata.issuer !== sender) throw new Error('Задать метаданные проекта может только эмиттер');
     const extrinsic = setProjectMetadata(assetId, new TextEncoder().encode(logoMime), logoData, new TextEncoder().encode(website), new TextEncoder().encode(xHandle));
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
     return { operation: 'projectMetadata', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, logoMime, logoData: input.logoData, website, xHandle };
   }
   if (input.operation === 'lockMint') {
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can lock additional mint');
+    if (metadata.issuer !== sender) throw new Error('Заблокировать дополнительный выпуск может только эмиттер');
     const zero = new Uint8Array(32);
     const extrinsic = (api.tx.assets as any).setTeam!(assetId, zero, sender, sender);
     const fee = await paymentFee(extrinsic, sender);
@@ -197,8 +197,8 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     return { operation: 'lockMint', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
   }
   if (input.operation === 'destroy') {
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can destroy it');
-    if (metadata.supply !== 0n) throw new Error('Burn all remaining supply before complete removal');
+    if (metadata.issuer !== sender) throw new Error('Уничтожить актив может только его эмиттер');
+    if (metadata.supply !== 0n) throw new Error('Сожгите весь оставшийся запас перед полным удалением');
     const extrinsic = (api.tx.assets as any).clearMetadata!(assetId);
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
@@ -211,20 +211,20 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
       zeroTransferPlan(api, assetId, amount, sender)
     ]);
     const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
-    if (balance < amount) throw new Error('Insufficient asset balance');
+    if (balance < amount) throw new Error('Недостаточно баланса актива');
     const native = await nativePreview(sender, plan.fee, plan.deposit);
     return { operation: 'burn', assetId, amount: amount.toString(), fee: plan.fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, recipient: ZERO_ACCOUNT, zeroTouchRequired: plan.zeroTouchRequired };
   }
   if (input.operation === 'mint') {
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can mint');
-    if (metadata.supply + amount > MAX_U128) throw new Error('Mint exceeds the asset supply range');
+    if (metadata.issuer !== sender) throw new Error('Выпускать может только эмиттер');
+    if (metadata.supply + amount > MAX_U128) throw new Error('Выпуск превышает допустимый диапазон запаса актива');
     const extrinsic = (api.tx.assets as any).mint!(assetId, sender, amount);
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
     return { operation: 'mint', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
   }
 
-  if (input.operation !== 'transfer') throw new Error('Unsupported asset operation');
+  if (input.operation !== 'transfer') throw new Error('Неподдерживаемая операция с активом');
   const decoded = decodeAddress(input.recipient || '');
   if (decoded.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);
   const [account, extrinsic, recipientAsset, recipientSystem] = await Promise.all([
@@ -234,10 +234,10 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     (api.query.system as any).account!(decoded.accountId)
   ]);
   if (!metadata.isSufficient && recipientAsset.isNone && recipientSystem.providers.toNumber() === 0) {
-    throw new Error('Recipient cannot hold this non-sufficient asset. Use a funded destination account or choose Burn instead');
+    throw new Error('Получатель не может принять этот актив: у аккаунта нет базового баланса. Используйте пополненный аккаунт получателя или выберите «Сжигание»');
   }
   const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
-  if (balance < amount) throw new Error('Insufficient asset balance');
+  if (balance < amount) throw new Error('Недостаточно баланса актива');
   const fee = await paymentFee(extrinsic, sender);
   const native = await nativePreview(sender, fee);
   return { operation: 'transfer', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, recipient: decoded.accountId };
@@ -245,13 +245,13 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
 
 async function signingPair(accountId: string) {
   const account = await getAccountById(accountId);
-  if (!account) throw new Error('Account not found');
-  if (account.kind === 'watchOnly') throw new Error('Watch-only accounts cannot sign');
+  if (!account) throw new Error('Аккаунт не найден');
+  if (account.kind === 'watchOnly') throw new Error('Watch-only аккаунты не могут подписывать');
   assertWalletNetwork(account.network);
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
-  if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
+  if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Расшифрованный ключ не совпадает с выбранным аккаунтом');
   return { account, pair };
 }
 
@@ -296,7 +296,7 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
         return;
       }
       if (!submission.events.some(({ event }: any) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash, fee: estimatedFee.toString(), error: 'Finalized transaction has no success event' });
+        finish({ status: 'failed', blockHash, fee: estimatedFee.toString(), error: 'Финализированная транзакция не содержит события успеха' });
         return;
       }
       const feeEvent = submission.events.find(({ event }: any) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
@@ -338,7 +338,7 @@ async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promis
   const extrinsic = (api.tx.assets as any).setMetadata!(entry.assetId, name, symbol, decimals);
   const fee = await paymentFee(extrinsic, account.accountId);
   const remainingFee = BigInt(entry.maxFee) - BigInt(entry.fee);
-  if (remainingFee < 0n || fee > remainingFee) throw new Error('Metadata fee increased after preview; asset exists without metadata');
+  if (remainingFee < 0n || fee > remainingFee) throw new Error('Комиссия за метаданные выросла после расчёта; актив существует без метаданных');
   const deposit = BigInt((api.consts.assets as any)!.metadataDepositBase!.toString())
     + BigInt((api.consts.assets as any)!.metadataDepositPerByte!.toString()) * BigInt(new TextEncoder().encode(name).length + new TextEncoder().encode(symbol).length);
   await nativePreview(account.accountId, fee, deposit);
@@ -356,11 +356,11 @@ async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promis
 }
 
 async function submitAssetOperationUnlocked(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview): Promise<AssetResult> {
-  if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
+  if (!/^\d+$/.test(maxFee)) throw new Error('Требуется корректный максимальный предел комиссии');
   const { account, pair } = await signingPair(accountId);
   const preview = await previewAssetOperation(account.accountId, input);
   assertCreatePreviewMatches(confirmedPreview, preview);
-  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
+  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Комиссия выросла после расчёта; проверьте новую комиссию перед подписью');
   const api = await getApi();
   const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const base: AssetHistoryEntry = {
@@ -418,8 +418,8 @@ export async function submitAssetOperation(accountId: string, input: AssetOperat
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
-    if (!account) throw new Error('Account not found');
-    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('An asset transaction is already pending for this account');
+    if (!account) throw new Error('Аккаунт не найден');
+    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('Для этого аккаунта уже есть незавершённая транзакция с активом');
     return await submitAssetOperationUnlocked(accountId, input, maxFee, confirmedPreview);
   } finally {
     release();
@@ -428,14 +428,14 @@ export async function submitAssetOperation(accountId: string, input: AssetOperat
 
 async function metadataEntry(accountId: string, historyId: string): Promise<AssetHistoryEntry> {
   const entry = (await readHistory()).find((candidate) => candidate.id === historyId && candidate.walletId === accountId);
-  if (!entry || entry.status !== 'metadataRequired') throw new Error('Asset metadata is not awaiting confirmation');
+  if (!entry || entry.status !== 'metadataRequired') throw new Error('Метаданные актива не ожидают подтверждения');
   return entry;
 }
 
 export async function previewPendingMetadata(accountId: string, historyId: string): Promise<AssetPreview> {
   const entry = await metadataEntry(accountId, historyId);
   const account = await getAccountById(accountId);
-  if (!account) throw new Error('Account not found');
+  if (!account) throw new Error('Аккаунт не найден');
   const api = await getApi();
   const name = metadataText(entry.name, 'Asset name', 64);
   const symbol = metadataText(entry.symbol, 'Asset symbol', 16);
@@ -460,10 +460,10 @@ export async function previewPendingMetadata(accountId: string, historyId: strin
 export async function submitPendingMetadata(accountId: string, historyId: string, maxFee: string): Promise<AssetResult> {
   const release = acquireAccountLock(accountId);
   try {
-    if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
+    if (!/^\d+$/.test(maxFee)) throw new Error('Требуется корректный максимальный предел комиссии');
     const account = await getAccountById(accountId);
-    if (!account) throw new Error('Account not found');
-    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
+    if (!account) throw new Error('Аккаунт не найден');
+    if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('Для этого аккаунта уже есть незавершённая транзакция');
     const entry = await metadataEntry(accountId, historyId);
     const api = await getApi();
     const outcome = await submitMetadata(api, { ...entry, maxFee });
@@ -528,7 +528,7 @@ async function explorerRequest(path: string): Promise<any> {
     headers: { Accept: 'application/json' },
     signal: (AbortSignal as unknown as { timeout(milliseconds: number): AbortSignal }).timeout(10_000)
   });
-  if (!response.ok) throw new Error('Explorer asset data is unavailable');
+  if (!response.ok) throw new Error('Данные актива из Explorer недоступны');
   return response.json();
 }
 

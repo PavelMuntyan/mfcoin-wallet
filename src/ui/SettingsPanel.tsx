@@ -51,12 +51,12 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     setSecret('');
     try {
       const response = await sendWalletRequest({ type: 'accounts.exportSecret', request: { id: account.id, password, format } });
-      if (!response.secret) throw new Error('Secret export failed');
+      if (!response.secret) throw new Error('Не удалось экспортировать секрет');
       setSecret(response.secret);
       setPassword('');
       onChange(response.state);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Secret export failed');
+      setError(caught instanceof Error ? caught.message : 'Не удалось экспортировать секрет');
     } finally {
       setBusy(false);
     }
@@ -66,9 +66,9 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     if (!secret) return;
     try {
       await navigator.clipboard.writeText(secret);
-      setNotice('Secret copied. Clipboard history and other applications can expose it. Clear the clipboard after use.');
+      setNotice('Секрет скопирован. История буфера обмена и другие приложения могут его увидеть. Очистите буфер после использования.');
     } catch {
-      setError('Clipboard access was denied');
+      setError('Доступ к буферу обмена запрещён');
     }
   }
 
@@ -78,9 +78,9 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     try {
       disableBiometric();
       setBiometric({ ...biometric, enabled: false });
-      setNotice('Biometric unlock is disabled. Your wallet password is still required.');
+      setNotice('Биометрическая разблокировка отключена. Пароль кошелька по-прежнему требуется.');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Unable to disable biometric unlock');
+      setError(caught instanceof Error ? caught.message : 'Не удалось отключить биометрическую разблокировку');
     }
   }
 
@@ -96,7 +96,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
       setSecret('');
       onDeleted(response.state);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Account deletion failed');
+      setError(caught instanceof Error ? caught.message : 'Не удалось удалить аккаунт');
     } finally {
       setBusy(false);
     }
@@ -104,61 +104,61 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
 
   return (
     <details className="settings-panel">
-      <summary>Settings</summary>
+      <summary>Настройки</summary>
       <div className="settings-content">
         <section>
-          <h3>Security & backup</h3>
+          <h3>Безопасность и резервные копии</h3>
           {biometric.supported && (
             <div className="biometric-setting">
               <div>
-                <h4>Biometric unlock</h4>
-                <p>{biometric.enabled ? 'Enabled on this device. The encrypted credential is protected by Android Keystore.' : biometric.available ? 'To enable biometrics, lock the wallet and select the biometric option during password login.' : 'No compatible biometric authentication is currently enrolled.'}</p>
+                <h4>Биометрическая разблокировка</h4>
+                <p>{biometric.enabled ? 'Включено на этом устройстве. Зашифрованные данные защищены Android Keystore.' : biometric.available ? 'Чтобы включить биометрию, заблокируйте кошелёк и отметьте биометрическую опцию при входе с паролем.' : 'Совместимая биометрическая аутентификация сейчас не настроена.'}</p>
               </div>
-              {biometric.enabled && <button className="secondary-button" type="button" onClick={disableBiometrics}>Disable</button>}
+              {biometric.enabled && <button className="secondary-button" type="button" onClick={disableBiometrics}>Отключить</button>}
             </div>
           )}
           {account.kind !== 'watchOnly' ? (
             <>
-              <p>Export only in a private place. Anyone with this secret controls your funds. Screenshots, screen recordings, other applications and clipboard history can expose it.</p>
+              <p>Экспортируйте только в приватном месте. Любой, кто увидит этот секрет, получит контроль над вашими средствами. Скриншоты, запись экрана, другие приложения и история буфера обмена могут его раскрыть.</p>
               <form className="form-stack" onSubmit={reveal}>
                 {account.kind === 'seed' && (
-                  <div className="export-format" role="group" aria-label="Export format">
-                    <span className="field-label">Export format</span>
+                  <div className="export-format" role="group" aria-label="Формат экспорта">
+                    <span className="field-label">Формат экспорта</span>
                     <div className="export-format-buttons">
-                      <button type="button" aria-pressed={format === 'seedPhrase'} onClick={() => { setFormat('seedPhrase'); setSecret(''); }}>Seed phrase</button>
-                      <button type="button" aria-pressed={format === 'privateKey'} onClick={() => { setFormat('privateKey'); setSecret(''); }}>Private key · Sr25519</button>
+                      <button type="button" aria-pressed={format === 'seedPhrase'} onClick={() => { setFormat('seedPhrase'); setSecret(''); }}>Сид-фраза</button>
+                      <button type="button" aria-pressed={format === 'privateKey'} onClick={() => { setFormat('privateKey'); setSecret(''); }}>Приватный ключ · Sr25519</button>
                     </div>
-                    {format === 'privateKey' && <small>32-byte Sr25519 secret seed</small>}
+                    {format === 'privateKey' && <small>32-байтный секретный сид Sr25519</small>}
                   </div>
                 )}
-                <label>Wallet password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
-                <button className="secondary-button" type="submit" disabled={busy}>Reveal secret for 10 seconds</button>
+                <label>Пароль кошелька<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
+                <button className="secondary-button" type="submit" disabled={busy}>Показать секрет на 10 секунд</button>
               </form>
               <div className="secret-export">
-                <code>{secret || '••••••••••••••••••••••••••••••••'}</code>
+                <code>{secret || '•••••••••••••••••••••••••••••••••••'}</code>
                 <div className="secret-actions">
-                  {secret && <button className="text-button" type="button" onClick={() => setSecret('')}>Hide now</button>}
-                  <button className="text-button copy-secret-button" type="button" disabled={!secret} onClick={copySecret}><CopyIcon /> Copy secret</button>
+                  {secret && <button className="text-button" type="button" onClick={() => setSecret('')}>Скрыть сейчас</button>}
+                  <button className="text-button copy-secret-button" type="button" disabled={!secret} onClick={copySecret}><CopyIcon /> Копировать секрет</button>
                 </div>
               </div>
             </>
           ) : (
-            <p>This watch-only account contains a public address only. There is no private key to export.</p>
+            <p>Этот watch-only аккаунт содержит только публичный адрес. Приватного ключа для экспорта нет.</p>
           )}
         </section>
 
         <section className="delete-section">
-          <h3>Delete account</h3>
+          <h3>Удалить аккаунт</h3>
           {!showDelete ? (
-            <button className="secondary-button" type="button" onClick={() => setShowDelete(true)}>Delete from this device</button>
+            <button className="secondary-button" type="button" onClick={() => setShowDelete(true)}>Удалить с этого устройства</button>
           ) : (
             <form className="form-stack" onSubmit={remove}>
-              <p>This removes the account and its local history. Without a seed phrase or private key backup, funds cannot be recovered.</p>
-              <label>Type DELETE to confirm<input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required pattern="DELETE" /></label>
-              <label>Wallet password<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="current-password" required /></label>
+              <p>Это удалит аккаунт и его локальную историю. Без резервной копии сид-фразы или приватного ключа восстановить средства невозможно.</p>
+              <label>Введите DELETE для подтверждения<input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required pattern="DELETE" /></label>
+              <label>Пароль кошелька<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="current-password" required /></label>
               <div className="delete-actions">
-                <button className="secondary-button" type="button" onClick={() => { setShowDelete(false); setConfirmation(''); setDeletePassword(''); }}>Cancel</button>
-                <button className="danger-button" type="submit" disabled={busy || confirmation !== 'DELETE'}>Delete account</button>
+                <button className="secondary-button" type="button" onClick={() => { setShowDelete(false); setConfirmation(''); setDeletePassword(''); }}>Отмена</button>
+                <button className="danger-button" type="submit" disabled={busy || confirmation !== 'DELETE'}>Удалить аккаунт</button>
               </div>
             </form>
           )}

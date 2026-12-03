@@ -52,23 +52,23 @@ async function saveAccounts(accounts: PublicAccount[], currentAccountId?: string
 
 function validateName(name: string, accounts: PublicAccount[]): string {
   const normalized = name.trim().replace(/\s+/g, ' ');
-  if (!normalized || normalized.length > 32) throw new Error('Account name must contain 1–32 characters');
-  if (/[\p{Cc}\p{Cf}]/u.test(normalized)) throw new Error('Account name contains unsupported control characters');
+  if (!normalized || normalized.length > 32) throw new Error('Имя аккаунта должно содержать от 1 до 32 символов');
+  if (/[\p{Cc}\p{Cf}]/u.test(normalized)) throw new Error('Имя аккаунта содержит недопустимые управляющие символы');
   if (accounts.some((account) => account.name.toLowerCase() === normalized.toLowerCase())) {
-    throw new Error('An account with this name already exists');
+    throw new Error('Аккаунт с таким именем уже существует');
   }
   return normalized;
 }
 
 function assertUnique(accountId: string, accounts: PublicAccount[]): void {
   if (accounts.some((account) => account.accountId === accountId)) {
-    throw new Error('This account is already in the wallet');
+    throw new Error('Этот аккаунт уже есть в кошельке');
   }
 }
 
 async function persistAccount(id: string, name: string, kind: AccountKind, network: MfcNetwork, accountId: string, secret?: string): Promise<WalletState> {
   assertWalletNetwork(network);
-  if (!isUnlocked()) throw new Error('Wallet is locked');
+  if (!isUnlocked()) throw new Error('Кошелёк заблокирован');
   const accounts = await readAccounts();
   const normalizedName = validateName(name, accounts);
   assertUnique(accountId, accounts);
@@ -101,7 +101,7 @@ export function discardPendingCreation(): void {
 }
 
 export async function createAccount(name: string): Promise<{ state: WalletState; backup: BackupChallenge }> {
-  if (!isUnlocked()) throw new Error('Wallet is locked');
+  if (!isUnlocked()) throw new Error('Кошелёк заблокирован');
   const accounts = await readAccounts();
   const normalizedName = validateName(name, accounts);
   await waitForCrypto();
@@ -121,10 +121,10 @@ export async function createAccount(name: string): Promise<{ state: WalletState;
 
 export async function confirmBackup(creationId: string, words: string[]): Promise<WalletState> {
   const pending = pendingCreation;
-  if (!pending || pending.creationId !== creationId) throw new Error('Backup confirmation expired; create the account again');
+  if (!pending || pending.creationId !== creationId) throw new Error('Срок подтверждения резервной копии истёк; создайте аккаунт заново');
   const expectedWords = pending.mnemonic.split(' ');
   const valid = pending.wordIndexes.every((wordIndex, index) => words[index]?.trim().toLowerCase() === expectedWords[wordIndex]);
-  if (!valid) throw new Error('Backup words do not match');
+  if (!valid) throw new Error('Слова резервной копии не совпадают');
   const state = await persistAccount(pending.creationId, pending.name, 'seed', WALLET_NETWORK, pending.accountId, pending.mnemonic);
   discardPendingCreation();
   return state;
@@ -133,7 +133,7 @@ export async function confirmBackup(creationId: string, words: string[]): Promis
 export async function importSeed(name: string, mnemonic: string): Promise<WalletState> {
   await waitForCrypto();
   const normalized = mnemonic.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!mnemonicValidate(normalized)) throw new Error('Invalid seed phrase');
+  if (!mnemonicValidate(normalized)) throw new Error('Некорректная сид-фраза');
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(normalized);
   return persistAccount(crypto.randomUUID(), name, 'seed', WALLET_NETWORK, u8aToHex(pair.publicKey), normalized);
 }
@@ -141,7 +141,7 @@ export async function importSeed(name: string, mnemonic: string): Promise<Wallet
 export async function importPrivateKey(name: string, privateKey: string): Promise<WalletState> {
   await waitForCrypto();
   const normalized = privateKey.trim().startsWith('0x') ? privateKey.trim() : `0x${privateKey.trim()}`;
-  if (!/^0x[0-9a-fA-F]{64}$/.test(normalized)) throw new Error('Private key must contain exactly 32 bytes in hexadecimal form');
+  if (!/^0x[0-9a-fA-F]{64}$/.test(normalized)) throw new Error('Приватный ключ должен содержать ровно 32 байта в шестнадцатеричном виде');
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromSeed(hexToU8a(normalized));
   return persistAccount(crypto.randomUUID(), name, 'privateKey', WALLET_NETWORK, u8aToHex(pair.publicKey), normalized);
 }
@@ -153,16 +153,16 @@ export async function addWatchOnly(name: string, address: string, network: MfcNe
 
 export async function selectAccount(id: string): Promise<WalletState> {
   const accounts = await readAccounts();
-  if (!accounts.some((account) => account.id === id)) throw new Error('Account not found');
+  if (!accounts.some((account) => account.id === id)) throw new Error('Аккаунт не найден');
   await saveAccounts(accounts, id);
   return getState();
 }
 
 export async function exportSecret(id: string, password: string, format: 'seedPhrase' | 'privateKey'): Promise<string> {
   const account = await getAccountById(id);
-  if (!account) throw new Error('Account not found');
-  if (account.kind === 'watchOnly') throw new Error('Watch-only accounts have no private key');
-  if (format === 'seedPhrase' && account.kind !== 'seed') throw new Error('This account has no seed phrase');
+  if (!account) throw new Error('Аккаунт не найден');
+  if (account.kind === 'watchOnly') throw new Error('У watch-only аккаунтов нет приватного ключа');
+  if (format === 'seedPhrase' && account.kind !== 'seed') throw new Error('У этого аккаунта нет сид-фразы');
   await unlockVault(password);
   const secret = await readSecret(account.id, account.accountId);
   if (format === 'seedPhrase') return secret;
@@ -173,7 +173,7 @@ export async function removeAccount(id: string, password: string): Promise<Walle
   await unlockVault(password);
   const accounts = await readAccounts();
   const account = accounts.find((candidate) => candidate.id === id);
-  if (!account) throw new Error('Account not found');
+  if (!account) throw new Error('Аккаунт не найден');
   await deleteSecret(id);
   const remaining = accounts.filter((candidate) => candidate.id !== id);
   const currentAccountId = await storageGet<string>(CURRENT_KEY);
