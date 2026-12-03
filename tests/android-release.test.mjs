@@ -16,7 +16,9 @@ test('release build requires protected signing and never falls back to the debug
   assert.ok(!gradle.includes('debug signingConfig'));
   assert.ok(workflow.includes('assembleRelease lint'));
   assert.ok(workflow.includes('apksigner'));
-  assert.ok(workflow.includes('MFC_ANDROID_APPLICATION_ID_SUFFIX: .candidate'));
+  assert.ok(workflow.includes('production) PACKAGE_SUFFIX="" ;;'));
+  assert.ok(workflow.includes('candidate) PACKAGE_SUFFIX="-rc" ;;'));
+  assert.ok(workflow.includes('export MFC_ANDROID_APPLICATION_ID_SUFFIX="$PACKAGE_SUFFIX"'));
   assert.ok(!workflow.includes('mf.life/wallet/'));
 });
 
