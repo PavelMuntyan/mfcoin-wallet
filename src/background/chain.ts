@@ -1,4 +1,5 @@
 import { ApiPromise, WsProvider } from '@polkadot/api';
+import { MFC_API_OPTIONS } from './chain-options';
 import Keyring from '@polkadot/keyring';
 import { u8aToHex } from '@polkadot/util';
 import type { Vec } from '@polkadot/types-codec';
@@ -31,7 +32,7 @@ async function assertGenesis(api: ApiPromise): Promise<void> {
 export async function getApi(): Promise<ApiPromise> {
   if (!apiPromise) {
     apiPromise = (async () => {
-      const api = await ApiPromise.create({ provider: new WsProvider(RPC_URL, 2_500, {}, 10_000) });
+      const api = await ApiPromise.create({ ...MFC_API_OPTIONS, provider: new WsProvider(RPC_URL, 2_500, {}, 10_000) });
       await api.isReady;
       await assertGenesis(api);
       return api;
