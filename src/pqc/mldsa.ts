@@ -1,27 +1,28 @@
 // ML-DSA-65 for the wallet, roadmap stage 11.4. The primitive is fips204 0.5.0, the same crate the
 // runtime verifies with, compiled to public/pqc/mldsa65-wallet.wasm (mfcoin-2 pqc-lab/wasm-wallet).
-// The secret key never leaves the module: every call passes the 32-byte seed ξ, the module rebuilds
-// the key, and `wipe()` zeroes its buffers afterwards. Each operation uses a fresh instance.
+// The 11.4 derivation runs inside the module: every call passes the 32-byte BIP-39 entropy E and the
+// key index; HKDF-SHA-256 gives ξ, KeyGen gives the key, and neither ξ nor the secret key leaves the
+// module. `wipe()` zeroes its buffers afterwards, and each operation uses a fresh instance.
 
 export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
 export const ML_DSA_65_SIGNATURE_BYTES = 3309;
 export const WASM_PATH = 'pqc/mldsa65-wallet.wasm';
 /** SHA-256 of the module the wallet ships; a different file is refused. */
-export const WASM_SHA256 = '70a7129f695e162de7a26fb996bc29501c105e3669506d6ebadd6103de5a7818';
+export const WASM_SHA256 = 'ba852e28d0bb048a4640d0f589ad8502e98fdd0e41104aa2b4c9aa3b4f6d7a6c';
 
 const MSG_MAX = 4096;
 const CTX_MAX = 255;
 
 interface Exports {
   memory: WebAssembly.Memory;
-  seed_ptr(): number;
+  entropy_ptr(): number;
   rnd_ptr(): number;
   msg_ptr(): number;
   ctx_ptr(): number;
   pk_ptr(): number;
   sig_ptr(): number;
-  keygen(): void;
-  sign(msgLen: number, ctxLen: number): number;
+  keygen(index: number): number;
+  sign(index: number, msgLen: number, ctxLen: number): number;
   verify(msgLen: number, ctxLen: number): number;
   wipe(): void;
 }
@@ -72,33 +73,34 @@ async function withModule<T>(run: (m: Exports, mem: () => Uint8Array) => T): Pro
   }
 }
 
-function checkSeed(seed: Uint8Array): void {
-  if (seed.length !== 32) throw new Error('ML-DSA seed must be 32 bytes');
+function checkInputs(entropy: Uint8Array, index: number): void {
+  if (entropy.length !== 32) throw new Error('Entropy must be 32 bytes');
+  if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) throw new Error('Key index must be a u32');
 }
 
-/** ML-DSA-65.KeyGen_internal(ξ): the public key only. */
-export async function publicKeyFromSeed(seed: Uint8Array): Promise<Uint8Array> {
-  checkSeed(seed);
+/** pk_i of the 11.4 derivation for entropy E and index i. */
+export async function publicKeyAt(entropy: Uint8Array, index: number): Promise<Uint8Array> {
+  checkInputs(entropy, index);
   return withModule((m, mem) => {
-    mem().set(seed, m.seed_ptr());
-    m.keygen();
+    mem().set(entropy, m.entropy_ptr());
+    if (m.keygen(index >>> 0) !== 1) throw new Error('ML-DSA key derivation failed');
     return mem().slice(m.pk_ptr(), m.pk_ptr() + ML_DSA_65_PUBLIC_KEY_BYTES);
   });
 }
 
-/** Hedged ML-DSA-65 signature with context; returns the public key it was made with as well. */
-export async function signWithSeed(seed: Uint8Array, message: Uint8Array, context: string): Promise<{ publicKey: Uint8Array; signature: Uint8Array }> {
-  checkSeed(seed);
+/** Hedged ML-DSA-65 signature with context by key i; returns the public key it was made with as well. */
+export async function signAt(entropy: Uint8Array, index: number, message: Uint8Array, context: string): Promise<{ publicKey: Uint8Array; signature: Uint8Array }> {
+  checkInputs(entropy, index);
   const ctx = new TextEncoder().encode(context);
   if (message.length > MSG_MAX) throw new Error('Message too long for ML-DSA signing');
   if (ctx.length > CTX_MAX) throw new Error('ML-DSA context too long');
   const rnd = crypto.getRandomValues(new Uint8Array(32));
   return withModule((m, mem) => {
-    mem().set(seed, m.seed_ptr());
+    mem().set(entropy, m.entropy_ptr());
     mem().set(rnd, m.rnd_ptr());
     mem().set(message, m.msg_ptr());
     mem().set(ctx, m.ctx_ptr());
-    if (m.sign(message.length, ctx.length) !== 1) throw new Error('ML-DSA signing failed');
+    if (m.sign(index >>> 0, message.length, ctx.length) !== 1) throw new Error('ML-DSA signing failed');
     // Self-check before anything leaves the wallet.
     if (m.verify(message.length, ctx.length) !== 1) throw new Error('ML-DSA signature failed self-check');
     return {

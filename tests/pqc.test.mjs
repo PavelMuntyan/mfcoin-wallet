@@ -27,14 +27,14 @@ test('the shipped ML-DSA module is the pinned build', () => {
   assert.equal(sha256(wasm), mldsa.WASM_SHA256);
 });
 
-test('11.4 test vectors: phrase -> entropy -> xi -> public key', async () => {
+test('11.4 test vectors: phrase -> entropy -> (HKDF, KeyGen in Wasm) -> public key', async () => {
   for (const [phrase, index, xi, pkSha, entropy] of VECTORS) {
     const e = derive.pqcEntropy(phrase);
     assert.equal(hex(e), entropy);
-    const seed = await derive.deriveXi(e, index);
-    assert.equal(hex(seed), xi, `xi for index ${index}`);
-    assert.equal(sha256(await mldsa.publicKeyFromSeed(seed)), pkSha, `pk for index ${index}`);
+    assert.equal(xi.length, 64, 'xi is checked by the public key: it never leaves the module');
+    assert.equal(sha256(await mldsa.publicKeyAt(e, index)), pkSha, `pk for index ${index}`);
   }
+  assert.equal(derive.deriveXi, undefined, 'no HKDF path in JavaScript');
 });
 
 test('PQC phrases must be exactly 24 valid words', () => {
@@ -47,9 +47,9 @@ test('PQC phrases must be exactly 24 valid words', () => {
 });
 
 test('sign and verify with the transaction and bind contexts', async () => {
-  const seed = await derive.deriveXi(derive.pqcEntropy(VECTORS[0][0]), 0);
+  const entropy = derive.pqcEntropy(VECTORS[0][0]);
   const message = Uint8Array.from({ length: 2019 }, (_, i) => i & 255);
-  const { publicKey, signature } = await mldsa.signWithSeed(seed, message, chain.PQC_CONTEXT_BIND);
+  const { publicKey, signature } = await mldsa.signAt(entropy, 0, message, chain.PQC_CONTEXT_BIND);
   assert.equal(publicKey.length, 1952);
   assert.equal(signature.length, 3309);
   assert.equal(sha256(publicKey), VECTORS[0][3]);
@@ -58,16 +58,19 @@ test('sign and verify with the transaction and bind contexts', async () => {
   const tampered = Uint8Array.from(message);
   tampered[0] ^= 1;
   assert.equal(await mldsa.verify(publicKey, tampered, signature, chain.PQC_CONTEXT_BIND), false);
-  const again = await mldsa.signWithSeed(seed, message, chain.PQC_CONTEXT_BIND);
+  const again = await mldsa.signAt(entropy, 0, message, chain.PQC_CONTEXT_BIND);
   assert.notEqual(hex(again.signature), hex(signature), 'hedged signing uses fresh randomness');
-  await assert.rejects(mldsa.signWithSeed(new Uint8Array(31), message, chain.PQC_CONTEXT_TX), /32 bytes/);
+  await assert.rejects(mldsa.signAt(new Uint8Array(31), 0, message, chain.PQC_CONTEXT_TX), /32 bytes/);
+  await assert.rejects(mldsa.signAt(entropy, -1, message, chain.PQC_CONTEXT_TX), /u32/);
+  const second = await mldsa.signAt(entropy, 1, message, chain.PQC_CONTEXT_TX);
+  assert.equal(sha256(second.publicKey), VECTORS[1][3], 'index 1 signs with pk_1');
 });
 
 test('a module with a different checksum is refused', async () => {
   const bad = Uint8Array.from(wasm);
   bad[bad.length - 1] ^= 1;
   mldsa.setWasmLoader(async () => bad);
-  await assert.rejects(mldsa.publicKeyFromSeed(new Uint8Array(32)), /checksum mismatch/);
+  await assert.rejects(mldsa.publicKeyAt(new Uint8Array(32), 0), /checksum mismatch/);
   mldsa.setWasmLoader(async () => wasm);
 });
 

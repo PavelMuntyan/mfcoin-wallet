@@ -1,6 +1,6 @@
 // Hybrid post-quantum accounts in the wallet, roadmap stage 11.4. Follows mfcoin-2
 // docs/PQC-KEYS-11.4.md (draft for external review): a separate 24-word phrase per account,
-// HKDF-SHA-256 to ξ_i, ML-DSA-65 KeyGen in the fips204 Wasm module.
+// HKDF-SHA-256 to ξ_i and ML-DSA-65 KeyGen inside the fips204 Wasm module.
 //
 // Everything here is inert on a runtime without the pqcKeys pallet (Main Net and Testnet 115 today):
 // `pqcStatus` reports `supported: false` and every action refuses.
@@ -14,8 +14,8 @@ import type { PublicAccount } from '../shared/accounts';
 import type { PqcActionResult, PqcBackupChallenge, PqcStatus } from '../shared/pqc';
 import { assertWalletNetwork } from '../shared/network';
 import { getPqcState, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, type PqcState } from '../pqc/chain';
-import { deriveXi, generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
-import { ML_DSA_65_SIGNATURE_BYTES, publicKeyFromSeed, signWithSeed } from '../pqc/mldsa';
+import { generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
+import { ML_DSA_65_SIGNATURE_BYTES, publicKeyAt as wasmPublicKeyAt, signAt as wasmSignAt } from '../pqc/mldsa';
 import { getAccountById, getState } from './accounts';
 import { deleteSecret, readSecret, storeSecret } from './vault';
 import { acquireAccountLock } from './transaction-lock';
@@ -79,23 +79,19 @@ async function sr25519Pair(account: PublicAccount) {
 
 async function publicKeyAt(phrase: string, index: number): Promise<Uint8Array> {
   const entropy = pqcEntropy(phrase);
-  const xi = await deriveXi(entropy, index);
-  entropy.fill(0);
   try {
-    return await publicKeyFromSeed(xi);
+    return await wasmPublicKeyAt(entropy, index);
   } finally {
-    xi.fill(0);
+    entropy.fill(0);
   }
 }
 
 async function signAt(phrase: string, index: number, message: Uint8Array, context: string) {
   const entropy = pqcEntropy(phrase);
-  const xi = await deriveXi(entropy, index);
-  entropy.fill(0);
   try {
-    return await signWithSeed(xi, message, context);
+    return await wasmSignAt(entropy, index, message, context);
   } finally {
-    xi.fill(0);
+    entropy.fill(0);
   }
 }
 
