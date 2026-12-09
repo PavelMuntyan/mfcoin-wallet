@@ -3,6 +3,7 @@ import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
 import { formatMfc, formatMfcBalance, shortHash } from './format';
 import SettingsPanel from './SettingsPanel';
+import PqcPanel from './PqcPanel';
 import AssetPanel from './AssetPanel';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult } from '../shared/chain';
@@ -200,6 +201,8 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       {notice && <p className="form-notice" role="status">{notice}</p>}
 
       {account.network === WALLET_NETWORK && <AssetPanel account={account} />}
+
+      {account.network === WALLET_NETWORK && <PqcPanel account={account} />}
 
       {account.network === WALLET_NETWORK && (
         <details className="history-panel">

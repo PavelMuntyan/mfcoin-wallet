@@ -8,6 +8,8 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { readSecret } from './vault';
+import { paymentInfoForAccount, setPqcApiSource, signForAccount } from './pqc';
+import { PQC_API_OPTIONS } from '../pqc/chain';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
@@ -22,6 +24,7 @@ const HISTORY_KEY = networkStorageKey('mfcoin.history.v1');
 const MORTALITY_BLOCKS = 64;
 let apiPromise: Promise<ApiPromise> | undefined;
 let reconciling = false;
+setPqcApiSource(() => getApi());
 
 async function assertGenesis(api: ApiPromise): Promise<void> {
   const genesis = await api.rpc.chain.getBlockHash(0);
@@ -31,7 +34,7 @@ async function assertGenesis(api: ApiPromise): Promise<void> {
 export async function getApi(): Promise<ApiPromise> {
   if (!apiPromise) {
     apiPromise = (async () => {
-      const api = await ApiPromise.create({ provider: new WsProvider(RPC_URL, 2_500, {}, 10_000) });
+      const api = await ApiPromise.create({ ...PQC_API_OPTIONS, provider: new WsProvider(RPC_URL, 2_500, {}, 10_000) });
       await api.isReady;
       await assertGenesis(api);
       return api;
@@ -97,7 +100,7 @@ async function createPreview(sender: string, recipient: string, amount: string):
     api.query.system!.account!(sender) as Promise<AccountInfo>,
     api.tx.balances!.transferKeepAlive!(decodedRecipient.accountId, amountBase)
   ]);
-  const dispatchInfo = await extrinsic.paymentInfo(sender) as RuntimeDispatchInfo;
+  const dispatchInfo = await paymentInfoForAccount(api, extrinsic, sender) as RuntimeDispatchInfo;
   const existentialDeposit = BigInt(api.consts.balances!.existentialDeposit!.toString());
   const free = spendableBalance(account);
   const fee = BigInt(dispatchInfo.partialFee.toString());
@@ -230,7 +233,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   const signingHash = await api.rpc.chain.getBlockHash();
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, { blockHash: signingHash, era: MORTALITY_BLOCKS });
+  const extrinsic = await signForAccount(api, account, pair, api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase), signingHash.toHex());
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: recipientAccountId,

@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const derive = await import(`${process.env.MFC_TEST_BUILD}/derive.cjs`);
+const mldsa = await import(`${process.env.MFC_TEST_BUILD}/mldsa.cjs`);
+const chain = await import(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
+const wasm = readFileSync(new URL('../public/pqc/mldsa65-wallet.wasm', import.meta.url));
+mldsa.setWasmLoader(async () => wasm);
+
+const hex = (u8a) => Buffer.from(u8a).toString('hex');
+const sha256 = (u8a) => createHash('sha256').update(u8a).digest('hex');
+
+// mfcoin-2 docs/PQC-KEYS-11.4.md, section 8.
+const SEQ = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+const VECTORS = [
+  ['abandon '.repeat(23) + 'art', 0, 'f71de9b2c9dfe8c829ba8ef57e7b79870d63cb0bb7d70bee3f094d87ce092985', 'a6a4b6806cb31295305334b56297e436144dd11c649d0a2707f1e73291bcdfc3', '00'.repeat(32)],
+  ['abandon '.repeat(23) + 'art', 1, '39d8a5223d37e4b4e72331cb7b04b3a514b770b4e0b7156471801af04dcd0dcb', 'fb5a3db64ac009ca9419091484e7f2494e86f57522e396b63df614d195d74c45', '00'.repeat(32)],
+  ['abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware', 0, '94d84824d02d6bd11be6ea5d87e8955f791df260cce028312b7746130d9fefc1', 'cb5951c2f8583c5881fec0b4980f7cc7a228dd4e6d77a5697a07c670b0e5fe40', SEQ],
+  ['abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware', 1, 'd9a399b41b937b661b4d8d6193e903d87aa67ef5936e63d684ad38d5f908516d', '2f1039ae4e5c49176f0f8bd9b88d04498867235cc37877ca1dc89af0823c8c14', SEQ],
+  ['zoo '.repeat(23) + 'vote', 0, '282314aa0389510dadbc5e63d55135398cf005e588aa72643b23934a11d34f40', '88e69e621cff7ddc18a2ad4c5c1fee1ae138b4853ed9b12964ae8e46cc258603', 'ff'.repeat(32)],
+  ['zoo '.repeat(23) + 'vote', 1, 'c5dcb36769b0c4ce2a53ee2f236b23f398fd1891807bc11f32f0615a1f29c0c1', '2dc5d8bead914de5ff963071130faf986c74e1a30add83726317af7a5b07accd', 'ff'.repeat(32)]
+];
+
+test('the shipped ML-DSA module is the pinned build', () => {
+  assert.equal(sha256(wasm), mldsa.WASM_SHA256);
+});
+
+test('11.4 test vectors: phrase -> entropy -> xi -> public key', async () => {
+  for (const [phrase, index, xi, pkSha, entropy] of VECTORS) {
+    const e = derive.pqcEntropy(phrase);
+    assert.equal(hex(e), entropy);
+    const seed = await derive.deriveXi(e, index);
+    assert.equal(hex(seed), xi, `xi for index ${index}`);
+    assert.equal(sha256(await mldsa.publicKeyFromSeed(seed)), pkSha, `pk for index ${index}`);
+  }
+});
+
+test('PQC phrases must be exactly 24 valid words', () => {
+  assert.throws(() => derive.pqcEntropy('abandon '.repeat(11) + 'about'), /exactly 24 words/);
+  assert.throws(() => derive.pqcEntropy('abandon '.repeat(24).trim()), /Invalid post-quantum phrase/);
+  assert.equal(derive.pqcEntropy('  ZOO ' + 'zoo '.repeat(22) + ' vote ').length, 32);
+  const generated = derive.generatePqcPhrase();
+  assert.equal(generated.split(' ').length, 24);
+  assert.notEqual(generated, derive.generatePqcPhrase());
+});
+
+test('sign and verify with the transaction and bind contexts', async () => {
+  const seed = await derive.deriveXi(derive.pqcEntropy(VECTORS[0][0]), 0);
+  const message = Uint8Array.from({ length: 2019 }, (_, i) => i & 255);
+  const { publicKey, signature } = await mldsa.signWithSeed(seed, message, chain.PQC_CONTEXT_BIND);
+  assert.equal(publicKey.length, 1952);
+  assert.equal(signature.length, 3309);
+  assert.equal(sha256(publicKey), VECTORS[0][3]);
+  assert.equal(await mldsa.verify(publicKey, message, signature, chain.PQC_CONTEXT_BIND), true);
+  assert.equal(await mldsa.verify(publicKey, message, signature, chain.PQC_CONTEXT_TX), false, 'context separates bind and tx');
+  const tampered = Uint8Array.from(message);
+  tampered[0] ^= 1;
+  assert.equal(await mldsa.verify(publicKey, tampered, signature, chain.PQC_CONTEXT_BIND), false);
+  const again = await mldsa.signWithSeed(seed, message, chain.PQC_CONTEXT_BIND);
+  assert.notEqual(hex(again.signature), hex(signature), 'hedged signing uses fresh randomness');
+  await assert.rejects(mldsa.signWithSeed(new Uint8Array(31), message, chain.PQC_CONTEXT_TX), /32 bytes/);
+});
+
+test('a module with a different checksum is refused', async () => {
+  const bad = Uint8Array.from(wasm);
+  bad[bad.length - 1] ^= 1;
+  mldsa.setWasmLoader(async () => bad);
+  await assert.rejects(mldsa.publicKeyFromSeed(new Uint8Array(32)), /checksum mismatch/);
+  mldsa.setWasmLoader(async () => wasm);
+});
+
+test("pqcTransactionMessage matches the SDK and the runtime's implication encoding", async () => {
+  const { TypeRegistry } = await import('@polkadot/types');
+  const { blake2AsU8a, cryptoWaitReady } = await import('@polkadot/util-crypto');
+  await cryptoWaitReady();
+  const registry = new TypeRegistry();
+  const genesis = new Uint8Array(32).fill(0x0a);
+  const birth = new Uint8Array(32).fill(0x0b);
+  const names = ['AuthorizeCall', 'CheckPqcSignature', 'CheckNonZeroSender', 'CheckSpecVersion', 'CheckTxVersion', 'CheckGenesis',
+    'CheckMortality', 'CheckNonce', 'CheckWeight', 'ChargeTransactionPayment', 'CheckMetadataHash', 'WeightReclaim'];
+  const api = (extensions) => ({
+    registry: { signedExtensions: extensions },
+    runtimeVersion: { specVersion: 123, transactionVersion: 2 },
+    genesisHash: { toU8a: () => genesis },
+    createType: (type, value) => registry.createType(type, value)
+  });
+  const call = { method: { toU8a: () => Uint8Array.from([0, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8]) } };
+  const era = registry.createType('ExtrinsicEra', { current: 100, period: 64 });
+  const account = new Uint8Array(32).fill(0x11);
+  const got = chain.pqcTransactionMessage(api(names), account, call, { nonce: 5, era, eraHash: { toU8a: () => birth } });
+  const u32 = (n) => Uint8Array.from([n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24]);
+  const expected = blake2AsU8a(Uint8Array.from([...account, 0, ...call.method.toU8a(), ...era.toU8a(), 20, 0, 0,
+    ...u32(123), ...u32(2), ...genesis, ...birth, 0]), 256);
+  assert.deepEqual(got, expected);
+  assert.throws(() => chain.pqcTransactionMessage(api(names.filter((n) => n !== 'CheckPqcSignature')), account, call, { nonce: 0, era, eraHash: { toU8a: () => birth } }), /no CheckPqcSignature/);
+  assert.throws(() => chain.pqcTransactionMessage(api([...names, 'SomethingNew']), account, call, { nonce: 0, era, eraHash: { toU8a: () => birth } }), /Unknown transaction extension after CheckPqcSignature: SomethingNew/);
+});
+
+test('bind message layout: genesis, account, MlDsa65 variant, compact length, key', () => {
+  const api = { genesisHash: { toU8a: () => new Uint8Array(32).fill(7) }, createType: (_t, n) => ({ toU8a: () => Uint8Array.from([(n << 2) & 255 | 1, n >> 6]) }) };
+  const msg = chain.pqcBindMessage(api, new Uint8Array(32).fill(1), new Uint8Array(1952).fill(2));
+  assert.equal(msg.length, 32 + 32 + 1 + 2 + 1952);
+  assert.equal(msg[64], 0);
+  assert.throws(() => chain.pqcBindMessage(api, new Uint8Array(32), new Uint8Array(10)), /1952 bytes/);
+});

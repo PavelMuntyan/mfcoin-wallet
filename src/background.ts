@@ -6,6 +6,8 @@ import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, trans
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
 import { createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
+import type { PqcRequest, PqcResponse } from './shared/pqc';
+import { assertNotPqcPhrase, bindPqcKey, bindStoredPqcKey, cancelPqcUnbind, createPqcBackup, deletePqcSecret, discardPqcBackup, finishPqcUnbind, importPqcPhrase, pqcStatus, requestPqcUnbind, rotatePqcKey, unbindPqcKey } from './background/pqc';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
   try {
@@ -24,6 +26,7 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
         break;
       case 'wallet.lock':
         discardPendingCreation();
+        discardPqcBackup();
         lockVault();
         state = await getState();
         break;
@@ -35,6 +38,7 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
         state = await confirmBackup(request.request.creationId, request.request.words);
         break;
       case 'accounts.importSeed':
+        await assertNotPqcPhrase(request.request.mnemonic);
         state = await importSeed(request.request.name, request.request.mnemonic);
         break;
       case 'accounts.importPrivateKey':
@@ -55,6 +59,7 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
         const account = await getAccountById(request.request.id);
         if (!account) throw new Error('Account not found');
         state = await removeAccount(request.request.id, request.request.password);
+        await deletePqcSecret(request.request.id);
         await deleteHistoryForAccount(account.accountId);
         await deleteAssetHistoryForAccount(account.accountId);
         break;
@@ -111,6 +116,29 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
   }
 }
 
+async function handlePqc(request: PqcRequest): Promise<PqcResponse<unknown>> {
+  try {
+    let data: unknown;
+    switch (request.type) {
+      case 'pqc.status': data = await pqcStatus(request.request.id); break;
+      case 'pqc.createBackup': data = await createPqcBackup(request.request.id, request.request.purpose); break;
+      case 'pqc.discardBackup': discardPqcBackup(); data = null; break;
+      case 'pqc.bind': data = await bindPqcKey(request.request.id, request.request.creationId, request.request.words); break;
+      case 'pqc.bindStored': data = await bindStoredPqcKey(request.request.id); break;
+      case 'pqc.import': data = await importPqcPhrase(request.request.id, request.request.phrase); break;
+      case 'pqc.rotate': data = await rotatePqcKey(request.request.id, request.request.mode); break;
+      case 'pqc.unbind': data = await unbindPqcKey(request.request.id); break;
+      case 'pqc.requestUnbind': data = await requestPqcUnbind(request.request.id); break;
+      case 'pqc.cancelUnbind': data = await cancelPqcUnbind(request.request.id); break;
+      case 'pqc.finishUnbind': data = await finishPqcUnbind(request.request.id); break;
+      default: throw new Error('Unsupported post-quantum request');
+    }
+    return { ok: true, data };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Post-quantum request failed' };
+  }
+}
+
 async function handleDapp(request: DappRequest, senderUrl?: string): Promise<DappResponse<unknown>> {
   try {
     return { ok: true, data: await handleDappRequest(request, senderUrl) };
@@ -128,7 +156,7 @@ async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknow
   }
 }
 
-chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | PqcRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
   const extensionOrigin = chrome.runtime.getURL('');
   const isPrivilegedUi = sender.id === chrome.runtime.id
     && sender.tab === undefined
@@ -150,6 +178,8 @@ chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | D
   }
   if (request.type.startsWith('dapp.')) {
     void handleDappUi(request as DappUiRequest).then(sendResponse);
+  } else if (request.type.startsWith('pqc.')) {
+    void handlePqc(request as PqcRequest).then(sendResponse);
   } else if (request.type.startsWith('chain.')) {
     void handleChain(request as ChainRequest).then(sendResponse);
   } else {

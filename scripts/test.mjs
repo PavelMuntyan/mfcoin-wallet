@@ -18,6 +18,9 @@ try {
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',
       'src/web/webauthn.ts',
+      'src/pqc/derive.ts',
+      'src/pqc/mldsa.ts',
+      'src/pqc/chain.ts',
       'tests/dapp-test-api.ts'
     ],
     outdir: output,

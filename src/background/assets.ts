@@ -9,6 +9,8 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { getApi, getBalance } from './chain';
+import { paymentInfoForAccount, signForAccount } from './pqc';
+import type { PublicAccount } from '../shared/accounts';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
@@ -115,8 +117,8 @@ async function nativePreview(sender: string, fee: bigint, deposit = 0n): Promise
   return { nativeTotal: nativeTotal.toString(), remaining: remaining.toString() };
 }
 
-async function paymentFee(extrinsic: { paymentInfo(account: string): Promise<unknown> }, sender: string): Promise<bigint> {
-  const info = await extrinsic.paymentInfo(sender) as RuntimeDispatchInfo;
+async function paymentFee(extrinsic: { paymentInfo(account: string, options?: unknown): Promise<unknown> }, sender: string): Promise<bigint> {
+  const info = await paymentInfoForAccount(await getApi(), extrinsic, sender) as RuntimeDispatchInfo;
   return BigInt(info.partialFee.toString());
 }
 
@@ -314,11 +316,11 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
   return { ...outcome, fee, blockNumber };
 }
 
-async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']>, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
+async function signStage(api: ApiPromise, signer: { account: PublicAccount; pair: ReturnType<Keyring['addFromUri']> }, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
   const signingHash = await api.rpc.chain.getBlockHash();
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const signed = await extrinsic.signAsync(pair, { blockHash: signingHash, era: MORTALITY_BLOCKS });
+  const signed = await signForAccount(api, signer.account, signer.pair, extrinsic, signingHash.toHex());
   const stageEntry = {
     ...entry,
     hash: signed.hash.toHex(),
@@ -342,7 +344,7 @@ async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promis
   const deposit = BigInt((api.consts.assets as any)!.metadataDepositBase!.toString())
     + BigInt((api.consts.assets as any)!.metadataDepositPerByte!.toString()) * BigInt(new TextEncoder().encode(name).length + new TextEncoder().encode(symbol).length);
   await nativePreview(account.accountId, fee, deposit);
-  return signStage(api, pair, extrinsic, {
+  return signStage(api, { account, pair }, extrinsic, {
     ...entry,
     stage: 'metadata',
     recipient: account.accountId,
@@ -385,7 +387,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'create') {
     const create = (api.tx.assets as any).create!(preview.assetId, account.accountId, 1);
     const createFee = await paymentFee(create, account.accountId);
-    const createOutcome = await signStage(api, pair, create, base, createFee);
+    const createOutcome = await signStage(api, { account, pair }, create, base, createFee);
     const current = (await readHistory()).find((entry) => entry.id === id)!;
     if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, error: createOutcome.error, stage: 'create' };
     return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
@@ -393,12 +395,12 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'burn') {
     const plan = await zeroTransferPlan(api, preview.assetId, BigInt(preview.amount), account.accountId);
     if (plan.zeroTouchRequired) {
-      const touchOutcome = await signStage(api, pair, plan.touch, base, plan.touchFee);
+      const touchOutcome = await signStage(api, { account, pair }, plan.touch, base, plan.touchFee);
       if (touchOutcome.status !== 'finalized') return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
-      const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee, BigInt(touchOutcome.fee));
+      const outcome = await signStage(api, { account, pair }, plan.transfer, base, plan.transferFee, BigInt(touchOutcome.fee));
       return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
     }
-    const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee);
+    const outcome = await signStage(api, { account, pair }, plan.transfer, base, plan.transferFee);
     return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
   }
   const extrinsic = preview.operation === 'mint'
@@ -410,7 +412,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
           : preview.operation === 'projectMetadata'
             ? (api.tx as any).mfcAssetsMeta.setProjectMetadata!(preview.assetId, new TextEncoder().encode(preview.logoMime), bytesFromBase64(preview.logoData!), new TextEncoder().encode(preview.website || ''), new TextEncoder().encode(preview.xHandle || ''))
             : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
-  const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
+  const outcome = await signStage(api, { account, pair }, extrinsic, base, BigInt(preview.fee));
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
 }
 

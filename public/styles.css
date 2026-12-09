@@ -284,3 +284,21 @@ html.side-panel { --side-panel-scale: 1; }
 .history-row small { color: var(--muted); font-size: 10px; white-space: nowrap; }
 .history-copy { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-soft); color: var(--accent); cursor: pointer; }
 .history-copy-feedback { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 7px); padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--text); color: var(--bg); box-shadow: 0 5px 14px rgba(0,0,0,.25); font-size: 10px; font-weight: 700; white-space: nowrap; }
+
+/* Post-quantum key (stage 11.4 preview) */
+.pqc-body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.pqc-body .watch-note, .pqc-body .preview-card, .pqc-body form { padding: 0; }
+.pqc-badge { margin-left: 6px; padding: 2px 8px; border-radius: 999px; color: var(--accent); background: var(--panel-soft); font-size: 11px; }
+.pqc-preview { color: var(--muted); font-size: 11px; font-weight: 600; }
+.pqc-intro p, .pqc-intro li { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.pqc-intro ul { margin: 0 0 12px; padding-left: 18px; }
+.pqc-words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; margin: 0; padding: 14px; list-style: none; border-radius: 12px; color: var(--accent); background: var(--panel-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; user-select: none; -webkit-user-select: none; }
+.pqc-warning { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; color: var(--text); font-size: 13px; line-height: 1.5; }
+.pqc-actions { display: grid; gap: 8px; }
+.pqc-restore summary { padding: 0; font-size: 13px; }
+.chain-panel .pqc-restore { border: 0; }
+.pqc-words li { display: flex; gap: 6px; }
+.pqc-words li span { min-width: 2.2em; color: var(--muted); text-align: right; }
+.pqc-backup { display: grid; gap: 10px; }
+.pqc-cancel { justify-self: center; font-size: 13px; }
+.pqc-backup .eyebrow { margin: 0; color: var(--accent); }
