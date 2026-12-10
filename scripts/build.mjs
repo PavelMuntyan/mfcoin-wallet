@@ -35,7 +35,9 @@ const localOrigins = [rpcUrl, explorerUrl]
 const connectOrigins = [...new Set([rpcUrl, explorerUrl || 'https://mf.life/api/explorer'].map((url) => new URL(url).origin))];
 const manifestPath = 'build/manifest.json';
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-if (network === 'mainnet') manifest.name = 'MFCoin Wallet Main Net';
+// Both builds can be installed side by side; the name tells them apart in the toolbar and chrome://extensions.
+manifest.name = network === 'mainnet' ? 'MFCoin Wallet Main Net' : 'MFCoin Wallet Testnet 2';
+if (manifest.action?.default_title) manifest.action.default_title = manifest.name;
 if (localOrigins.length) manifest.host_permissions = [...new Set(localOrigins.map((origin) => `${origin}/*`))];
 manifest.content_security_policy.extension_pages = manifest.content_security_policy.extension_pages.replace(/connect-src [^;]+/, `connect-src 'self' ${connectOrigins.join(' ')}`);
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);

@@ -11,3 +11,9 @@ test('default build preserves Testnet labels and storage keys', () => {
   assert.doesNotThrow(() => network.assertWalletNetwork('testnet'));
   assert.throws(() => network.assertWalletNetwork('mainnet'), /does not match/);
 });
+
+test('each build names its network in the extension name', async () => {
+  const { readFileSync } = await import('node:fs');
+  const build = readFileSync('scripts/build.mjs', 'utf8');
+  assert.ok(build.includes("manifest.name = network === 'mainnet' ? 'MFCoin Wallet Main Net' : 'MFCoin Wallet Testnet 2';"));
+});
