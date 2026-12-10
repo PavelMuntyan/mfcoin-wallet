@@ -31,7 +31,7 @@ test('web runtime delivers a request through the background listener', async () 
   try {
     const response = await chrome.runtime.sendMessage({ amount: 21n });
     assert.deepEqual(response, { ok: true, balance: 42n });
-    assert.equal(chrome.runtime.getManifest().version, '0.7.15');
+    assert.equal(chrome.runtime.getManifest().version, '0.7.16');
   } finally {
     chrome.runtime.onMessage.removeListener(backgroundListener);
   }

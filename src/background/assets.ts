@@ -518,6 +518,8 @@ async function reconcilePending(): Promise<void> {
         await upsertHistory({ ...entry, error: error instanceof Error ? error.message : 'Pending reconciliation is temporarily unavailable' });
       }
     }
+  } catch {
+    // RPC unavailable: retry on the next 15-second tick instead of raising an unhandled rejection.
   } finally {
     reconciling = false;
   }

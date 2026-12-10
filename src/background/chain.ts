@@ -28,25 +28,53 @@ async function assertGenesis(api: ApiPromise): Promise<void> {
   if (genesis.toHex() !== GENESIS_HASH) throw new Error('RPC genesis mismatch');
 }
 
+// The runtime carries frame_system::AuthorizeCall (empty in the extrinsic and the payload).
+// Registering it keeps polkadot.js from warning about an unknown signed extension.
+export const SIGNED_EXTENSIONS = { AuthorizeCall: { extrinsic: {}, payload: {} } };
+const CONNECT_TIMEOUT_MS = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), milliseconds); })
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function connectApi(): Promise<ApiPromise> {
+  const provider = new WsProvider(RPC_URL, 2_500, {}, 10_000);
+  // Without throwOnConnect, ApiPromise.create stays pending forever when the RPC does not answer
+  // during initialization, and every later chain request would wait on that promise.
+  const creation = ApiPromise.create({ provider, signedExtensions: SIGNED_EXTENSIONS, throwOnConnect: true });
+  creation.catch(() => undefined); // a late failure after the timeout must not become an unhandled rejection
+  try {
+    const api = await withTimeout(creation, CONNECT_TIMEOUT_MS, `${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);
+    // Later RPC failures (for example after a reconnect) are reported here instead of as uncaught errors.
+    api.on('error', (error: unknown) => console.warn('MFCoin RPC error', error instanceof Error ? error.message : error));
+    await assertGenesis(api);
+    return api;
+  } catch (error) {
+    await provider.disconnect().catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function getApi(): Promise<ApiPromise> {
   if (!apiPromise) {
-    apiPromise = (async () => {
-      const api = await ApiPromise.create({ provider: new WsProvider(RPC_URL, 2_500, {}, 10_000) });
-      await api.isReady;
-      await assertGenesis(api);
-      return api;
-    })().catch((error) => {
+    apiPromise = connectApi().catch((error) => {
       apiPromise = undefined;
       throw error;
     });
   }
-  const api = await apiPromise;
+  const pending = apiPromise;
+  const api = await pending;
   try {
     await assertGenesis(api);
     return api;
   } catch (error) {
-    apiPromise = undefined;
-    await api.disconnect();
+    // A dropped or unresponsive connection: forget it so the next request reconnects.
+    if (apiPromise === pending) apiPromise = undefined;
+    await api.disconnect().catch(() => undefined);
     throw error;
   }
 }
