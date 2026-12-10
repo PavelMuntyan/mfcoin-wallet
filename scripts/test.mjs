@@ -14,6 +14,7 @@ try {
       'src/background/explorer-validation.ts',
       'src/background/asset-history.ts',
       'src/background/asset-confirmation.ts',
+      'src/background/chain.ts',
       'src/ui/format.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',
