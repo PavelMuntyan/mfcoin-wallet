@@ -43,7 +43,14 @@ const node = spawn(bin, ['--dev', '--base-path', join(work, 'chain'), '--rpc-por
 process.on('exit', () => node.kill('SIGINT'));
 await cryptoWaitReady();
 await sleep(8000);
-const api = await ApiPromise.create({ provider: new WsProvider(`ws://127.0.0.1:${RPC}`), noInitWarn: true });
+// Knows CheckPqcSignature, so governance calls keep working after the upgrade; on a runtime
+// without the extension the registration has no effect.
+const api = await ApiPromise.create({
+  provider: new WsProvider(`ws://127.0.0.1:${RPC}`),
+  noInitWarn: true,
+  types: { PqcSignatureEnc: { _enum: { MlDsa65: 'Bytes' } } },
+  signedExtensions: { CheckPqcSignature: { extrinsic: { pqcSignature: 'Option<PqcSignatureEnc>' }, payload: {} } },
+});
 const keyring = new Keyring({ type: 'sr25519' });
 const [alice, bob, charlie, dave] = ['Alice', 'Bob', 'Charlie', 'Dave'].map((n) => keyring.addFromUri(`//${n}`));
 const best = async () => (await api.rpc.chain.getHeader()).number.toNumber();
@@ -114,8 +121,15 @@ const code = api.tx.mfcGovernance.setCode(u8aToHex(readFileSync(wasm123)), execu
 await governanceCall(code);
 await waitFor(async () => (await best()) >= executeAt, 300);
 await submit(api.tx.mfcGovernance.execute(blake2AsHex(code.method.toU8a().slice(1))), dave);
-await waitFor(async () => (await spec()) === 123, 60);
-check('governance upgrades the chain to 123', (await spec()) === 123);
+// Target spec: 123 on the runtime 122 line, 126 on the 125 line (PQC_SPEC=126).
+const PQC_SPEC = Number(process.env.PQC_SPEC ?? 123);
+await waitFor(async () => (await spec()) === PQC_SPEC, 60);
+check('governance upgrades the chain to 123', (await spec()) === PQC_SPEC, `spec ${await spec()}`);
+// Since pqc-on-122 2d132cc the pallet arrives with binding closed; governance opens it.
+if ((await api.query.pqcKeys.bindingClosed()).isTrue) {
+  await governanceCall(api.tx.pqcKeys.setBindingClosed(false));
+  check('governance opens bindings', (await api.query.pqcKeys.bindingClosed()).isFalse);
+}
 // The wallet's own connection must see the new metadata.
 const wapi = await w.getApi();
 await waitFor(async () => Boolean(wapi.tx.pqcKeys), 30);
@@ -179,6 +193,16 @@ check('requestUnbind (Sr25519 only) sets pendingUnbind', q1.status === 'finalize
 const x1 = await w.cancelPqcUnbind(id);
 s = await w.pqcStatus(id);
 check('cancelUnbind (hybrid) clears it', x1.status === 'finalized' && s.pendingUnbind === null);
+// Spec 1.1 and the review fixes: the wallet-wide alert, the cooldown and the recovery switch.
+const alerts1 = await w.pqcAlerts();
+check('1.1: no recovery alert after the cancel', alerts1.supported && alerts1.alerts.length === 0, JSON.stringify(alerts1.alerts));
+await rejects('1.1: a new request during the cooldown is refused', w.requestPqcUnbind(id), /cancelled recently/);
+const off = await w.setPqcRecoveryAllowed(id, false);
+s = await w.pqcStatus(id);
+check('1.1: the owner switches recovery off (hybrid)', off.status === 'finalized' && s.recoveryDisabled === true, JSON.stringify({ status: off.status, disabled: s.recoveryDisabled }));
+const on = await w.setPqcRecoveryAllowed(id, true);
+s = await w.pqcStatus(id);
+check('1.1: and back on', on.status === 'finalized' && s.recoveryDisabled === false);
 
 // Unbind with the PQC key, then bind the stored phrase again.
 const u1 = await w.unbindPqcKey(id);
@@ -192,6 +216,9 @@ check('bind the stored phrase again', b2.status === 'finalized' && s.state === '
 await w.deletePqcSecret(id);
 const q2 = await w.requestPqcUnbind(id);
 s = await w.pqcStatus(id);
+await new Promise((r) => setTimeout(r, 11000)); // alerts are cached for 10 s
+const alerts2 = await w.pqcAlerts();
+check('1.1: the wallet-wide alert shows the pending request', alerts2.alerts.some((x) => x.id === id && x.pendingUnbind === s.pendingUnbind), JSON.stringify(alerts2.alerts));
 await rejects('finish before the delay is refused', w.finishPqcUnbind(id), /can finish from block/);
 const ready = await waitFor(async () => (await best()) >= s.pendingUnbind, 180);
 const f2 = ready ? await w.finishPqcUnbind(id) : { status: 'timeout' };
