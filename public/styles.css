@@ -302,3 +302,6 @@ html.side-panel { --side-panel-scale: 1; }
 .pqc-backup { display: grid; gap: 10px; }
 .pqc-cancel { justify-self: center; font-size: 13px; }
 .pqc-backup .eyebrow { margin: 0; color: var(--accent); }
+.pqc-alert-banner { margin-bottom: 14px; border-width: 2px; }
+.pqc-alert-banner p { margin: 0; }
+.pqc-alert-badge { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 10px; font-weight: 750; white-space: nowrap; }

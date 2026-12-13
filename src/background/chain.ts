@@ -8,11 +8,11 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { readSecret } from './vault';
-import { paymentInfoForAccount, setPqcApiSource, signForAccount } from './pqc';
+import { paymentInfoForAccount, setPqcApiSource, setPqcHistorySink, signForAccount } from './pqc';
 import { PQC_API_OPTIONS } from '../pqc/chain';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
-import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
+import { callHashOf, expiredStatus, type ExtrinsicLike, matchInBlock, reconciliationExpired, reconciliationScanUntil, REPLACED_NOTE, RESIGNED_NOTE, UNKNOWN_NOTE } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 const RPC_URL = process.env.MFCOIN_RPC_URL || 'wss://mf.life/ws';
@@ -25,6 +25,7 @@ const MORTALITY_BLOCKS = 64;
 let apiPromise: Promise<ApiPromise> | undefined;
 let reconciling = false;
 setPqcApiSource(() => getApi());
+setPqcHistorySink((entry) => upsertHistory(entry));
 
 async function assertGenesis(api: ApiPromise): Promise<void> {
   const genesis = await api.rpc.chain.getBlockHash(0);
@@ -164,6 +165,11 @@ function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule
   return error.toString();
 }
 
+async function chainNonce(api: ApiPromise, finalizedHash: { toHex(): string }, accountId: string): Promise<number> {
+  const at = await api.at(finalizedHash.toHex());
+  return Number((await at.query.system!.account!(accountId) as AccountInfo).nonce.toString());
+}
+
 async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<void> {
   const finalizedHash = await api.rpc.chain.getFinalizedHead();
   const finalizedHeader = await api.rpc.chain.getHeader(finalizedHash);
@@ -173,8 +179,13 @@ async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<voi
   for (let number = checked + 1; number <= scanUntil; number += 1) {
     const blockHash = await api.rpc.chain.getBlockHash(number);
     const block = await api.rpc.chain.getBlock(blockHash);
-    const extrinsicIndex = block.block.extrinsics.findIndex((item) => item.hash.toHex() === entry.hash);
-    if (extrinsicIndex >= 0) {
+    const match = matchInBlock(block.block.extrinsics as unknown as ExtrinsicLike[], entry);
+    if (match?.kind === 'replaced') {
+      await upsertHistory({ ...entry, status: 'unknown', note: REPLACED_NOTE(match.hash), lastCheckedNumber: number });
+      return;
+    }
+    if (match) {
+      const extrinsicIndex = match.index;
       const at = await api.at(blockHash);
       const records = await at.query.system!.events!() as unknown as Vec<EventRecord>;
       const related = records.filter(({ phase }) => phase.isApplyExtrinsic && Number(phase.asApplyExtrinsic.toString()) === extrinsicIndex);
@@ -186,6 +197,7 @@ async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<voi
         status: failed ? 'failed' : 'finalized',
         fee: feeEvent?.event.data[1]?.toString() || entry.fee,
         error: failed ? dispatchErrorText(api, failed.event.data[0] as never) : undefined,
+        note: match.kind === 'resigned' ? RESIGNED_NOTE(match.hash) : entry.note,
         lastCheckedNumber: number
       });
       return;
@@ -193,8 +205,13 @@ async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<voi
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }
-  const status: TransferStatus = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : 'pending';
-  await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
+  if (!reconciliationExpired(finalizedNumber, entry.expiresAfter)) {
+    await upsertHistory({ ...entry, status: 'pending', lastCheckedNumber: checked });
+    return;
+  }
+  const nonceNow = entry.nonce !== undefined && entry.sender ? await chainNonce(api, finalizedHash, entry.sender) : undefined;
+  const status = expiredStatus(entry.nonce, nonceNow);
+  await upsertHistory({ ...entry, status, note: status === 'unknown' ? UNKNOWN_NOTE : entry.note, lastCheckedNumber: checked });
 }
 
 async function reconcilePending(): Promise<void> {
@@ -244,7 +261,9 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
     status: 'pending',
     timestamp: Date.now(),
     expiresAfter: signingNumber + MORTALITY_BLOCKS,
-    lastCheckedNumber: signingNumber - 1
+    lastCheckedNumber: signingNumber - 1,
+    nonce: extrinsic.nonce.toNumber(),
+    callHash: callHashOf(extrinsic.method)
   };
   await upsertHistory(entry);
 
@@ -261,6 +280,11 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
     const timeout = setTimeout(() => finish({ status: 'pending', blockHash: null, fee: preview.fee }), FINALITY_TIMEOUT_MS);
 
     void extrinsic.send((submission) => {
+      if (submission.status.isUsurped) {
+        // Another transaction with the same nonce replaced it in the pool; reconciliation checks which one landed.
+        finish({ status: 'pending', blockHash: null, fee: preview.fee, error: 'Replaced in the transaction pool; checking the chain' });
+        return;
+      }
       if (submission.isError) {
         finish({ status: 'dropped', blockHash: null, fee: preview.fee, error: `Transaction submission failed: ${submission.status.type}` });
         return;

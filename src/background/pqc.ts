@@ -11,14 +11,16 @@ import { hexToU8a, u8aEq, u8aToHex } from '@polkadot/util';
 import { blake2AsHex } from '@polkadot/util-crypto';
 import { waitReady } from '@polkadot/wasm-crypto';
 import type { PublicAccount } from '../shared/accounts';
-import type { PqcActionResult, PqcBackupChallenge, PqcStatus } from '../shared/pqc';
+import type { HistoryEntry } from '../shared/chain';
+import type { PqcActionResult, PqcAlerts, PqcBackupChallenge, PqcStatus } from '../shared/pqc';
 import { assertWalletNetwork } from '../shared/network';
-import { getPqcState, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, type PqcState } from '../pqc/chain';
-import { generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
+import { getPqcState, pendingUnbinds, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, rotationOutcome, type PqcState } from '../pqc/chain';
+import { assertUsableEntropy, generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
 import { ML_DSA_65_SIGNATURE_BYTES, publicKeyAt as wasmPublicKeyAt, signAt as wasmSignAt } from '../pqc/mldsa';
 import { getAccountById, getState } from './accounts';
 import { deleteSecret, readSecret, storeSecret } from './vault';
-import { acquireAccountLock } from './transaction-lock';
+import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
+import { callHashOf } from './reconcile';
 
 const MORTALITY_BLOCKS = 64;
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
@@ -30,15 +32,32 @@ interface StoredPqc {
   phrase: string;
   /** Index of the key bound on chain, or of the key a future bind will use. */
   index: number;
+  /**
+   * The chain showed this key bound. If the chain later shows no key (runtime rollback, unbind, recovery by
+   * someone else), signing refuses until the user accepts the downgrade (finding M04.2).
+   */
+  expectHybrid?: boolean;
+  /** Next key of a rotation, stored before the rotation is sent and promoted once the chain shows it. */
+  pendingRotation?: { phrase: string; index: number; expiresAfter: number };
 }
+
+const LEGACY_DOWNGRADE_ERROR = 'Post-quantum protection is not active on chain for this account, although this wallet holds its bound post-quantum key. '
+  + 'The runtime may have been rolled back, or the key was unbound (possibly by a recovery request). Review the post-quantum panel; '
+  + 'signing with the account phrase alone needs your explicit confirmation there.';
 
 let apiSource: () => Promise<ApiPromise> = async () => {
   throw new Error('Chain connection is not configured');
 };
+let historySink: (entry: HistoryEntry) => Promise<void> = async () => undefined;
 
 /** chain.ts registers its connection here, so this module does not import it (no cycle). */
 export function setPqcApiSource(source: () => Promise<ApiPromise>): void {
   apiSource = source;
+}
+
+/** chain.ts registers its history store, so PQC actions show up in history and block a second transaction. */
+export function setPqcHistorySink(sink: (entry: HistoryEntry) => Promise<void>): void {
+  historySink = sink;
 }
 
 const pqcSecretId = (id: string) => `pqc.${id}`;
@@ -46,7 +65,10 @@ const pqcSecretId = (id: string) => `pqc.${id}`;
 async function readStored(account: PublicAccount): Promise<StoredPqc | undefined> {
   try {
     const raw = JSON.parse(await readSecret(pqcSecretId(account.id), account.accountId)) as StoredPqc;
-    return raw && raw.v === 1 && typeof raw.phrase === 'string' && Number.isInteger(raw.index) ? raw : undefined;
+    if (!raw || raw.v !== 1 || typeof raw.phrase !== 'string' || !Number.isInteger(raw.index)) return undefined;
+    const pending = raw.pendingRotation;
+    if (pending && (typeof pending.phrase !== 'string' || !Number.isInteger(pending.index) || !Number.isInteger(pending.expiresAfter))) delete raw.pendingRotation;
+    return raw;
   } catch (error) {
     if (error instanceof Error && error.message === 'Account secret not found') return undefined;
     throw error;
@@ -97,27 +119,58 @@ async function signAt(phrase: string, index: number, message: Uint8Array, contex
 
 // ---- Separation rules (11.4 section 4) ----
 
-/** Every Sr25519 phrase and every PQC phrase in the wallet, normalized. */
-async function phrasesInWallet(): Promise<{ sr25519: Set<string>; pqc: Map<string, string> }> {
+/**
+ * Every Sr25519 phrase, every imported Sr25519 private key (lowercase hex) and every PQC phrase in the wallet,
+ * normalized. A private key is compared with PQC entropy: `addFromSeed(E)` would make E an Sr25519 key.
+ */
+async function phrasesInWallet(): Promise<{ sr25519: Set<string>; privateKeys: Set<string>; pqc: Map<string, string> }> {
   const sr25519 = new Set<string>();
+  const privateKeys = new Set<string>();
   const pqc = new Map<string, string>();
   for (const account of (await getState()).accounts) {
     if (account.kind === 'seed') sr25519.add(normalizePhrase(await readSecret(account.id, account.accountId)));
+    if (account.kind === 'privateKey') privateKeys.add((await readSecret(account.id, account.accountId)).toLowerCase());
     if (account.kind !== 'watchOnly') {
       const stored = await readStored(account);
       if (stored) pqc.set(normalizePhrase(stored.phrase), account.id);
+      if (stored?.pendingRotation) pqc.set(normalizePhrase(stored.pendingRotation.phrase), account.id);
     }
   }
-  return { sr25519, pqc };
+  return { sr25519, privateKeys, pqc };
+}
+
+function entropyHex(phrase: string): string {
+  const entropy = pqcEntropy(phrase);
+  try {
+    assertUsableEntropy(entropy);
+    return u8aToHex(entropy);
+  } finally {
+    entropy.fill(0);
+  }
 }
 
 async function assertUsablePqcPhrase(phrase: string, ownerId: string): Promise<void> {
-  pqcEntropy(phrase);
-  const { sr25519, pqc } = await phrasesInWallet();
+  const entropy = entropyHex(phrase);
+  const { sr25519, privateKeys, pqc } = await phrasesInWallet();
   const normalized = normalizePhrase(phrase);
   if (sr25519.has(normalized)) throw new Error('This is an account phrase (Sr25519); a post-quantum phrase must be separate');
+  if (privateKeys.has(entropy)) throw new Error('This phrase encodes the private key of an account in this wallet; a post-quantum phrase must be separate');
   const owner = pqc.get(normalized);
   if (owner && owner !== ownerId) throw new Error('This post-quantum phrase already belongs to another account');
+}
+
+/** Called before a private-key import: the entropy of a stored PQC phrase must never become an Sr25519 key. */
+export async function assertNotPqcPrivateKey(privateKey: string): Promise<void> {
+  const trimmed = privateKey.trim().toLowerCase();
+  const normalized = trimmed.startsWith('0x') ? trimmed : `0x${trimmed}`;
+  if (!/^0x[0-9a-f]{64}$/.test(normalized)) return;
+  const { pqc } = await phrasesInWallet();
+  for (const phrase of pqc.keys()) {
+    const entropy = pqcEntropy(phrase);
+    const same = u8aToHex(entropy) === normalized;
+    entropy.fill(0);
+    if (same) throw new Error('This private key is the entropy of a post-quantum phrase in this wallet, not an account key');
+  }
 }
 
 /** Called before an Sr25519 seed import: a stored PQC phrase must never become an account phrase. */
@@ -130,12 +183,41 @@ export async function assertNotPqcPhrase(mnemonic: string): Promise<void> {
 
 // ---- Status ----
 
+/**
+ * Reads the stored phrase and brings it in line with the chain: promotes a pending rotation whose key the
+ * chain shows, drops one that expired while the chain kept the old key, and records that the key is bound.
+ */
+async function syncStored(api: ApiPromise, account: PublicAccount, chain: PqcState): Promise<{ stored?: StoredPqc; publicKey?: Uint8Array }> {
+  const stored = await readStored(account);
+  if (!stored) return {};
+  let next = stored;
+  let publicKey = await publicKeyAt(stored.phrase, stored.index);
+  if (chain.supported && chain.state === 'hybrid') {
+    const pending = stored.pendingRotation;
+    if (pending) {
+      const pendingKey = await publicKeyAt(pending.phrase, pending.index);
+      const finalized = (await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead())).number.toNumber();
+      const outcome = rotationOutcome(chain.publicKey, u8aToHex(publicKey), u8aToHex(pendingKey), finalized, pending.expiresAfter);
+      if (outcome === 'promote') {
+        next = { v: 1, phrase: pending.phrase, index: pending.index, expectHybrid: true };
+        publicKey = pendingKey;
+      } else if (outcome === 'drop') {
+        next = { v: 1, phrase: stored.phrase, index: stored.index, expectHybrid: stored.expectHybrid };
+      }
+    }
+    if (!next.expectHybrid && u8aToHex(publicKey) === chain.publicKey) next = { ...next, expectHybrid: true };
+  }
+  if (next !== stored) await writeStored(account, next);
+  return { stored: next, publicKey };
+}
+
 export async function pqcStatus(id: string): Promise<PqcStatus> {
   const account = await getAccountById(id);
   if (!account) throw new Error('Account not found');
   const api = await apiSource();
   const chain = await getPqcState(api, account.accountId);
-  if (!chain.supported) return { supported: false };
+  const { stored, publicKey }: { stored?: StoredPqc; publicKey?: Uint8Array } = account.kind === 'watchOnly' ? {} : await syncStored(api, account, chain);
+  if (!chain.supported) return { supported: false, storedKeyInactive: Boolean(stored?.expectHybrid) };
   const header = await api.rpc.chain.getHeader();
   const base = {
     supported: true as const,
@@ -143,9 +225,8 @@ export async function pqcStatus(id: string): Promise<PqcStatus> {
     bindingClosed: chain.bindingClosed,
     watchOnly: account.kind === 'watchOnly'
   };
-  const stored = account.kind === 'watchOnly' ? undefined : await readStored(account);
-  const local = stored ? { index: stored.index, publicKeyHash: blake2AsHex(await publicKeyAt(stored.phrase, stored.index), 256) } : null;
-  if (chain.state === 'legacy') return { ...base, state: 'legacy', local, matches: null };
+  const local = stored && publicKey ? { index: stored.index, publicKeyHash: blake2AsHex(publicKey, 256) } : null;
+  if (chain.state === 'legacy') return { ...base, state: 'legacy', local, matches: null, storedKeyInactive: Boolean(stored?.expectHybrid) };
   return {
     ...base,
     state: 'hybrid',
@@ -153,9 +234,36 @@ export async function pqcStatus(id: string): Promise<PqcStatus> {
     boundAt: chain.boundAt,
     deposit: chain.deposit,
     pendingUnbind: chain.pendingUnbind,
+    recoveryDisabled: chain.recoveryDisabled,
+    nextUnbindRequest: chain.nextUnbindRequest,
+    rotationPending: Boolean(stored?.pendingRotation),
     local,
     matches: local ? local.publicKeyHash === chain.publicKeyHash : null
   };
+}
+
+const ALERTS_TTL_MS = 10_000;
+let alertsCache: { key: string; at: number; value: PqcAlerts } | undefined;
+
+/**
+ * Recovery requests pending on any account of the wallet, watch-only included (finding H04b). One batched
+ * storage query and one header per call; repeated calls within ten seconds reuse the answer.
+ */
+export async function pqcAlerts(): Promise<PqcAlerts> {
+  const accounts = (await getState()).accounts;
+  const key = accounts.map((account) => account.accountId).join(',');
+  if (alertsCache && alertsCache.key === key && Date.now() - alertsCache.at < ALERTS_TTL_MS) return alertsCache.value;
+  const api = await apiSource();
+  let value: PqcAlerts;
+  if (!(api as unknown as { query: Record<string, Record<string, unknown> | undefined> }).query.pqcKeys?.pendingUnbind) {
+    value = { supported: false, bestNumber: null, alerts: [] };
+  } else {
+    const [pending, header] = await Promise.all([pendingUnbinds(api, accounts.map((account) => account.accountId)), api.rpc.chain.getHeader()]);
+    const alerts = accounts.flatMap((account, i) => pending[i] === null || pending[i] === undefined ? [] : [{ id: account.id, name: account.name, pendingUnbind: pending[i]! }]);
+    value = { supported: true, bestNumber: header.number.toNumber(), alerts };
+  }
+  alertsCache = { key, at: Date.now(), value };
+  return value;
 }
 
 // ---- Backup (11.4 section 5) ----
@@ -226,7 +334,8 @@ export async function importPqcPhrase(id: string, phrase: string): Promise<PqcSt
 type Pair = Awaited<ReturnType<typeof sr25519Pair>>;
 
 async function eraAt(api: ApiPromise, blockHash?: string) {
-  const hash = blockHash ?? (await api.rpc.chain.getBlockHash()).toHex();
+  // Like polkadot.js for legacy transactions: the era starts at the finalized head, so a reorg cannot void it.
+  const hash = blockHash ?? (await api.rpc.chain.getFinalizedHead()).toHex();
   const header = await api.rpc.chain.getHeader(hash);
   return { era: api.createType('ExtrinsicEra', { current: header.number.toNumber(), period: MORTALITY_BLOCKS }), eraHash: header.hash, number: header.number.toNumber() };
 }
@@ -247,8 +356,12 @@ async function signHybridWith(api: ApiPromise, call: SubmittableExtrinsic<'promi
  */
 export async function signForAccount(api: ApiPromise, account: PublicAccount, pair: Pair, call: SubmittableExtrinsic<'promise'>, blockHash: string): Promise<SubmittableExtrinsic<'promise'>> {
   const chain = await getPqcState(api, account.accountId);
-  if (!chain.supported || chain.state === 'legacy') return call.signAsync(pair, { blockHash, era: MORTALITY_BLOCKS });
-  const stored = await readStored(account);
+  if (!chain.supported || chain.state === 'legacy') {
+    // A key this wallet saw bound is gone from the chain: do not fall back to Sr25519 alone silently.
+    if ((await readStored(account))?.expectHybrid) throw new Error(LEGACY_DOWNGRADE_ERROR);
+    return call.signAsync(pair, { blockHash, era: MORTALITY_BLOCKS });
+  }
+  const { stored } = await syncStored(api, account, chain);
   if (!stored) throw new Error('This account is post-quantum protected. Restore its post-quantum phrase to sign.');
   return signHybridWith(api, call, pair, stored, chain.publicKey, blockHash);
 }
@@ -273,8 +386,39 @@ function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule
   return error.toString();
 }
 
-async function submit(api: ApiPromise, extrinsic: SubmittableExtrinsic<'promise'>): Promise<PqcActionResult> {
+/** First and last block of a signed extrinsic's mortal lifetime. */
+async function lifetime(api: ApiPromise, extrinsic: SubmittableExtrinsic<'promise'>): Promise<{ birth: number; expiresAfter?: number }> {
+  const best = (await api.rpc.chain.getHeader()).number.toNumber();
+  if (!extrinsic.era.isMortalEra) return { birth: best };
+  const era = extrinsic.era.asMortalEra;
+  return { birth: era.birth(best), expiresAfter: era.death(best) };
+}
+
+/**
+ * Sends a PQC action and records it in the account history first, so a second transaction waits for it and
+ * reconciliation follows it if this call times out (finding 13).
+ */
+async function submit(api: ApiPromise, account: PublicAccount, name: string, extrinsic: SubmittableExtrinsic<'promise'>): Promise<PqcActionResult> {
   const hash = extrinsic.hash.toHex();
+  const { birth, expiresAfter } = await lifetime(api, extrinsic);
+  const entry: HistoryEntry = {
+    sender: account.accountId,
+    recipient: null,
+    amount: '0',
+    fee: '0',
+    hash,
+    blockHash: null,
+    kind: `pqc.${name}`,
+    status: 'pending',
+    timestamp: Date.now(),
+    expiresAfter,
+    lastCheckedNumber: birth - 1,
+    nonce: extrinsic.nonce.toNumber(),
+    callHash: callHashOf(extrinsic.method)
+  };
+  await historySink(entry);
+  // Awaited before the action returns, so the next action's pending check reads the final status.
+  const record = (update: Partial<HistoryEntry>) => historySink({ ...entry, ...update }).catch(() => undefined);
   return new Promise((resolve, reject) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
@@ -287,15 +431,36 @@ async function submit(api: ApiPromise, extrinsic: SubmittableExtrinsic<'promise'
     };
     const timer = setTimeout(() => finish(() => resolve({ hash, blockHash: null, status: 'pending' })), FINALITY_TIMEOUT_MS);
     extrinsic.send((result) => {
-      if (result.isError) finish(() => reject(new Error(`Transaction submission failed: ${result.status.type}`)));
+      if (result.status.isUsurped) {
+        // Same nonce, other transaction: reconciliation finds out which one the chain kept.
+        finish(() => { void record({ error: 'Replaced in the transaction pool; checking the chain' }).then(() => resolve({ hash, blockHash: null, status: 'pending' })); });
+        return;
+      }
+      if (result.isError) {
+        const message = `Transaction submission failed: ${result.status.type}`;
+        finish(() => { void record({ status: 'dropped', error: message }).then(() => reject(new Error(message))); });
+        return;
+      }
       if (!result.isFinalized) return;
       const blockHash = result.status.asFinalized.toHex();
-      if (result.dispatchError) finish(() => reject(new Error(dispatchErrorText(api, result.dispatchError as never))));
-      else finish(() => resolve({ hash, blockHash, status: 'finalized' }));
+      const feeEvent = result.events.find(({ event }) => api.events.transactionPayment?.TransactionFeePaid?.is(event));
+      const fee = feeEvent?.event.data[1]?.toString() || '0';
+      if (result.dispatchError) {
+        const message = dispatchErrorText(api, result.dispatchError as never);
+        finish(() => { void record({ status: 'failed', blockHash, fee, error: message }).then(() => reject(new Error(message))); });
+      } else {
+        finish(() => { void record({ status: 'finalized', blockHash, fee }).then(() => resolve({ hash, blockHash, status: 'finalized' })); });
+      }
     }).then((stop) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish(() => reject(error instanceof Error ? error : new Error('Transaction submission failed'))));
+    }).catch((error: unknown) => finish(() => {
+      // The node refused it (1010 invalid, 1012 immediately dropped, 1014 priority too low): it never entered the
+      // pool. Any other failure (connection) may have sent it, so reconciliation decides.
+      const message = error instanceof Error ? error.message : 'Transaction submission failed';
+      void record({ status: /\b101[024]\b|Invalid Transaction/i.test(message) ? 'dropped' : 'pending', error: message })
+        .then(() => reject(error instanceof Error ? error : new Error('Transaction submission failed')));
+    }));
   });
 }
 
@@ -303,6 +468,7 @@ async function withAccount<T>(id: string, run: (ctx: { api: ApiPromise; account:
   const account = await signingAccount(id);
   const release = acquireAccountLock(id);
   try {
+    if (await hasPendingTransaction(id, account.accountId)) throw new Error('A transaction is already pending for this account');
     const api = await apiSource();
     if (!pqcSupported(api)) throw new Error('This network has no post-quantum accounts yet');
     const pair = await sr25519Pair(account);
@@ -319,14 +485,16 @@ async function bindProof(api: ApiPromise, accountId: Uint8Array, phrase: string,
   return { publicKey, proof: signature };
 }
 
-/** tx.pqcKeys.<name>; checked by pqcSupported. */
+/** tx.pqcKeys.<name>; the pallet is checked by pqcSupported, the call here (1.1 calls are newer). */
 function pqcTx(api: ApiPromise, name: string, ...args: unknown[]): SubmittableExtrinsic<'promise'> {
-  return (api.tx as unknown as Record<string, Record<string, (...a: unknown[]) => SubmittableExtrinsic<'promise'>>>).pqcKeys![name]!(...args);
+  const call = (api.tx as unknown as Record<string, Record<string, ((...a: unknown[]) => SubmittableExtrinsic<'promise'>) | undefined>>).pqcKeys![name];
+  if (!call) throw new Error(`This runtime has no pqcKeys.${name}`);
+  return call(...args);
 }
 
 async function confirmChainKey(api: ApiPromise, accountId: string, publicKey: Uint8Array): Promise<void> {
   const after = await getPqcState(api, accountId);
-  if (!after.supported || after.state !== 'hybrid' || after.publicKey !== u8aToHex(publicKey)) throw new Error('The chain does not show the new key; nothing was changed in the wallet');
+  if (!after.supported || after.state !== 'hybrid' || after.publicKey !== u8aToHex(publicKey)) throw new Error('The transaction is finalized, but the chain does not show the new key. Check the account state before trying again.');
 }
 
 /** Confirms the backup, then binds pk_0 with a proof of possession (Sr25519 transaction). */
@@ -341,8 +509,11 @@ export async function bindPqcKey(id: string, creationId: string, words: string[]
     await writeStored(account, { v: 1, phrase: backup.phrase, index: 0 });
     const { publicKey, proof } = await bindProof(api, pair.publicKey, backup.phrase, 0);
     const call = pqcTx(api, 'bindPqcKey', { MlDsa65: u8aToHex(publicKey) }, { MlDsa65: u8aToHex(proof) });
-    const result = await submit(api, await call.signAsync(pair, { era: MORTALITY_BLOCKS }));
-    if (result.status === 'finalized') await confirmChainKey(api, account.accountId, publicKey);
+    const result = await submit(api, account, 'bindPqcKey', await call.signAsync(pair, { era: MORTALITY_BLOCKS }));
+    if (result.status === 'finalized') {
+      await confirmChainKey(api, account.accountId, publicKey);
+      await writeStored(account, { v: 1, phrase: backup.phrase, index: 0, expectHybrid: true });
+    }
     return result;
   });
 }
@@ -354,26 +525,35 @@ export async function bindStoredPqcKey(id: string): Promise<PqcActionResult> {
     if (chain.bindingClosed) throw new Error('New post-quantum bindings are closed on this network');
     const stored = await readStored(account);
     if (!stored) throw new Error('No post-quantum phrase is stored for this account');
+    await assertUsablePqcPhrase(stored.phrase, account.id);
     const { publicKey, proof } = await bindProof(api, pair.publicKey, stored.phrase, stored.index);
     const call = pqcTx(api, 'bindPqcKey', { MlDsa65: u8aToHex(publicKey) }, { MlDsa65: u8aToHex(proof) });
-    const result = await submit(api, await call.signAsync(pair, { era: MORTALITY_BLOCKS }));
-    if (result.status === 'finalized') await confirmChainKey(api, account.accountId, publicKey);
+    const result = await submit(api, account, 'bindPqcKey', await call.signAsync(pair, { era: MORTALITY_BLOCKS }));
+    if (result.status === 'finalized') {
+      await confirmChainKey(api, account.accountId, publicKey);
+      await writeStored(account, { v: 1, phrase: stored.phrase, index: stored.index, expectHybrid: true });
+    }
     return result;
   });
 }
 
 /**
- * Rotation (11.4 section 7). `nextIndex`: same phrase, index + 1, no new backup. `newPhrase`: a new,
- * confirmed phrase, key index 0. Either way the current key signs, and the wallet switches only after
- * the chain shows the new key.
+ * Rotation (11.4 section 7). `nextIndex`: same phrase, index + 1, no new backup, at most up to the restore gap
+ * limit. `newPhrase`: a new, confirmed phrase, key index 0. Either way the current key signs. The next key is
+ * stored as a pending rotation before sending; the wallet switches to it once the chain shows it, here or on a
+ * later status read.
  */
 export async function rotatePqcKey(id: string, mode: { kind: 'nextIndex' } | { kind: 'newPhrase'; creationId: string; words: string[] }): Promise<PqcActionResult> {
   return withAccount(id, async ({ api, account, pair, chain }) => {
     if (!chain.supported || chain.state !== 'hybrid') throw new Error('This account has no post-quantum key to rotate');
-    const stored = await readStored(account);
+    const { stored } = await syncStored(api, account, chain);
     if (!stored) throw new Error('Restore the current post-quantum phrase first');
+    if (stored.pendingRotation) throw new Error('A rotation was sent and is not on chain yet. Wait for it before rotating again.');
     let next: StoredPqc;
     if (mode.kind === 'nextIndex') {
+      if (stored.index + 1 > PQC_GAP_LIMIT) {
+        throw new Error(`Key #${stored.index} is the last index a restore searches (0–${PQC_GAP_LIMIT}). Rotate to a new phrase instead.`);
+      }
       next = { v: 1, phrase: stored.phrase, index: stored.index + 1 };
     } else {
       const backup = takeConfirmedBackup(mode.creationId, mode.words, account.id);
@@ -383,41 +563,71 @@ export async function rotatePqcKey(id: string, mode: { kind: 'nextIndex' } | { k
     }
     const { publicKey, proof } = await bindProof(api, pair.publicKey, next.phrase, next.index);
     const call = pqcTx(api, 'rotatePqcKey', { MlDsa65: u8aToHex(publicKey) }, { MlDsa65: u8aToHex(proof) });
-    const result = await submit(api, await signHybridWith(api, call, pair, stored, chain.publicKey));
-    if (result.status !== 'finalized') {
-      throw new Error('Rotation is not finalized yet; the wallet keeps the current key. Check the account state before trying again.');
+    const signed = await signHybridWith(api, call, pair, stored, chain.publicKey);
+    const { expiresAfter } = await lifetime(api, signed);
+    // Stored before sending: a timeout or a closed popup must not lose the key the chain may switch to.
+    await writeStored(account, { ...stored, pendingRotation: { phrase: next.phrase, index: next.index, expiresAfter: expiresAfter ?? Number.MAX_SAFE_INTEGER } });
+    const result = await submit(api, account, 'rotatePqcKey', signed);
+    if (result.status === 'finalized') {
+      await confirmChainKey(api, account.accountId, publicKey);
+      await writeStored(account, { ...next, expectHybrid: true });
     }
-    await confirmChainKey(api, account.accountId, publicKey);
-    await writeStored(account, next);
     return result;
   });
 }
 
-async function hybridAction(id: string, name: 'unbindPqcKey' | 'cancelUnbind'): Promise<PqcActionResult> {
+async function hybridAction(id: string, name: 'unbindPqcKey' | 'cancelUnbind' | 'setRecoveryAllowed', ...args: unknown[]): Promise<PqcActionResult> {
   return withAccount(id, async ({ api, account, pair, chain }) => {
     if (!chain.supported || chain.state !== 'hybrid') throw new Error('This account has no post-quantum key');
     if (name === 'cancelUnbind' && chain.pendingUnbind === null) throw new Error('No recovery request is pending');
-    const stored = await readStored(account);
+    if (name === 'setRecoveryAllowed' && chain.recoveryDisabled === null) throw new Error('This runtime cannot switch recovery off');
+    const { stored } = await syncStored(api, account, chain);
     if (!stored) throw new Error('Restore the current post-quantum phrase first');
-    return submit(api, await signHybridWith(api, pqcTx(api, name), pair, stored, chain.publicKey));
+    const signed = await signHybridWith(api, pqcTx(api, name, ...args), pair, stored, chain.publicKey);
+    // The user removes the key: a legacy account afterwards is expected, not a downgrade.
+    if (name === 'unbindPqcKey') await writeStored(account, { ...stored, expectHybrid: false });
+    return submit(api, account, name, signed);
   });
 }
 
 async function recoveryAction(id: string, name: 'requestUnbind' | 'finishUnbind'): Promise<PqcActionResult> {
-  return withAccount(id, async ({ api, pair, chain }) => {
+  return withAccount(id, async ({ api, account, pair, chain }) => {
     if (!chain.supported || chain.state !== 'hybrid') throw new Error('This account has no post-quantum key');
-    if (name === 'requestUnbind' && chain.pendingUnbind !== null) throw new Error('A recovery request is already pending');
+    const best = (await api.rpc.chain.getHeader()).number.toNumber();
+    if (name === 'requestUnbind') {
+      if (chain.pendingUnbind !== null) throw new Error('A recovery request is already pending');
+      if (chain.recoveryDisabled) throw new Error('Recovery is switched off for this account; the post-quantum key cannot be removed without its phrase');
+      if (chain.nextUnbindRequest !== null && best < chain.nextUnbindRequest) {
+        throw new Error(`A request was cancelled recently; a new one is possible from block ${chain.nextUnbindRequest}`);
+      }
+    }
     if (name === 'finishUnbind') {
       if (chain.pendingUnbind === null) throw new Error('No recovery request is pending');
-      const best = (await api.rpc.chain.getHeader()).number.toNumber();
       if (best < chain.pendingUnbind) throw new Error(`Recovery can finish from block ${chain.pendingUnbind}`);
+      const stored = await readStored(account);
+      if (stored) await writeStored(account, { ...stored, expectHybrid: false });
     }
-    // Sr25519 only: the runtime accepts these two calls without a PQC signature, as top-level calls.
-    return submit(api, await pqcTx(api, name).signAsync(pair, { era: MORTALITY_BLOCKS }));
+    // Sr25519 only: the runtime accepts these two calls without a PQC signature, as top-level calls, and
+    // only when they would succeed (then feeless).
+    return submit(api, account, name, await pqcTx(api, name).signAsync(pair, { era: MORTALITY_BLOCKS }));
   });
 }
 
 export const unbindPqcKey = (id: string) => hybridAction(id, 'unbindPqcKey');
 export const cancelPqcUnbind = (id: string) => hybridAction(id, 'cancelUnbind');
+export const setPqcRecoveryAllowed = (id: string, allowed: boolean) => hybridAction(id, 'setRecoveryAllowed', allowed);
 export const requestPqcUnbind = (id: string) => recoveryAction(id, 'requestUnbind');
 export const finishPqcUnbind = (id: string) => recoveryAction(id, 'finishUnbind');
+
+/**
+ * The user's explicit confirmation that this account signs with the account phrase alone although the wallet
+ * holds a post-quantum key the chain had bound (finding M04.2). Binding the key again restores the guard.
+ */
+export async function allowPqcLegacyDowngrade(id: string): Promise<PqcStatus> {
+  const account = await signingAccount(id);
+  const chain = await getPqcState(await apiSource(), account.accountId);
+  if (chain.supported && chain.state === 'hybrid') throw new Error('The post-quantum key is active on chain; nothing to confirm');
+  const stored = await readStored(account);
+  if (stored?.expectHybrid) await writeStored(account, { ...stored, expectHybrid: false });
+  return pqcStatus(id);
+}

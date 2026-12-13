@@ -108,3 +108,66 @@ test('bind message layout: genesis, account, MlDsa65 variant, compact length, ke
   assert.equal(msg[64], 0);
   assert.throws(() => chain.pqcBindMessage(api, new Uint8Array(32), new Uint8Array(10)), /1952 bytes/);
 });
+
+test('the ML-DSA signature must cover versions, genesis, era, nonce and tip (M04.1)', async () => {
+  const { TypeRegistry } = await import('@polkadot/types');
+  const registry = new TypeRegistry();
+  const api = (extensions) => ({
+    registry: { signedExtensions: extensions },
+    runtimeVersion: { specVersion: 125, transactionVersion: 2 },
+    genesisHash: { toU8a: () => new Uint8Array(32) },
+    createType: (type, value) => registry.createType(type, value)
+  });
+  const call = { method: { toU8a: () => Uint8Array.from([0, 1]) } };
+  const options = { nonce: 0, era: registry.createType('ExtrinsicEra', { current: 100, period: 64 }), eraHash: { toU8a: () => new Uint8Array(32) } };
+  const full = ['AuthorizeCall', 'CheckPqcSignature', 'CheckNonZeroSender', 'CheckSpecVersion', 'CheckTxVersion', 'CheckGenesis',
+    'CheckEra', 'CheckNonce', 'CheckWeight', 'ChargeTransactionPayment', 'CheckMetadataHash', 'WeightReclaim'];
+  assert.equal(chain.pqcTransactionMessage(api(full), new Uint8Array(32), call, options).length, 32, 'CheckEra stands for CheckMortality');
+  for (const missing of ['CheckSpecVersion', 'CheckTxVersion', 'CheckGenesis', 'CheckEra', 'CheckNonce', 'ChargeTransactionPayment']) {
+    assert.throws(() => chain.pqcTransactionMessage(api(full.filter((n) => n !== missing)), new Uint8Array(32), call, options), /Missing transaction extension after CheckPqcSignature/, missing);
+  }
+  const before = ['AuthorizeCall', 'CheckNonce', 'CheckPqcSignature', ...full.slice(2).filter((n) => n !== 'CheckNonce')];
+  assert.throws(() => chain.pqcTransactionMessage(api(before), new Uint8Array(32), call, options), /CheckNonce/, 'an extension before CheckPqcSignature is not covered');
+});
+
+test('the published test entropies are refused for real keys (M07.1)', () => {
+  for (const [phrase] of VECTORS) {
+    const entropy = derive.pqcEntropy(phrase);
+    assert.equal(derive.isPublishedTestEntropy(entropy), true);
+    assert.throws(() => derive.assertUsableEntropy(entropy), /published test phrase/);
+  }
+  const fresh = derive.pqcEntropy(derive.generatePqcPhrase());
+  assert.equal(derive.isPublishedTestEntropy(fresh), false);
+  assert.doesNotThrow(() => derive.assertUsableEntropy(fresh));
+});
+
+test('a pending rotation is promoted only when the chain shows its key (M04.3)', () => {
+  assert.equal(chain.rotationOutcome('0xnew', '0xold', '0xnew', 10, 100), 'promote');
+  assert.equal(chain.rotationOutcome('0xnew', '0xold', '0xnew', 500, 100), 'promote', 'late inclusion still promotes');
+  assert.equal(chain.rotationOutcome('0xold', '0xold', '0xnew', 100, 100), 'keep', 'still inside the lifetime');
+  assert.equal(chain.rotationOutcome('0xold', '0xold', '0xnew', 101, 100), 'drop');
+  assert.equal(chain.rotationOutcome('0xother', '0xold', '0xnew', 101, 100), 'keep', 'an unknown key never drops the pending one');
+});
+
+test('wallet source: PQC guards stay in place', () => {
+  const pqc = readFileSync(new URL('../src/background/pqc.ts', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/ui/PqcPanel.tsx', import.meta.url), 'utf8');
+  const dashboard = readFileSync(new URL('../src/ui/AccountDashboard.tsx', import.meta.url), 'utf8');
+  const background = readFileSync(new URL('../src/background.ts', import.meta.url), 'utf8');
+  const withAccount = pqc.slice(pqc.indexOf('async function withAccount'), pqc.indexOf('async function bindProof'));
+  assert.match(withAccount, /hasPendingTransaction\(id, account\.accountId\)/, 'M07.3: one pending transaction per account');
+  assert.match(pqc.slice(pqc.indexOf('async function eraAt'), pqc.indexOf('async function signHybridWith')), /getFinalizedHead\(\)/, 'L01');
+  assert.match(pqc, /stored\.index \+ 1 > PQC_GAP_LIMIT/, 'rotation stays inside the restore gap limit');
+  const rotate = pqc.slice(pqc.indexOf('export async function rotatePqcKey'), pqc.indexOf('async function hybridAction'));
+  assert.ok(rotate.indexOf('pendingRotation:') < rotate.indexOf('await submit('), 'the next key is stored before the rotation is sent');
+  assert.match(pqc, /if \(\(await readStored\(account\)\)\?\.expectHybrid\) throw new Error\(LEGACY_DOWNGRADE_ERROR\)/, 'M04.2');
+  assert.match(pqc, /await historySink\(entry\)/, 'PQC actions are recorded in history');
+  assert.match(background, /assertNotPqcPrivateKey\(request\.request\.privateKey\)/, 'M07.2');
+  assert.ok(!panel.includes('setStatus({ supported: false })'), 'H04a: a status error never hides the panel');
+  assert.match(panel, /Retry/);
+  assert.ok(!panel.includes('move your funds to a new account'), 'H04c');
+  assert.match(panel, /PQC_RECOVERY_ADVICE/);
+  assert.ok(!/onClick=\{\(\) => run\(\(\) => sendPqcRequest\(\{ type: 'pqc\.(unbind|rotate|finishUnbind|setRecoveryAllowed)'/.test(panel), 'M07.3: destructive actions need a confirmation step');
+  assert.match(dashboard, /type: 'pqc\.alerts'/, 'H04b: every account is checked');
+  assert.match(dashboard, /Recovery pending/);
+});

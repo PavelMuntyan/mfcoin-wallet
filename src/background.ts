@@ -7,7 +7,7 @@ import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetO
 import { createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 import type { PqcRequest, PqcResponse } from './shared/pqc';
-import { assertNotPqcPhrase, bindPqcKey, bindStoredPqcKey, cancelPqcUnbind, createPqcBackup, deletePqcSecret, discardPqcBackup, finishPqcUnbind, importPqcPhrase, pqcStatus, requestPqcUnbind, rotatePqcKey, unbindPqcKey } from './background/pqc';
+import { allowPqcLegacyDowngrade, assertNotPqcPhrase, assertNotPqcPrivateKey, bindPqcKey, bindStoredPqcKey, cancelPqcUnbind, createPqcBackup, deletePqcSecret, discardPqcBackup, finishPqcUnbind, importPqcPhrase, pqcAlerts, pqcStatus, requestPqcUnbind, rotatePqcKey, setPqcRecoveryAllowed, unbindPqcKey } from './background/pqc';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
   try {
@@ -42,6 +42,7 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
         state = await importSeed(request.request.name, request.request.mnemonic);
         break;
       case 'accounts.importPrivateKey':
+        await assertNotPqcPrivateKey(request.request.privateKey);
         state = await importPrivateKey(request.request.name, request.request.privateKey);
         break;
       case 'accounts.watchOnly':
@@ -131,6 +132,9 @@ async function handlePqc(request: PqcRequest): Promise<PqcResponse<unknown>> {
       case 'pqc.requestUnbind': data = await requestPqcUnbind(request.request.id); break;
       case 'pqc.cancelUnbind': data = await cancelPqcUnbind(request.request.id); break;
       case 'pqc.finishUnbind': data = await finishPqcUnbind(request.request.id); break;
+      case 'pqc.setRecoveryAllowed': data = await setPqcRecoveryAllowed(request.request.id, request.request.allowed); break;
+      case 'pqc.allowLegacyDowngrade': data = await allowPqcLegacyDowngrade(request.request.id); break;
+      case 'pqc.alerts': data = await pqcAlerts(); break;
       default: throw new Error('Unsupported post-quantum request');
     }
     return { ok: true, data };

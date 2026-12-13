@@ -2,10 +2,9 @@
 //   E = BIP-39 entropy of a separate 24-word phrase.
 // HKDF to ξ_i and KeyGen run inside the Wasm module (mldsa.ts), so ξ never exists in JavaScript.
 import { entropyToMnemonic, mnemonicToEntropy } from '@polkadot/util-crypto/mnemonic/bip39';
+export { PQC_GAP_LIMIT } from '../shared/pqc';
 
 export const PQC_PHRASE_WORDS = 24;
-/** Restore searches indexes 0..GAP_LIMIT for the bound key (section 6). */
-export const PQC_GAP_LIMIT = 20;
 
 export function normalizePhrase(phrase: string): string {
   return phrase.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -33,4 +32,18 @@ export function pqcEntropy(phrase: string): Uint8Array {
   }
   if (entropy.length !== 32) throw new Error('Invalid post-quantum phrase');
   return entropy;
+}
+
+/** The entropies of the published test vectors (11.4 section 8): anyone can derive their keys. */
+export function isPublishedTestEntropy(entropy: Uint8Array): boolean {
+  return entropy.length === 32 && (
+    entropy.every((byte) => byte === 0x00)
+    || entropy.every((byte) => byte === 0xff)
+    || entropy.every((byte, index) => byte === index)
+  );
+}
+
+/** Refuses a phrase that must never protect real funds. Derivation itself (pqcEntropy) still accepts the vectors. */
+export function assertUsableEntropy(entropy: Uint8Array): void {
+  if (isPublishedTestEntropy(entropy)) throw new Error('This is a published test phrase; anyone can derive its keys. Use a new phrase.');
 }

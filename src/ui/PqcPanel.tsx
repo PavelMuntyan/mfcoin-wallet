@@ -1,8 +1,9 @@
 // Post-quantum key of the account, roadmap stage 11.4 (preview). Rendered only when the connected
-// runtime has the pqcKeys pallet; on Main Net and Testnet 115 today it renders nothing.
+// runtime has the pqcKeys pallet (on Main Net and Testnet 115 today it renders nothing), when the wallet
+// holds a key the chain no longer shows, or when the status cannot be read.
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import type { PublicAccount } from '../shared/accounts';
-import type { PqcActionResult, PqcBackupChallenge, PqcStatus } from '../shared/pqc';
+import { PQC_GAP_LIMIT, PQC_RECOVERY_ADVICE, type PqcActionResult, type PqcBackupChallenge, type PqcStatus } from '../shared/pqc';
 import { sendPqcRequest } from './api';
 import { formatMfc } from './format';
 
@@ -11,6 +12,14 @@ interface Props {
 }
 
 const fingerprint = (hash: string) => `${hash.slice(0, 10)}…${hash.slice(-8)}`;
+
+interface Confirmation {
+  text: string;
+  label: string;
+  danger?: boolean;
+  action: () => Promise<unknown>;
+  done: string;
+}
 
 export default function PqcPanel({ account }: Props) {
   const [status, setStatus] = useState<PqcStatus | undefined>();
@@ -23,17 +32,23 @@ export default function PqcPanel({ account }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [confirming, setConfirming] = useState<Confirmation | undefined>();
 
+  // A failed status read never hides the panel: it may be the one showing a pending recovery request.
   const load = useCallback(async () => {
     try {
       setStatus(await sendPqcRequest<PqcStatus>({ type: 'pqc.status', request: { id: account.id } }));
-    } catch {
-      setStatus({ supported: false });
+      setLoadError('');
+    } catch (caught) {
+      setLoadError(caught instanceof Error ? caught.message : 'Post-quantum status is unavailable');
     }
   }, [account.id]);
 
   useEffect(() => {
     setStatus(undefined);
+    setLoadError('');
+    setConfirming(undefined);
     setBackup(undefined);
     setIntro(false);
     setRestore('');
@@ -49,9 +64,10 @@ export default function PqcPanel({ account }: Props) {
     setBusy(true);
     setError('');
     setNotice('');
+    setConfirming(undefined);
     try {
       const result = await action() as Partial<PqcActionResult>;
-      setNotice(result?.status === 'pending' ? 'Sent, waiting for finalization. Refresh in a minute.' : done);
+      setNotice(result?.status === 'pending' ? 'Sent, waiting for finalization. The wallet follows the chain; refresh in a minute.' : done);
       setBackup(undefined);
       setConfirmWords([]);
       setRestore('');
@@ -98,17 +114,68 @@ export default function PqcPanel({ account }: Props) {
   }
 
   const pendingBlock = status?.supported && status.state === 'hybrid' ? status.pendingUnbind : null;
+  const rotationSent = Boolean(status?.supported && status.state === 'hybrid' && status.rotationPending);
   useEffect(() => {
-    // While a recovery request is open, follow the chain so the deadline and the finish button stay current.
-    if (pendingBlock === null) return;
+    // While a recovery request or a rotation is open, follow the chain so the deadline, the finish button
+    // and the stored key stay current.
+    if (pendingBlock === null && !rotationSent) return;
     const timer = setInterval(() => { void load(); }, 12_000);
     return () => clearInterval(timer);
-  }, [pendingBlock, load]);
+  }, [pendingBlock, rotationSent, load]);
 
-  if (!status?.supported) return null;
+  const retry = <button className="secondary-button" type="button" onClick={() => { setLoadError(''); void load(); }}>Retry</button>;
+  const confirmBox = confirming && (
+    <div className="pqc-warning" role="alertdialog" aria-label="Confirm post-quantum action">
+      <p>{confirming.text}</p>
+      <button className={confirming.danger ? 'danger-button' : 'primary-button'} type="button" disabled={busy} onClick={() => { const { action, done } = confirming; void run(action, done); }}>{confirming.label}</button>
+      <button className="text-button" type="button" onClick={() => setConfirming(undefined)}>Back</button>
+    </div>
+  );
+  const downgradeWarning = (
+    <div className="pqc-warning" role="alert">
+      <strong>Post-quantum protection is not active on chain.</strong> This wallet holds the post-quantum key of this account, and the chain had it bound, but the chain shows no key now: the runtime was rolled back, or the key was unbound (possibly by a recovery request someone else made). Signing is blocked until you confirm.
+      {confirming ? confirmBox : (
+        <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirming({
+          text: 'Transactions from this account will be signed with the account phrase only. If you did not unbind the key yourself, assume someone has the account phrase and move the funds as described in the post-quantum notes.',
+          label: 'Sign with the account phrase only',
+          danger: true,
+          action: () => sendPqcRequest({ type: 'pqc.allowLegacyDowngrade', request: { id: account.id } }),
+          done: 'Confirmed. This account signs with Sr25519 only until a post-quantum key is bound again.'
+        })}>Allow signing without post-quantum protection</button>
+      )}
+    </div>
+  );
+
+  if (!status) {
+    if (!loadError) return null;
+    return (
+      <details className="pqc-panel" open>
+        <summary>Post-quantum key <span className="pqc-badge">?</span> <span className="pqc-preview">preview</span></summary>
+        <div className="pqc-body">
+          <p className="form-error" role="alert">Post-quantum status could not be read: {loadError}</p>
+          {retry}
+        </div>
+      </details>
+    );
+  }
+  if (!status.supported) {
+    if (!status.storedKeyInactive && !loadError) return null;
+    return (
+      <details className="pqc-panel" open>
+        <summary>Post-quantum key <span className="pqc-badge">{status.storedKeyInactive ? 'Inactive' : '?'}</span> <span className="pqc-preview">preview</span></summary>
+        <div className="pqc-body">
+          {status.storedKeyInactive && downgradeWarning}
+          {loadError && <p className="form-error" role="alert">Post-quantum status could not be refreshed: {loadError} {retry}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {notice && <p className="form-notice" role="status">{notice}</p>}
+        </div>
+      </details>
+    );
+  }
   const signing = !status.watchOnly;
   const hybrid = status.state === 'hybrid' ? status : undefined;
   const pending = hybrid?.pendingUnbind ?? null;
+  const inactive = status.state === 'legacy' && status.storedKeyInactive;
 
   const restoreForm = (
     <form className="form-stack" onSubmit={submitRestore}>
@@ -118,17 +185,27 @@ export default function PqcPanel({ account }: Props) {
   );
 
   return (
-    <details className="pqc-panel" open={Boolean(pending) || Boolean(backup)}>
-      <summary>Post-quantum key <span className="pqc-badge">{hybrid ? 'Active' : 'Off'}</span> <span className="pqc-preview">preview</span></summary>
+    <details className="pqc-panel" open={pending !== null || Boolean(backup) || inactive || Boolean(loadError)}>
+      <summary>Post-quantum key <span className="pqc-badge">{hybrid ? 'Active' : inactive ? 'Inactive' : 'Off'}</span> <span className="pqc-preview">preview</span></summary>
       <div className="pqc-body">
+        {loadError && <p className="form-error" role="alert">Post-quantum status could not be refreshed: {loadError} {retry}</p>}
         {pending !== null && (
           <div className="pqc-warning" role="alert">
             <strong>Recovery request pending.</strong> The post-quantum key will be removed from block {pending} (now {status.bestNumber}).
-            {' '}If you did not request this, someone has your account phrase: cancel it now and move your funds to a new account.
+            {' '}{PQC_RECOVERY_ADVICE}
             {signing && status.matches && <button className="danger-button" type="button" disabled={busy} onClick={() => run(() => sendPqcRequest({ type: 'pqc.cancelUnbind', request: { id: account.id } }), 'Recovery request cancelled.')}>Cancel recovery request</button>}
-            {signing && !status.matches && status.bestNumber >= pending && <button className="primary-button" type="button" disabled={busy} onClick={() => run(() => sendPqcRequest({ type: 'pqc.finishUnbind', request: { id: account.id } }), 'Recovery finished. The account is a regular Sr25519 account again.')}>Finish recovery</button>}
+            {signing && !status.matches && <span> To cancel, restore the post-quantum phrase on this device.</span>}
+            {signing && !status.matches && status.bestNumber >= pending && <button className="primary-button" type="button" disabled={busy} onClick={() => setConfirming({
+              text: 'Finishing removes the post-quantum key; the account then signs with the account phrase only. Do this only if you made the request yourself.',
+              label: 'Finish recovery now',
+              danger: true,
+              action: () => sendPqcRequest({ type: 'pqc.finishUnbind', request: { id: account.id } }),
+              done: 'Recovery finished. The account is a regular Sr25519 account again.'
+            })}>Finish recovery</button>}
+            {signing && !status.matches && confirmBox}
           </div>
         )}
+        {inactive && downgradeWarning}
 
         {hybrid ? (
           <div className="preview-card">
@@ -136,6 +213,9 @@ export default function PqcPanel({ account }: Props) {
             <p>Bound at block <strong>#{hybrid.boundAt}</strong></p>
             <p>Deposit held <strong>{formatMfc(hybrid.deposit)}</strong></p>
             {signing && <p>On this device <strong>{status.matches ? `yes, key #${status.local?.index}` : status.local ? 'wrong phrase' : 'no'}</strong></p>}
+            {hybrid.recoveryDisabled !== null && <p>Recovery without the post-quantum phrase <strong>{hybrid.recoveryDisabled ? 'off' : 'on (30-day wait)'}</strong></p>}
+            {hybrid.nextUnbindRequest !== null && hybrid.nextUnbindRequest > status.bestNumber && <p>New recovery requests from block <strong>#{hybrid.nextUnbindRequest}</strong></p>}
+            {hybrid.rotationPending && <p className="watch-note">A rotation was sent; the wallet switches to the new key as soon as the chain shows it.</p>}
           </div>
         ) : (
           <p className="watch-note">This account signs with Sr25519 only. A post-quantum key adds a second, ML-DSA-65 signature to every transaction.</p>
@@ -189,19 +269,42 @@ export default function PqcPanel({ account }: Props) {
           </section>
         )}
 
-        {signing && hybrid && status.matches && !backup && (
+        {signing && hybrid && status.matches && !backup && (confirming ? confirmBox : (
           <div className="pqc-actions">
-            <button className="secondary-button" type="button" disabled={busy} onClick={() => run(() => sendPqcRequest({ type: 'pqc.rotate', request: { id: account.id, mode: { kind: 'nextIndex' } } }), 'Rotated to the next key of the same phrase.')}>Rotate key (same phrase)</button>
-            <button className="secondary-button" type="button" disabled={busy} onClick={() => startBackup('rotate')}>Phrase exposed? Rotate to a new phrase</button>
-            <button className="danger-button" type="button" disabled={busy} onClick={() => run(() => sendPqcRequest({ type: 'pqc.unbind', request: { id: account.id } }), 'Post-quantum key removed; the deposit is returned.')}>Remove post-quantum key</button>
+            <button className="secondary-button" type="button" disabled={busy || hybrid.rotationPending || (status.local?.index ?? 0) >= PQC_GAP_LIMIT} title={(status.local?.index ?? 0) >= PQC_GAP_LIMIT ? 'Last key index of this phrase: rotate to a new phrase' : undefined} onClick={() => setConfirming({
+              text: `The account switches to key #${(status.local?.index ?? 0) + 1} of the same phrase. The current key signs the rotation.`,
+              label: 'Rotate key',
+              action: () => sendPqcRequest({ type: 'pqc.rotate', request: { id: account.id, mode: { kind: 'nextIndex' } } }),
+              done: 'Rotated to the next key of the same phrase.'
+            })}>Rotate key (same phrase)</button>
+            <button className="secondary-button" type="button" disabled={busy || hybrid.rotationPending} onClick={() => startBackup('rotate')}>Phrase exposed? Rotate to a new phrase</button>
+            {hybrid.recoveryDisabled !== null && <button className="secondary-button" type="button" disabled={busy} onClick={() => setConfirming(hybrid.recoveryDisabled ? {
+              text: 'Recovery lets the account phrase alone remove the post-quantum key after a 30-day wait, for the case the post-quantum phrase is lost.',
+              label: 'Switch recovery on',
+              action: () => sendPqcRequest({ type: 'pqc.setRecoveryAllowed', request: { id: account.id, allowed: true } }),
+              done: 'Recovery switched on.'
+            } : {
+              text: 'Without recovery, a lost post-quantum phrase can never be replaced: the account stays post-quantum protected and only that phrase can sign. A pending recovery request is cancelled. Suited to cold storage.',
+              label: 'Switch recovery off',
+              danger: true,
+              action: () => sendPqcRequest({ type: 'pqc.setRecoveryAllowed', request: { id: account.id, allowed: false } }),
+              done: 'Recovery switched off.'
+            })}>{hybrid.recoveryDisabled ? 'Switch recovery on' : 'Switch recovery off'}</button>}
+            <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirming({
+              text: 'Removing the key makes this a regular Sr25519 account: the account phrase alone signs again. The deposit is returned.',
+              label: 'Remove post-quantum key',
+              danger: true,
+              action: () => sendPqcRequest({ type: 'pqc.unbind', request: { id: account.id } }),
+              done: 'Post-quantum key removed; the deposit is returned.'
+            })}>Remove post-quantum key</button>
           </div>
-        )}
+        ))}
 
         {signing && hybrid && !status.matches && (
           <>
             <p className="watch-note">Transactions from this account need its post-quantum phrase. Restore it to sign on this device.</p>
             {restoreForm}
-            {pending === null && (
+            {pending === null && hybrid.recoveryDisabled !== true && (
               confirmRecovery ? (
                 <div className="pqc-warning">
                   Recovery removes the post-quantum key after a 30-day wait, signed with the account phrase only. Until then the account cannot send other transactions without the post-quantum key.

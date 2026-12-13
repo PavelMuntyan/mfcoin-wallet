@@ -1,6 +1,6 @@
 import Keyring from '@polkadot/keyring';
 import type { ApiPromise } from '@polkadot/api';
-import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
+import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import type { EventRecord } from '@polkadot/types/interfaces';
 import type { Vec } from '@polkadot/types-codec';
 import { u8aToHex } from '@polkadot/util';
@@ -14,7 +14,7 @@ import type { PublicAccount } from '../shared/accounts';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
-import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
+import { callHashOf, expiredStatus, type ExtrinsicLike, matchInBlock, reconciliationExpired, reconciliationScanUntil, REPLACED_NOTE, RESIGNED_NOTE, UNKNOWN_NOTE } from './reconcile';
 import { normalizeAssetHistory } from './asset-history';
 import { assertCreatePreviewMatches } from './asset-confirmation';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
@@ -287,6 +287,11 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
     };
     const timeout = setTimeout(() => finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString() }), FINALITY_TIMEOUT_MS);
     void extrinsic.send((submission: any) => {
+      if (submission.status.isUsurped) {
+        // Another transaction with the same nonce replaced it in the pool; reconciliation checks which one landed.
+        finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString(), error: 'Replaced in the transaction pool; checking the chain' });
+        return;
+      }
       if (submission.isError) {
         finish({ status: 'dropped', blockHash: null, fee: estimatedFee.toString(), error: `Transaction submission failed: ${submission.status.type}` });
         return;
@@ -327,7 +332,9 @@ async function signStage(api: ApiPromise, signer: { account: PublicAccount; pair
     createHash: entry.operation === 'create' && entry.stage === 'create' ? signed.hash.toHex() : entry.createHash,
     status: 'pending' as const,
     expiresAfter: signingNumber + MORTALITY_BLOCKS,
-    lastCheckedNumber: signingNumber - 1
+    lastCheckedNumber: signingNumber - 1,
+    nonce: signed.nonce.toNumber(),
+    callHash: callHashOf(signed.method)
   };
   return sendStage(api, signed, stageEntry, estimatedFee, previousFee);
 }
@@ -485,8 +492,13 @@ async function reconcileEntry(api: ApiPromise, entry: AssetHistoryEntry): Promis
   for (let number = checked + 1; number <= scanUntil; number += 1) {
     const blockHash = await api.rpc.chain.getBlockHash(number);
     const block = await api.rpc.chain.getBlock(blockHash);
-    const extrinsicIndex = block.block.extrinsics.findIndex((item) => item.hash.toHex() === entry.hash);
-    if (extrinsicIndex >= 0) {
+    const match = matchInBlock(block.block.extrinsics as unknown as ExtrinsicLike[], { ...entry, sender: entry.accountId });
+    if (match?.kind === 'replaced') {
+      await upsertHistory({ ...entry, status: 'unknown', note: REPLACED_NOTE(match.hash), lastCheckedNumber: number });
+      return;
+    }
+    if (match) {
+      const extrinsicIndex = match.index;
       const at = await api.at(blockHash);
       const records = await at.query.system!.events!() as unknown as Vec<EventRecord>;
       const related = records.filter(({ phase }) => phase.isApplyExtrinsic && Number(phase.asApplyExtrinsic.toString()) === extrinsicIndex);
@@ -495,15 +507,24 @@ async function reconcileEntry(api: ApiPromise, entry: AssetHistoryEntry): Promis
       const actualFee = feeEvent?.event.data[1]?.toString() || entry.fee;
       const combinedFee = (BigInt(entry.previousFee || '0') + BigInt(actualFee)).toString();
       const status: AssetHistoryEntry['status'] = failed ? 'failed' : entry.operation === 'create' && entry.stage === 'create' ? 'metadataRequired' : 'finalized';
-      const updated = { ...entry, blockHash: blockHash.toHex(), blockNumber: number, status, fee: combinedFee, error: failed ? dispatchErrorText(api, failed.event.data[0] as never) : undefined, lastCheckedNumber: number };
+      const updated = { ...entry, blockHash: blockHash.toHex(), blockNumber: number, status, fee: combinedFee, error: failed ? dispatchErrorText(api, failed.event.data[0] as never) : undefined, note: match.kind === 'resigned' ? RESIGNED_NOTE(match.hash) : entry.note, lastCheckedNumber: number };
       await upsertHistory(updated);
       return;
     }
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }
-  const status: TransferStatus = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : 'pending';
-  await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
+  if (!reconciliationExpired(finalizedNumber, entry.expiresAfter)) {
+    await upsertHistory({ ...entry, status: 'pending', lastCheckedNumber: checked });
+    return;
+  }
+  let nonceNow: number | undefined;
+  if (entry.nonce !== undefined) {
+    const at = await api.at(finalizedHash.toHex());
+    nonceNow = Number((await at.query.system!.account!(entry.accountId) as AccountInfo).nonce.toString());
+  }
+  const status: TransferStatus = expiredStatus(entry.nonce, nonceNow);
+  await upsertHistory({ ...entry, status, note: status === 'unknown' ? UNKNOWN_NOTE : entry.note, lastCheckedNumber: checked });
 }
 
 async function reconcilePending(): Promise<void> {

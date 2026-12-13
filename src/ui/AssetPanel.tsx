@@ -262,7 +262,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
           {history.length ? history.slice(0, 5).map((entry) => (
             <article className="history-row" key={entry.id || entry.hash}>
               <span className="history-amount">{historyAmount(entry)}</span>
-              <small>#{entry.assetId} · {entry.status}</small>
+              <small>#{entry.assetId} · {entry.status}{entry.note ? ` · ${entry.note}` : ''}</small>
               <button className="history-copy" type="button" title="Copy Explorer link" aria-label="Copy Explorer link" onClick={() => void copyHistoryLink(entry)}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Link copied</span>}

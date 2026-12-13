@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { sendWalletRequest } from './api';
+import { sendPqcRequest, sendWalletRequest } from './api';
 import ChainPanel from './ChainPanel';
 import type { AccountResponse, BackupChallenge, PublicAccount, WalletState } from '../shared/accounts';
+import { PQC_RECOVERY_ADVICE, type PqcAlerts } from '../shared/pqc';
 import { ADDRESS_HRP, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
 interface Props {
@@ -48,8 +49,27 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   const [copied, setCopied] = useState(false);
   const [hexCopied, setHexCopied] = useState(false);
   const accountMenuRef = useRef<HTMLElement>(null);
+  const [pqcAlerts, setPqcAlerts] = useState<PqcAlerts>();
+  const [pqcAlertError, setPqcAlertError] = useState('');
+  const [pqcAlertCheck, setPqcAlertCheck] = useState(0);
 
   const current = state.accounts.find((account) => account.id === state.currentAccountId) || state.accounts[0];
+  const accountIds = state.accounts.map((account) => account.accountId).join(',');
+  const recoveryPending = new Map((pqcAlerts?.alerts || []).map((alert) => [alert.id, alert.pendingUnbind]));
+  const otherAccountAlert = (pqcAlerts?.alerts || []).some((alert) => alert.id !== current?.id);
+
+  // Recovery requests on every account in the wallet, watch-only included, not just the selected one: one
+  // batched query every 15 s, the cadence of the history polling.
+  useEffect(() => {
+    if (!accountIds) return;
+    let cancelled = false;
+    const check = () => sendPqcRequest<PqcAlerts>({ type: 'pqc.alerts' })
+      .then((value) => { if (!cancelled) { setPqcAlerts(value); setPqcAlertError(''); } })
+      .catch((caught: unknown) => { if (!cancelled) setPqcAlertError(caught instanceof Error ? caught.message : 'Post-quantum check failed'); });
+    void check();
+    const timer = setInterval(() => void check(), 15_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [accountIds, pqcAlertCheck]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -184,6 +204,22 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         </section>
       )}
 
+      {pqcAlerts?.alerts.length ? (
+        <div className="pqc-warning pqc-alert-banner" role="alert">
+          <strong>Post-quantum recovery request pending.</strong>
+          {pqcAlerts.alerts.map((alert) => (
+            <p key={alert.id}>
+              <strong>{alert.name}</strong>: the post-quantum key will be removed from block {alert.pendingUnbind}{pqcAlerts.bestNumber !== null && ` (now ${pqcAlerts.bestNumber})`}.
+              {alert.id !== current?.id && <> <button className="text-button" type="button" disabled={busy} onClick={() => chooseAccount(alert.id)}>Open account</button></>}
+            </p>
+          ))}
+          <p>{PQC_RECOVERY_ADVICE}</p>
+        </div>
+      ) : null}
+      {pqcAlertError && pqcAlerts?.supported && (
+        <p className="form-error" role="alert">Post-quantum recovery requests could not be checked: {pqcAlertError} <button className="text-button" type="button" onClick={() => setPqcAlertCheck((n) => n + 1)}>Retry</button></p>
+      )}
+
       {current ? (
         <article className="account-card" ref={accountMenuRef}>
           <button className="account-card-switch" type="button" aria-label={`Choose account. Current: ${current.name}`} aria-haspopup="listbox" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} disabled={busy}>
@@ -194,6 +230,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
                 <span className="account-card-meta">{accountType(current)} · {NETWORK_LABEL}</span>
               </span>
             </span>
+            {otherAccountAlert && <span className="pqc-alert-badge" title="Recovery request pending on another account">Recovery pending</span>}
             <Chevron />
           </button>
           <button className="address-button" type="button" onClick={copyAddress} title={current.address}>
@@ -206,7 +243,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
             <div className="account-options" role="listbox" aria-label="Available accounts">
               {state.accounts.map((account) => (
                 <button key={account.id} type="button" role="option" aria-selected={account.id === current.id} onClick={() => chooseAccount(account.id)}>
-                  <span className="account-option-copy"><strong>{account.name}</strong><small>{accountType(account)} · {NETWORK_LABEL}</small></span>
+                  <span className="account-option-copy"><strong>{account.name}{recoveryPending.has(account.id) && <span className="pqc-alert-badge">Recovery pending</span>}</strong><small>{accountType(account)} · {NETWORK_LABEL}</small></span>
                   <span className="account-selected" aria-hidden="true">{account.id === current.id ? '✓' : ''}</span>
                 </button>
               ))}

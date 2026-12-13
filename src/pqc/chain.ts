@@ -20,7 +20,13 @@ export const PQC_API_OPTIONS = {
 export type PqcState =
   | { supported: false }
   | { supported: true; state: 'legacy'; bindingClosed: boolean | null }
-  | { supported: true; state: 'hybrid'; scheme: string; publicKey: string; publicKeyHash: string; boundAt: number; deposit: string; bindingClosed: boolean | null; pendingUnbind: number | null };
+  | {
+    supported: true; state: 'hybrid'; scheme: string; publicKey: string; publicKeyHash: string; boundAt: number; deposit: string; bindingClosed: boolean | null; pendingUnbind: number | null;
+    /** Spec 1.1; null on a runtime without the storage item. */
+    recoveryDisabled: boolean | null;
+    /** Spec 1.1: first block of a new recovery request after a cancellation, or null. */
+    nextUnbindRequest: number | null;
+  };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type AnyApi = ApiPromise & { query: any; tx: any };
@@ -33,10 +39,12 @@ export function pqcSupported(api: ApiPromise): boolean {
 export async function getPqcState(api: ApiPromise, accountId: string): Promise<PqcState> {
   const query = (api as AnyApi).query.pqcKeys;
   if (!query?.pqcKeys) return { supported: false };
-  const [record, closed, pending] = await Promise.all([
+  const [record, closed, pending, disabled, nextRequest] = await Promise.all([
     query.pqcKeys(accountId),
     query.bindingClosed ? query.bindingClosed() : null,
-    query.pendingUnbind ? query.pendingUnbind(accountId) : null
+    query.pendingUnbind ? query.pendingUnbind(accountId) : null,
+    query.recoveryDisabled ? query.recoveryDisabled(accountId) : null,
+    query.nextUnbindRequest ? query.nextUnbindRequest(accountId) : null
   ]);
   const bindingClosed = closed === null ? null : Boolean(closed.isTrue);
   if (!record.isSome) return { supported: true, state: 'legacy', bindingClosed };
@@ -51,8 +59,18 @@ export async function getPqcState(api: ApiPromise, accountId: string): Promise<P
     boundAt: boundAt.toNumber(),
     deposit: deposit.toString(),
     bindingClosed,
-    pendingUnbind: pending?.isSome ? pending.unwrap().toNumber() : null
+    pendingUnbind: pending?.isSome ? pending.unwrap().toNumber() : null,
+    recoveryDisabled: disabled === null ? null : Boolean(disabled.isSome),
+    nextUnbindRequest: nextRequest?.isSome ? nextRequest.unwrap().toNumber() : null
   };
+}
+
+/** Pending recovery requests of many accounts in one batched storage query; empty without the pallet. */
+export async function pendingUnbinds(api: ApiPromise, accountIds: string[]): Promise<Array<number | null>> {
+  const query = (api as AnyApi).query.pqcKeys;
+  if (!query?.pendingUnbind || !accountIds.length) return accountIds.map(() => null);
+  const values = await query.pendingUnbind.multi(accountIds);
+  return values.map((value: { isSome: boolean; unwrap(): { toNumber(): number } }) => value.isSome ? value.unwrap().toNumber() : null);
 }
 
 function concat(...parts: Uint8Array[]): Uint8Array {
@@ -95,6 +113,12 @@ const LATER_EXTENSIONS: Record<string, (api: ApiPromise, o: ExtOptions) => Encod
   CheckMetadataHash: () => [[Uint8Array.of(0)], [Uint8Array.of(0)]]
 };
 
+/**
+ * Extensions the ML-DSA signature must cover. Without one of them the signature would not bind the runtime
+ * version, the chain, the lifetime, the nonce or the tip: refuse to sign rather than sign less.
+ */
+const REQUIRED_EXTENSIONS: Array<string | string[]> = ['CheckSpecVersion', 'CheckTxVersion', 'CheckGenesis', ['CheckMortality', 'CheckEra'], 'CheckNonce', 'ChargeTransactionPayment'];
+
 /** blake2_256(account ‖ 0u8 ‖ call ‖ explicit ‖ implicit) over the extensions after CheckPqcSignature. */
 export function pqcTransactionMessage(api: ApiPromise, accountId: Uint8Array, call: SubmittableExtrinsic<'promise'>, options: { nonce: number; era: ExtOptions['era']; eraHash: ExtOptions['eraHash']; tip?: bigint }): Uint8Array {
   const names = api.registry.signedExtensions;
@@ -108,9 +132,14 @@ export function pqcTransactionMessage(api: ApiPromise, accountId: Uint8Array, ca
     eraHash: options.eraHash,
     tip: options.tip ?? 0n
   };
+  const later = names.slice(at + 1);
+  for (const required of REQUIRED_EXTENSIONS) {
+    const options = Array.isArray(required) ? required : [required];
+    if (!options.some((name) => later.includes(name))) throw new Error(`Missing transaction extension after CheckPqcSignature: ${options.join(' or ')}`);
+  }
   const explicit: Uint8Array[] = [];
   const implicit: Uint8Array[] = [];
-  for (const name of names.slice(at + 1)) {
+  for (const name of later) {
     const encode = LATER_EXTENSIONS[name];
     if (!encode) throw new Error(`Unknown transaction extension after CheckPqcSignature: ${name}`);
     const [e, i] = encode(api, o);
@@ -122,4 +151,14 @@ export function pqcTransactionMessage(api: ApiPromise, accountId: Uint8Array, ca
 
 export function pqcSignatureOption(signature: Uint8Array): { MlDsa65: string } {
   return { MlDsa65: u8aToHex(exact(signature, ML_DSA_65_SIGNATURE_BYTES, 'ML-DSA signature')) };
+}
+
+/**
+ * A rotation stored as pending before it was sent (11.4 section 7). `promote`: the chain shows the new key.
+ * `drop`: the chain still shows the old key and the rotation's lifetime is over. Otherwise keep waiting.
+ */
+export function rotationOutcome(chainKey: string, currentKey: string, pendingKey: string, finalizedNumber: number, expiresAfter: number): 'promote' | 'keep' | 'drop' {
+  if (chainKey === pendingKey) return 'promote';
+  if (chainKey === currentKey && finalizedNumber > expiresAfter) return 'drop';
+  return 'keep';
 }

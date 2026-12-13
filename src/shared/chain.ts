@@ -11,7 +11,8 @@ export interface TransferPreview {
   remaining: string;
 }
 
-export type TransferStatus = 'pending' | 'finalized' | 'failed' | 'dropped';
+/** `unknown`: the signed nonce was used on chain, but not by this transaction as far as the wallet can see. */
+export type TransferStatus = 'pending' | 'finalized' | 'failed' | 'dropped' | 'unknown';
 export type AssetTransferStatus = TransferStatus | 'metadataRequired';
 
 export interface TransferResult extends TransferPreview {
@@ -34,8 +35,13 @@ export interface HistoryEntry {
   status: TransferStatus;
   timestamp: number;
   error?: string;
+  /** Shown with the entry, e.g. when the chain included a different copy of it. */
+  note?: string;
   expiresAfter?: number;
   lastCheckedNumber?: number;
+  /** Nonce and blake2-256 of the call that were signed; older entries lack them. */
+  nonce?: number;
+  callHash?: string;
 }
 
 export interface HistoryPage {
@@ -143,8 +149,11 @@ export interface AssetHistoryEntry {
   status: AssetTransferStatus;
   timestamp: number;
   error?: string;
+  note?: string;
   expiresAfter?: number;
   lastCheckedNumber?: number;
+  nonce?: number;
+  callHash?: string;
 }
 
 export interface AssetHistoryPage {

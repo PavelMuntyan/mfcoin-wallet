@@ -15,7 +15,18 @@ interface Props {
   onDeleted: (state: WalletState) => void;
 }
 
+const PQC_ACTIONS: Record<string, string> = {
+  'pqc.bindPqcKey': 'Post-quantum key bound',
+  'pqc.rotatePqcKey': 'Post-quantum key rotated',
+  'pqc.unbindPqcKey': 'Post-quantum key removed',
+  'pqc.requestUnbind': 'Post-quantum recovery requested',
+  'pqc.cancelUnbind': 'Post-quantum recovery cancelled',
+  'pqc.finishUnbind': 'Post-quantum recovery finished',
+  'pqc.setRecoveryAllowed': 'Post-quantum recovery setting'
+};
+
 function historyTitle(entry: HistoryEntry, accountId: string): string {
+  if (entry.kind && PQC_ACTIONS[entry.kind]) return PQC_ACTIONS[entry.kind]!;
   if (entry.kind === 'deposit') return 'Reward';
   if (entry.kind === 'withdraw') return 'Fee / withdrawal';
   if (entry.kind === 'reserved') return 'Reserved';
@@ -212,9 +223,10 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
             <div className="history-list">
               {history.map((entry) => (
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
-                  <div><strong>{historyTitle(entry, account.accountId)} {formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
-                  {entry.kind && entry.kind !== 'transfer' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
+                  <div><strong>{historyTitle(entry, account.accountId)}{entry.kind && PQC_ACTIONS[entry.kind] ? '' : ` ${formatMfc(entry.amount)}`}</strong><span>{entry.status}</span></div>
+                  {entry.kind && entry.kind !== 'transfer' && !PQC_ACTIONS[entry.kind] ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
                   {entry.error && <p>{entry.error}</p>}
+                  {entry.note && <p role="note">{entry.note}</p>}
                   <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
                 </a>
               ))}
