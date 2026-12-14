@@ -193,6 +193,49 @@ test('the background watch sets the badge and notifies once per (account, reques
   await bg.unlockVault(PASSWORD);
 });
 
+test('a failed background check shows a grey "?", a click opens the popup, and the browser start runs a check (H04a)', async () => {
+  const badge = [];
+  let current = '';
+  let popups = 0;
+  const clickListeners = [];
+  const startupListeners = [];
+  globalThis.chrome.alarms = { get: async () => ({ name: bg.PQC_WATCH_ALARM }), create: async () => undefined, onAlarm: { addListener() {} } };
+  globalThis.chrome.action = {
+    setBadgeText: async ({ text }) => { current = text; badge.push(text); },
+    getBadgeText: async () => current,
+    setBadgeBackgroundColor: async () => undefined,
+    setTitle: async () => undefined,
+    openPopup: async () => { popups += 1; }
+  };
+  globalThis.chrome.notifications = { create: async () => undefined, clear: async () => undefined, onClicked: { addListener: (l) => clickListeners.push(l) } };
+  const runtime = globalThis.chrome.runtime;
+  const hadStartup = 'onStartup' in runtime;
+  runtime.onStartup = { addListener: (l) => startupListeners.push(l) };
+  globalThis.chrome.tabs = { create: async () => { throw new Error('the wallet UI must not open in a tab'); } };
+
+  bg.installPqcWatch();
+  let queries = 0;
+  bg.setPqcApiSource(async () => { queries += 1; throw new Error('RPC down'); });
+  await assert.rejects(bg.runPqcWatch(), /RPC down/);
+  assert.equal(badge.at(-1), '?', 'a failed check is visible, not an empty badge');
+  // A red alert already shown is not replaced by the grey "?".
+  current = '!';
+  await assert.rejects(bg.runPqcWatch());
+  assert.equal(current, '!');
+
+  assert.equal(startupListeners.length, 1);
+  const before = queries;
+  startupListeners[0]();
+  while (queries === before) await new Promise((resolve) => setImmediate(resolve));
+
+  clickListeners.at(-1)('mfcoin.pqc.recovery:0xabc:5');
+  clickListeners.at(-1)('some.other.notification');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(popups, 1, 'our notification opens the popup; others are ignored');
+  delete globalThis.chrome.tabs;
+  if (!hadStartup) delete runtime.onStartup;
+});
+
 test('without chrome.alarms, action and notifications (web and Android build) the watch is skipped', async () => {
   delete globalThis.chrome.alarms;
   delete globalThis.chrome.action;

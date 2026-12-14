@@ -236,7 +236,10 @@ if (process.env.KEEP_DEVNET) {
   const k = await w.createPqcBackup(id, 'bind');
   await w.bindPqcKey(id, k.creationId, k.wordIndexes.map((i) => k.words[i]));
   const { writeFileSync } = await import('node:fs');
-  writeFileSync(process.env.KEEP_DEVNET, JSON.stringify({ genesis: api.genesisHash.toHex(), rpc: `ws://127.0.0.1:${RPC}`, storage: Object.fromEntries([...store].map(([key, v]) => [key, JSON.stringify(v)])) }));
+  // Throwaway devnet only: the account phrase lets a browser test send the classical recovery request.
+  writeFileSync(process.env.KEEP_DEVNET, JSON.stringify({ genesis: api.genesisHash.toHex(), rpc: `ws://127.0.0.1:${RPC}`, password: PASSWORD, accountPhrase, accountId: account.accountId, storage: Object.fromEntries([...store].map(([key, v]) => [key, JSON.stringify(v)])) }));
+  const { chmodSync } = await import('node:fs');
+  chmodSync(process.env.KEEP_DEVNET, 0o600);
   console.log(`KEEP_DEVNET written; node stays up on ws://127.0.0.1:${RPC}`);
 }
 const passed = results.filter(Boolean).length;

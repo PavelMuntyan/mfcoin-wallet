@@ -73,7 +73,19 @@ export async function reportPqcAlerts(alerts: PqcAlerts): Promise<void> {
 
 /** One background check: a fresh query (not the dashboard's 10-second cache), then badge and notifications. */
 export async function runPqcWatch(): Promise<PqcAlerts | undefined> {
-  const alerts = await pqcAlerts(true);
+  let alerts: PqcAlerts;
+  try {
+    alerts = await pqcAlerts(true);
+  } catch (error) {
+    // A failed check must not look like "nothing pending": a grey "?" unless a red alert is already shown.
+    const badge = action();
+    if (badge && (await badge.getBadgeText({})) !== '!') {
+      await badge.setBadgeText({ text: '?' });
+      await badge.setBadgeBackgroundColor({ color: '#757575' });
+      await badge.setTitle({ title: 'MFCoin Wallet: post-quantum recovery requests could not be checked' });
+    }
+    throw error;
+  }
   await reportPqcAlerts(alerts);
   return alerts;
 }
@@ -85,6 +97,10 @@ export function installPqcWatch(): void {
   timer.onAlarm.addListener((alarm) => {
     if (alarm.name === PQC_WATCH_ALARM) void runPqcWatch().catch(() => undefined);
   });
+  // Also check when the browser starts, without waiting for the next alarm.
+  (globalThis.chrome as { runtime?: typeof chrome.runtime } | undefined)?.runtime?.onStartup?.addListener(() => {
+    void runPqcWatch().catch(() => undefined);
+  });
   void Promise.resolve(timer.get(PQC_WATCH_ALARM)).then((existing) => {
     if (!existing) return timer.create(PQC_WATCH_ALARM, { delayInMinutes: 1, periodInMinutes: PQC_WATCH_PERIOD_MINUTES });
     return undefined;
@@ -92,7 +108,8 @@ export function installPqcWatch(): void {
   const notify = notifications();
   notify?.onClicked.addListener((id) => {
     if (!id.startsWith(NOTIFICATION_PREFIX)) return;
-    void chrome.tabs?.create({ url: chrome.runtime.getURL('index.html') });
+    // The wallet UI works only as the extension popup (a tab is refused as not privileged), so open the popup.
+    void Promise.resolve(action()?.openPopup?.()).catch(() => undefined);
     void notify.clear(id);
   });
 }
