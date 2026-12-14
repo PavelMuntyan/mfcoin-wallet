@@ -74,9 +74,9 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 function prfBytes(credential: PrfCredential): Uint8Array {
-  if (typeof credential.getExtensionResults !== 'function') throw new Error('This credential manager does not support the WebAuthn PRF extension');
+  if (typeof credential.getExtensionResults !== 'function') throw new Error('Этот менеджер учётных данных не поддерживает расширение WebAuthn PRF');
   const value = credential.getExtensionResults().prf?.results?.first;
-  if (!value) throw new Error('This authenticator does not support the WebAuthn PRF extension');
+  if (!value) throw new Error('Этот аутентификатор не поддерживает расширение WebAuthn PRF');
   return new Uint8Array(value);
 }
 
@@ -101,7 +101,7 @@ export async function getWebAuthnStatus(): Promise<WebAuthnStatus> {
 }
 
 export async function enableWebAuthn(password: string): Promise<void> {
-  if (password.length < 10) throw new Error('A verified wallet password is required');
+  if (password.length < 10) throw new Error('Требуется подтверждённый пароль кошелька');
   await sessionRemove(SESSION_KEY);
   const salt = random(32);
   const credential = await navigator.credentials.create({ publicKey: {
@@ -114,7 +114,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
     timeout: 60_000,
     extensions: ({ prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
   } }) as PrfCredential | null;
-  if (!credential) throw new Error('Biometric credential creation was cancelled');
+  if (!credential) throw new Error('Создание биометрических данных отменено');
   try {
     const key = await deriveKey(prfBytes(credential), salt);
     const iv = random(12);
@@ -131,14 +131,14 @@ export async function enableWebAuthn(password: string): Promise<void> {
     });
   } catch (error) {
     if (!(error instanceof Error) || !/PRF extension|getExtensionResults/.test(error.message)) throw error;
-    throw new Error('This authenticator does not support the required WebAuthn PRF extension');
+    throw new Error('Этот аутентификатор не поддерживает требуемое расширение WebAuthn PRF');
   }
 }
 
 export async function unlockWebAuthn(): Promise<string> {
   const stored = await storageGet<StoredCredential>(STORAGE_KEY);
-  if (!stored) throw new Error('Biometric unlock is not enabled');
-  if (stored.mode !== 'prf') throw new Error('Enable biometric unlock again with a PRF-capable authenticator');
+  if (!stored) throw new Error('Биометрическая разблокировка не включена');
+  if (stored.mode !== 'prf') throw new Error('Включите биометрическую разблокировку заново с аутентификатором с поддержкой PRF');
   const credential = await navigator.credentials.get({ publicKey: {
     challenge: random(32),
     allowCredentials: [{ id: fromBase64Url(stored.credentialId), type: 'public-key', transports: ['internal'] }],
@@ -146,7 +146,7 @@ export async function unlockWebAuthn(): Promise<string> {
     timeout: 60_000,
     extensions: ({ prf: { eval: { first: fromBase64Url(stored.salt!) } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
   } }) as PrfCredential | null;
-  if (!credential) throw new Error('Biometric authentication was cancelled');
+  if (!credential) throw new Error('Биометрическая аутентификация отменена');
   const key = await deriveKey(prfBytes(credential), fromBase64Url(stored.salt!));
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(stored.iv!) }, key, fromBase64Url(stored.ciphertext!));
   return decoder.decode(plaintext);

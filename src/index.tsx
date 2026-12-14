@@ -19,7 +19,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) 
 }
 
 if (!container) {
-  throw new Error('Wallet root is missing');
+  throw new Error('Отсутствует корневой элемент кошелька');
 }
 
 createRoot(container).render(

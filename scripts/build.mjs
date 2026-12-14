@@ -48,7 +48,8 @@ await Promise.all([
     format: 'esm',
     platform: 'browser',
     target: ['chrome111'],
-    define,
+    charset: 'utf8',
+  define,
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
@@ -60,7 +61,8 @@ await Promise.all([
     format: 'esm',
     platform: 'browser',
     target: ['chrome111'],
-    define,
+    charset: 'utf8',
+  define,
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
@@ -72,6 +74,7 @@ await Promise.all([
     format: 'iife',
     platform: 'browser',
     target: ['chrome111'],
+    charset: 'utf8',
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
@@ -108,6 +111,7 @@ await build({
   format: 'iife',
   platform: 'browser',
   target: ['chrome111'],
+  charset: 'utf8',
   define,
   minify: production,
   sourcemap: !production,

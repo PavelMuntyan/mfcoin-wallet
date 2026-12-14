@@ -1,5 +1,15 @@
 # MFCoin Wallet
 
+> **⚠️ НЕОФИЦИАЛЬНАЯ РУССКАЯ ЛОКАЛИЗАЦИЯ**
+> Это форк [PavelMuntyan/mfcoin-wallet](https://github.com/PavelMuntyan/mfcoin-wallet) (версия 0.7.15)
+> с полным русским переводом интерфейса и сообщений. Оригинальный кошелёк — English-only by design.
+> Переведены только пользовательские строки: криптография, подпись транзакций, хранение ключей
+> и логика верификации не изменялись. Тесты в `tests/` могут ссылаться на английские строки оригинала.
+> Сборка Main Net: `MFCOIN_NETWORK=mainnet MFCOIN_RPC_URL=wss://mf.life/mainnet-ws
+> MFCOIN_EXPLORER_URL=https://mf.life/api/mainnet-explorer
+> MFCOIN_EXPLORER_WEB_URL=https://mf.life/mainnet-explorer
+> MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e npm run build`
+
 A lightweight, English-only, non-custodial browser wallet for the MFCoin community. The trusted core supports MFChain and a narrowly restricted MF Tokens provider, not unrelated chains or arbitrary dApps.
 
 ## Security boundaries

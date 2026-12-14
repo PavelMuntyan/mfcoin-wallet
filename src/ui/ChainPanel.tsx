@@ -15,13 +15,13 @@ interface Props {
 }
 
 function historyTitle(entry: HistoryEntry, accountId: string): string {
-  if (entry.kind === 'deposit') return 'Reward';
-  if (entry.kind === 'withdraw') return 'Fee / withdrawal';
-  if (entry.kind === 'reserved') return 'Reserved';
-  if (entry.kind === 'unreserved') return 'Unreserved';
-  if (entry.kind === 'dustLost') return 'Dust lost';
-  if (entry.kind === 'slashed') return 'Slashed';
-  return entry.sender === accountId ? 'Sent' : 'Received';
+  if (entry.kind === 'deposit') return 'Награда';
+  if (entry.kind === 'withdraw') return 'Комиссия / вывод';
+  if (entry.kind === 'reserved') return 'Зарезервировано';
+  if (entry.kind === 'unreserved') return 'Разрезервировано';
+  if (entry.kind === 'dustLost') return 'Потерянная пыль';
+  if (entry.kind === 'slashed') return 'Штраф (slash)';
+  return entry.sender === accountId ? 'Отправлено' : 'Получено';
 }
 
 function historyHref(entry: HistoryEntry): string {
@@ -82,7 +82,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       const response = await sendChainRequest<BalanceView>({ type: 'chain.balance', request: { accountId: account.accountId } });
       if (generation === requestGeneration.current) setBalance(response.data.free);
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to load balance');
+      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Не удалось загрузить баланс');
     }
   }
 
@@ -115,7 +115,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     } catch (caught) {
       if (generation === requestGeneration.current) {
         setPreview(undefined);
-        setError(caught instanceof Error ? caught.message : 'Unable to calculate fee');
+        setError(caught instanceof Error ? caught.message : 'Не удалось рассчитать комиссию');
       }
     } finally {
       if (generation === requestGeneration.current) setBusy(false);
@@ -137,13 +137,13 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       setRecipient('');
       setAmount('');
       if (response.data.error) setError(response.data.error);
-      else if (response.data.status === 'finalized') setNotice('Transaction finalized');
-      else if (response.data.status === 'pending') setNotice('Transaction submitted. Waiting for finalization; do not submit it again.');
-      else if (response.data.status === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
-      else setError('Transaction was included but failed. Review the history before trying again.');
+      else if (response.data.status === 'finalized') setNotice('Транзакция финализирована');
+      else if (response.data.status === 'pending') setNotice('Транзакция отправлена. Ожидаем финализацию; не отправляйте её повторно.');
+      else if (response.data.status === 'dropped') setError('Транзакция истекла или была отклонена. Проверьте её перед повторной попыткой.');
+      else setError('Транзакция включена в блок, но не удалась. Проверьте историю перед повторной попыткой.');
       await Promise.all([loadBalance(generation), loadHistory(undefined, generation)]);
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Transfer failed');
+      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Перевод не удался');
     } finally {
       if (generation === requestGeneration.current) {
         setBusy(false);
@@ -155,45 +155,45 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
   return (
     <section className="chain-panel">
       <details className="receive-panel">
-        <summary>Receive MFC</summary>
+        <summary>Получить MFC</summary>
         <div className="receive-content">
-          {qr && <img className="receive-qr" src={qr} alt={`QR code for ${account.address}`} />}
+          {qr && <img className="receive-qr" src={qr} alt={`QR-код для ${account.address}`} />}
           <code className="full-address">{account.address}</code>
-          <button className="secondary-button" type="button" onClick={copyAddress}>{copied ? 'Copied' : 'Copy address'}</button>
+          <button className="secondary-button" type="button" onClick={copyAddress}>{copied ? 'Скопировано' : 'Копировать адрес'}</button>
         </div>
       </details>
 
       {account.network === WALLET_NETWORK && (
         <div className="balance-line">
-          <div className="balance-topline"><span>Available</span><button className="text-button" type="button" onClick={() => loadBalance()}>Refresh</button></div>
-          <strong className="balance-value" title={balance ? formatMfc(balance) : ''}>{balance ? <>{formatMfcBalance(balance).whole}<small>.{formatMfcBalance(balance).fraction} MFC</small></> : 'Loading…'}</strong>
+          <div className="balance-topline"><span>Доступно</span><button className="text-button" type="button" onClick={() => loadBalance()}>Обновить</button></div>
+          <strong className="balance-value" title={balance ? formatMfc(balance) : ''}>{balance ? <>{formatMfcBalance(balance).whole}<small>.{formatMfcBalance(balance).fraction} MFC</small></> : 'Загрузка…'}</strong>
         </div>
       )}
 
       {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK ? (
         <details className="send-panel">
-          <summary>Send MFC</summary>
-          {hasPending && !transactionPending && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
+          <summary>Отправить MFC</summary>
+          {hasPending && !transactionPending && <p className="watch-note">Есть незавершённая транзакция. Дождитесь финального статуса перед отправкой следующей.</p>}
           <form className="form-stack" onSubmit={previewTransfer}>
-            <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
-            <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} placeholder="0.001" inputMode="decimal" required /></label>
-            <button className="primary-button" type="submit" disabled={busy || hasPending}>{busy ? 'Calculating…' : 'Calculate gas'}</button>
+            <label>Адрес получателя<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
+            <label>Сумма<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} placeholder="0.001" inputMode="decimal" required /></label>
+            <button className="primary-button" type="submit" disabled={busy || hasPending}>{busy ? 'Рассчитываю…' : 'Рассчитать газ'}</button>
           </form>
           {preview && (
             <div className="preview-card">
-              <div className="confirmation-address"><span>Recipient · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
-              <p>Amount <strong>{formatMfc(preview.amount)}</strong></p>
-              <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
-              <p>Total <strong>{formatMfc(preview.total)}</strong></p>
-              <p>Remaining <strong>{formatMfc(preview.remaining)}</strong></p>
-              <button className="primary-button" type="button" disabled={busy || hasPending} onClick={confirmTransfer}>{busy ? 'Signing and sending…' : 'Sign and send'}</button>
+              <div className="confirmation-address"><span>Получатель · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
+              <p>Сумма <strong>{formatMfc(preview.amount)}</strong></p>
+              <p>Предел комиссии проверяется повторно перед подписью <strong>{formatMfc(preview.fee)}</strong></p>
+              <p>Итого <strong>{formatMfc(preview.total)}</strong></p>
+              <p>Останется <strong>{formatMfc(preview.remaining)}</strong></p>
+              <button className="primary-button" type="button" disabled={busy || hasPending} onClick={confirmTransfer}>{busy ? 'Подписываю и отправляю…' : 'Подписать и отправить'}</button>
             </div>
           )}
-          {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Transaction is on its way. Waiting for finalization…</p>}
-          {finalizedResult && <p className="transaction-result"><span>{resultStatus === 'finalized' ? 'Transaction finalized' : 'Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
+          {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Транзакция отправлена. Ожидание финализации…</p>}
+          {finalizedResult && <p className="transaction-result"><span>{resultStatus === 'finalized' ? 'Транзакция финализирована' : 'Транзакция включена в блок, но не удалась'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Открыть в Explorer ↗</span></a></p>}
         </details>
       ) : (
-        <p className="watch-note">{account.kind === 'watchOnly' ? 'Watch-only accounts cannot sign transactions.' : 'Account network does not match this wallet build.'}</p>
+        <p className="watch-note">{account.kind === 'watchOnly' ? 'Watch-only аккаунты не могут подписывать транзакции.' : 'Сеть аккаунта не совпадает с этой сборкой кошелька.'}</p>
       )}
 
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -203,25 +203,25 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
 
       {account.network === WALLET_NETWORK && (
         <details className="history-panel">
-          <summary>History</summary>
-          {historyPage?.source === 'local' && <p className="watch-note">Explorer is unavailable. Showing local history only.</p>}
+          <summary>История</summary>
+          {historyPage?.source === 'local' && <p className="watch-note">Explorer недоступен. Показана только локальная история.</p>}
           {history.length ? (
             <div className="history-list">
               {history.map((entry) => (
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
                   <div><strong>{historyTitle(entry, account.accountId)} {formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
-                  {entry.kind && entry.kind !== 'transfer' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
+                  {entry.kind && entry.kind !== 'transfer' ? <p>{entry.kind}</p> : <p>Комиссия {formatMfc(entry.fee)}</p>}
                   {entry.error && <p>{entry.error}</p>}
-                  <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
+                  <code>{entry.hash ? shortHash(entry.hash) : `Блок #${entry.blockNumber}`}</code>
                 </a>
               ))}
             </div>
           ) : (
-            <p className="watch-note">No transactions from this device yet.</p>
+            <p className="watch-note">Транзакций с этого устройства пока нет.</p>
           )}
-          <nav className="pagination-controls" aria-label="Account history pages">
-            <button className="load-more" type="button" hidden={!historyPage?.hasNewer} onClick={() => loadHistory('after')}>← Newer 30</button>
-            <button className="load-more" type="button" hidden={!historyPage?.hasOlder} onClick={() => loadHistory('before')}>Older 30 →</button>
+          <nav className="pagination-controls" aria-label="Страницы истории аккаунта">
+            <button className="load-more" type="button" hidden={!historyPage?.hasNewer} onClick={() => loadHistory('after')}>← Новее 30</button>
+            <button className="load-more" type="button" hidden={!historyPage?.hasOlder} onClick={() => loadHistory('before')}>Старее 30 →</button>
           </nav>
         </details>
       )}

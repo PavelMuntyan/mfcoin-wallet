@@ -99,8 +99,8 @@ function scheduleLock(): void {
 }
 
 export async function createVault(password: string): Promise<void> {
-  if (password.length < 10) throw new Error('Password must contain at least 10 characters');
-  if (await hasVault()) throw new Error('A password is already configured');
+  if (password.length < 10) throw new Error('Пароль должен содержать минимум 10 символов');
+  if (await hasVault()) throw new Error('Пароль уже задан');
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const verifier = toBase64(crypto.getRandomValues(new Uint8Array(32)));
@@ -122,7 +122,7 @@ export async function unlockVault(password: string): Promise<void> {
   const delay = unlockNotBefore - Date.now();
   if (delay > 0) throw new Error(`Too many incorrect attempts. Try again in ${Math.ceil(delay / 1000)} seconds`);
   const meta = await storageGet<VaultMeta>(VAULT_META_KEY);
-  if (!meta) throw new Error('Create a password first');
+  if (!meta) throw new Error('Сначала создайте пароль');
 
   const key = await deriveKey(password, fromBase64(meta.salt));
   try {
@@ -136,22 +136,22 @@ export async function unlockVault(password: string): Promise<void> {
     if (failedUnlocks >= 5) {
       unlockNotBefore = Date.now() + Math.min(30_000, 1_000 * 2 ** (failedUnlocks - 5));
     }
-    throw new Error('Incorrect password');
+    throw new Error('Неверный пароль');
   }
 }
 
 export async function storeSecret(id: string, accountId: string, secret: string): Promise<void> {
-  if (!vaultKey) throw new Error('Wallet is locked');
+  if (!vaultKey) throw new Error('Кошелёк заблокирован');
   const encrypted = await encrypt(secret, vaultKey, `${id}:${accountId}`);
   await storageSet({ [networkStorageKey(`mfcoin.secret.${id}`)]: encrypted });
   scheduleLock();
 }
 
 export async function readSecret(id: string, accountId: string): Promise<string> {
-  if (!vaultKey) throw new Error('Wallet is locked');
+  if (!vaultKey) throw new Error('Кошелёк заблокирован');
   const storageKey = networkStorageKey(`mfcoin.secret.${id}`);
   const encrypted = await storageGet<EncryptedValue>(storageKey);
-  if (!encrypted) throw new Error('Account secret not found');
+  if (!encrypted) throw new Error('Секрет аккаунта не найден');
   if (encrypted.v === 2) {
     const secret = await decrypt(encrypted, vaultKey, `${id}:${accountId}`);
     scheduleLock();

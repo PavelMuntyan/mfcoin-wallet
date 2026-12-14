@@ -43,7 +43,7 @@ function number(value: unknown, label: string, maximum = 4_294_967_295): number 
 
 function timestamp(value: unknown): string {
   const parsed = text(value, 'timestamp', 64);
-  if (!Number.isFinite(Date.parse(parsed))) throw new Error('Invalid Explorer timestamp');
+  if (!Number.isFinite(Date.parse(parsed))) throw new Error('Некорректная метка времени в Explorer');
   return parsed;
 }
 
@@ -52,12 +52,12 @@ function cursor(value: unknown): string | null {
 }
 
 function flags(value: Record<string, unknown>): void {
-  if (typeof value.hasOlder !== 'boolean' || typeof value.hasNewer !== 'boolean') throw new Error('Invalid Explorer pagination');
+  if (typeof value.hasOlder !== 'boolean' || typeof value.hasNewer !== 'boolean') throw new Error('Некорректная пагинация Explorer');
 }
 
 export function validateHistoryPage(value: unknown): any {
   const page = object(value, 'history response');
-  if (!Array.isArray(page.balanceEvents)) throw new Error('Invalid Explorer history response');
+  if (!Array.isArray(page.balanceEvents)) throw new Error('Некорректный ответ Explorer по истории');
   for (const raw of page.balanceEvents) {
     const event = object(raw, 'history event');
     text(event.id, 'event id', 64);
@@ -86,24 +86,24 @@ function validateAsset(value: unknown): void {
   account(asset.admin, 'asset admin');
   uint(asset.supply, 'asset supply');
   uint(asset.minBalance, 'asset minimum balance');
-  if (typeof asset.destroyed !== 'boolean') throw new Error('Invalid Explorer asset status');
-  if (asset.logoMime !== null && asset.logoMime !== undefined && !['image/png', 'image/jpeg'].includes(asset.logoMime as string)) throw new Error('Invalid Explorer logo MIME');
-  if (asset.logoData !== null && asset.logoData !== undefined && (typeof asset.logoData !== 'string' || asset.logoData.length > 90_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(asset.logoData))) throw new Error('Invalid Explorer logo data');
-  if (asset.website !== null && asset.website !== undefined && (typeof asset.website !== 'string' || !asset.website.startsWith('https://') || asset.website.length > 256)) throw new Error('Invalid Explorer project website');
-  if (asset.xHandle !== null && asset.xHandle !== undefined && (typeof asset.xHandle !== 'string' || !asset.xHandle.startsWith('@') || asset.xHandle.length > 64)) throw new Error('Invalid Explorer X handle');
+  if (typeof asset.destroyed !== 'boolean') throw new Error('Некорректный статус актива в Explorer');
+  if (asset.logoMime !== null && asset.logoMime !== undefined && !['image/png', 'image/jpeg'].includes(asset.logoMime as string)) throw new Error('Некорректный MIME логотипа в Explorer');
+  if (asset.logoData !== null && asset.logoData !== undefined && (typeof asset.logoData !== 'string' || asset.logoData.length > 90_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(asset.logoData))) throw new Error('Некорректные данные логотипа в Explorer');
+  if (asset.website !== null && asset.website !== undefined && (typeof asset.website !== 'string' || !asset.website.startsWith('https://') || asset.website.length > 256)) throw new Error('Некорректный сайт проекта в Explorer');
+  if (asset.xHandle !== null && asset.xHandle !== undefined && (typeof asset.xHandle !== 'string' || !asset.xHandle.startsWith('@') || asset.xHandle.length > 64)) throw new Error('Некорректный X-аккаунт в Explorer');
   if (asset.balance !== undefined) uint(asset.balance, 'asset balance');
 }
 
 export function validateAssetBalances(value: unknown): any {
   const result = object(value, 'asset response');
-  if (!Array.isArray(result.assets) || typeof result.supported !== 'boolean' || typeof result.truncated !== 'boolean') throw new Error('Invalid Explorer asset response');
+  if (!Array.isArray(result.assets) || typeof result.supported !== 'boolean' || typeof result.truncated !== 'boolean') throw new Error('Некорректный ответ Explorer по активу');
   for (const asset of result.assets) validateAsset(asset);
   return result;
 }
 
 export function validateAssetHistoryPage(value: unknown): any {
   const page = object(value, 'asset history response');
-  if (!Array.isArray(page.assetEvents)) throw new Error('Invalid Explorer asset history response');
+  if (!Array.isArray(page.assetEvents)) throw new Error('Некорректный ответ Explorer по истории актива');
   for (const raw of page.assetEvents) {
     const event = object(raw, 'asset event');
     text(event.id, 'event id', 64);
@@ -124,8 +124,8 @@ export function validateAssetHistoryPage(value: unknown): any {
       if (details.name !== undefined) text(details.name, 'asset name');
       if (details.symbol !== undefined) text(details.symbol, 'asset symbol', 32);
       if (details.decimals !== undefined) number(details.decimals, 'asset decimals', 18);
-      if (details.nameHex !== undefined && !/^0x[0-9a-f]*$/.test(details.nameHex as string)) throw new Error('Invalid Explorer asset name hex');
-      if (details.symbolHex !== undefined && !/^0x[0-9a-f]*$/.test(details.symbolHex as string)) throw new Error('Invalid Explorer asset symbol hex');
+      if (details.nameHex !== undefined && !/^0x[0-9a-f]*$/.test(details.nameHex as string)) throw new Error('Некорректное hex-имя актива в Explorer');
+      if (details.symbolHex !== undefined && !/^0x[0-9a-f]*$/.test(details.symbolHex as string)) throw new Error('Некорректный hex-символ актива в Explorer');
     }
     timestamp(event.timestamp);
   }

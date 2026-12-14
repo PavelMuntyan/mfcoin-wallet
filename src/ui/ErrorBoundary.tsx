@@ -17,7 +17,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
 
   render() {
     if (this.state.failed) {
-      return <main className="wallet-shell"><p className="form-error" role="alert">Wallet view could not be displayed. Lock and reopen the wallet before trying again.</p></main>;
+      return <main className="wallet-shell"><p className="form-error" role="alert">Не удалось отобразить интерфейс кошелька. Заблокируйте и снова откройте кошелёк, затем повторите попытку.</p></main>;
     }
     return this.props.children;
   }

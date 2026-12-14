@@ -53,14 +53,14 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
       }
       case 'accounts.remove': {
         const account = await getAccountById(request.request.id);
-        if (!account) throw new Error('Account not found');
+        if (!account) throw new Error('Аккаунт не найден');
         state = await removeAccount(request.request.id, request.request.password);
         await deleteHistoryForAccount(account.accountId);
         await deleteAssetHistoryForAccount(account.accountId);
         break;
       }
       default:
-        throw new Error('Unsupported wallet request');
+        throw new Error('Неподдерживаемый запрос кошелька');
     }
     return { ok: true, state };
   } catch (error) {
@@ -103,7 +103,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await getAssetHistory(request.request.accountId, request.request.direction, request.request.cursor);
         break;
       default:
-        throw new Error('Unsupported chain request');
+        throw new Error('Неподдерживаемый запрос цепочки');
     }
     return { ok: true, data };
   } catch (error) {

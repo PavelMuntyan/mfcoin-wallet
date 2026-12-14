@@ -1,7 +1,7 @@
 import type { MfcNetwork } from './accounts';
 
 const configuredNetwork = process.env.MFCOIN_NETWORK || 'testnet';
-if (configuredNetwork !== 'testnet' && configuredNetwork !== 'mainnet') throw new Error('Unsupported wallet network');
+if (configuredNetwork !== 'testnet' && configuredNetwork !== 'mainnet') throw new Error('Неподдерживаемая сеть кошелька');
 
 export const WALLET_NETWORK: MfcNetwork = configuredNetwork;
 export const NETWORK_LABEL = WALLET_NETWORK === 'mainnet' ? 'Main Net' : 'Testnet 115';
@@ -15,5 +15,5 @@ export function networkStorageKey(key: string): string {
 }
 
 export function assertWalletNetwork(network: MfcNetwork): void {
-  if (network !== WALLET_NETWORK) throw new Error('Account network does not match this wallet build');
+  if (network !== WALLET_NETWORK) throw new Error('Сеть аккаунта не совпадает с этой сборкой кошелька');
 }

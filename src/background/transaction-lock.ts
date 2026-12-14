@@ -3,7 +3,7 @@ import { networkStorageKey } from '../shared/network';
 const activeAccounts = new Set<string>();
 
 export function acquireAccountLock(accountId: string): () => void {
-  if (activeAccounts.has(accountId)) throw new Error('A transaction is already being signed for this account');
+  if (activeAccounts.has(accountId)) throw new Error('Для этого аккаунта уже подписывается транзакция');
   activeAccounts.add(accountId);
   let released = false;
   return () => {
