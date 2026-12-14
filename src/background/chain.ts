@@ -30,7 +30,17 @@ async function assertGenesis(api: ApiPromise): Promise<void> {
 
 // The runtime carries frame_system::AuthorizeCall (empty in the extrinsic and the payload).
 // Registering it keeps polkadot.js from warning about an unknown signed extension.
-export const SIGNED_EXTENSIONS = { AuthorizeCall: { extrinsic: {}, payload: {} } };
+// CheckPqcSignature (hybrid post-quantum accounts, roadmap stage 11) carries Option<PqcSignature> in
+// every signed extrinsic once a runtime has it. Without this registration polkadot.js treats it as
+// empty and builds transactions that runtime cannot decode. On a runtime without it (Main Net today)
+// the entry is unused, so this wallet keeps working before and after such an upgrade. This wallet
+// always sends None (one 0x00 byte): it signs only with the classical key.
+export const SIGNED_EXTENSIONS = {
+  AuthorizeCall: { extrinsic: {}, payload: {} },
+  CheckPqcSignature: { extrinsic: { pqcSignature: 'Option<PqcSignatureEnc>' }, payload: {} }
+};
+/** Mirrors pallet_pqc_keys::PqcSignature: enum { MlDsa65(BoundedVec<u8, 3309>) }. */
+export const CHAIN_TYPES = { PqcSignatureEnc: { _enum: { MlDsa65: 'Bytes' } } };
 const CONNECT_TIMEOUT_MS = 30_000;
 
 function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
@@ -45,7 +55,7 @@ async function connectApi(): Promise<ApiPromise> {
   const provider = new WsProvider(RPC_URL, 2_500, {}, 10_000);
   // Without throwOnConnect, ApiPromise.create stays pending forever when the RPC does not answer
   // during initialization, and every later chain request would wait on that promise.
-  const creation = ApiPromise.create({ provider, signedExtensions: SIGNED_EXTENSIONS, throwOnConnect: true });
+  const creation = ApiPromise.create({ provider, types: CHAIN_TYPES, signedExtensions: SIGNED_EXTENSIONS, throwOnConnect: true });
   creation.catch(() => undefined); // a late failure after the timeout must not become an unhandled rejection
   try {
     const api = await withTimeout(creation, CONNECT_TIMEOUT_MS, `${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);

@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 test('release ZIP contains extension files at the archive root', () => {
-  const packaged = spawnSync('node', ['scripts/package-release.mjs'], { encoding: 'utf8' });
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  if (!existsSync('build/manifest.json')) {
+    const built = spawnSync('node', ['scripts/build.mjs'], { encoding: 'utf8' });
+    assert.equal(built.status, 0, built.stderr);
+  }
+  const packaged = spawnSync('node', ['scripts/package-release.mjs'], { encoding: 'utf8', env: { ...process.env, MFCOIN_NETWORK: 'testnet' } });
   assert.equal(packaged.status, 0, packaged.stderr);
-  const listing = spawnSync('unzip', ['-Z1', 'dist/mfcoin-wallet-chrome-0.6.6.zip'], { encoding: 'utf8' });
+  const listing = spawnSync('unzip', ['-Z1', `dist/mfcoin-wallet-chrome-${version}.zip`], { encoding: 'utf8' });
   assert.equal(listing.status, 0, listing.stderr);
   const files = listing.stdout.trim().split(/\r?\n/);
   assert.ok(files.includes('index.html'));
