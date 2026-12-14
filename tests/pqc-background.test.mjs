@@ -1,0 +1,242 @@
+// Behavioral tests of the PQC background logic with mocked chain and chrome APIs (findings H04, M04.2, M07.3, L01).
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+const require = createRequire(import.meta.url);
+const values = new Map();
+globalThis.localStorage = {
+  getItem(key) { return values.has(key) ? values.get(key) : null; },
+  setItem(key, value) { values.set(key, String(value)); },
+  removeItem(key) { values.delete(key); }
+};
+const { installWebChrome } = require(`${process.env.MFC_TEST_BUILD}/chrome-shim.cjs`);
+installWebChrome();
+const bg = require(`${process.env.MFC_TEST_BUILD}/pqc-background-entry.cjs`);
+bg.setWasmLoader(async () => readFileSync(new URL('../public/pqc/mldsa65-wallet.wasm', import.meta.url)));
+after(() => bg.lockVault());
+
+const PASSWORD = 'correct horse battery staple';
+const none = { isSome: false };
+const some = (n) => ({ isSome: true, unwrap: () => ({ toNumber: () => n }) });
+
+let chainCalls = 0;
+bg.setPqcApiSource(async () => {
+  chainCalls += 1;
+  throw new Error('NO CHAIN IN TEST');
+});
+
+let accounts;
+test('setup: vault and two accounts', async () => {
+  await bg.createVault(PASSWORD);
+  await bg.importPrivateKey('First', `0x${'11'.repeat(32)}`);
+  await bg.importPrivateKey('Second', `0x${'22'.repeat(32)}`);
+  accounts = (await bg.getState()).accounts;
+  assert.equal(accounts.length, 2);
+});
+
+test('unbind, finish recovery, recovery switch and next-index rotation refuse a wrong password before any chain access (M07.3)', async () => {
+  const id = accounts[0].id;
+  chainCalls = 0;
+  await assert.rejects(bg.unbindPqcKey(id, 'wrong password'), /Incorrect password/);
+  await assert.rejects(bg.finishPqcUnbind(id, ''), /Incorrect password/);
+  await assert.rejects(bg.setPqcRecoveryAllowed(id, false, 'wrong password'), /Incorrect password/);
+  await assert.rejects(bg.rotatePqcKey(id, { kind: 'nextIndex' }), /Incorrect password/, 'no password at all');
+  assert.equal(chainCalls, 0, 'nothing reached the chain');
+  // The right password passes the check and the action goes on to the chain.
+  await assert.rejects(bg.unbindPqcKey(id, PASSWORD), /NO CHAIN IN TEST/);
+  await assert.rejects(bg.setPqcRecoveryAllowed(id, true, PASSWORD), /NO CHAIN IN TEST/);
+  await assert.rejects(bg.finishPqcUnbind(id, PASSWORD), /NO CHAIN IN TEST/);
+  await assert.rejects(bg.rotatePqcKey(id, { kind: 'nextIndex' }, PASSWORD), /NO CHAIN IN TEST/);
+  assert.equal(chainCalls, 4);
+  // A rotation to a new phrase is confirmed by its backup words instead.
+  await assert.rejects(bg.rotatePqcKey(id, { kind: 'newPhrase', creationId: 'x', words: [] }), /NO CHAIN IN TEST/);
+});
+
+test('the password check refuses while the wallet is locked', async () => {
+  bg.lockVault();
+  await assert.rejects(bg.unbindPqcKey(accounts[0].id, PASSWORD), /Wallet is locked/);
+  await bg.unlockVault(PASSWORD);
+});
+
+function signingApi({ pallet, bound }) {
+  return {
+    query: pallet ? { pqcKeys: { pqcKeys: async () => bound ? { isSome: true } : none } } : {},
+    tx: pallet ? { pqcKeys: {} } : {}
+  };
+}
+
+function recordingCall() {
+  const calls = [];
+  return { calls, call: { signAsync: async (pair, options) => { calls.push(options); return 'signed'; } } };
+}
+
+test('signForAccount refuses an Sr25519-only signature when the wallet saw the key bound (M04.2)', async () => {
+  const account = accounts[0];
+  const pair = {};
+  // No PQC phrase stored: a legacy account signs with Sr25519, mortal.
+  let { calls, call } = recordingCall();
+  assert.equal(await bg.signForAccount(signingApi({ pallet: true, bound: false }), account, pair, call, '0xbb'), 'signed');
+  assert.deepEqual(calls, [{ blockHash: '0xbb', era: 64 }]);
+
+  await bg.storeSecret(`pqc.${account.id}`, account.accountId, JSON.stringify({ v: 1, phrase: 'zoo '.repeat(23) + 'vote', index: 0, expectHybrid: true }));
+  for (const api of [signingApi({ pallet: true, bound: false }), signingApi({ pallet: false })]) {
+    ({ calls, call } = recordingCall());
+    await assert.rejects(bg.signForAccount(api, account, pair, call, '0xbb'), /not active on chain/);
+    assert.equal(calls.length, 0, 'nothing was signed');
+  }
+
+  // After the user's confirmation (expectHybrid cleared) the legacy signature is allowed again.
+  await bg.storeSecret(`pqc.${account.id}`, account.accountId, JSON.stringify({ v: 1, phrase: 'zoo '.repeat(23) + 'vote', index: 0, expectHybrid: false }));
+  ({ calls, call } = recordingCall());
+  assert.equal(await bg.signForAccount(signingApi({ pallet: true, bound: false }), account, pair, call, '0xbb'), 'signed');
+});
+
+test('eraAt starts the era at the finalized head unless a block is given (L01)', async () => {
+  const asked = [];
+  const api = {
+    rpc: { chain: {
+      getFinalizedHead: async () => ({ toHex: () => '0xfinal' }),
+      getHeader: async (hash) => { asked.push(hash); return { number: { toNumber: () => (hash === '0xfinal' ? 100 : 105) }, hash: `${hash}-header` }; }
+    } },
+    createType: (type, value) => ({ type, value })
+  };
+  const era = await bg.eraAt(api);
+  assert.deepEqual(asked, ['0xfinal'], 'never the best head');
+  assert.equal(era.number, 100);
+  assert.equal(era.eraHash, '0xfinal-header');
+  assert.deepEqual(era.era, { type: 'ExtrinsicEra', value: { current: 100, period: 64 } });
+  assert.equal((await bg.eraAt(api, '0xgiven')).number, 105);
+});
+
+function alertsApi(state) {
+  return {
+    query: { pqcKeys: { pendingUnbind: Object.assign(async () => none, {
+      multi: async (ids) => { state.queries += 1; return ids.map((id) => (state.pending[id] === undefined ? none : some(state.pending[id]))); }
+    }) } },
+    rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 400 } }) } }
+  };
+}
+
+test('the background watch sets the badge and notifies once per (account, request block) without an unlocked vault (H04a)', async () => {
+  const alarms = [];
+  const alarmListeners = [];
+  const badge = [];
+  const notified = [];
+  globalThis.chrome.alarms = {
+    get: async (name) => alarms.find((alarm) => alarm.name === name),
+    create: async (name, info) => { alarms.push({ name, ...info }); },
+    onAlarm: { addListener: (listener) => alarmListeners.push(listener) }
+  };
+  globalThis.chrome.action = {
+    setBadgeText: async ({ text }) => badge.push(text),
+    setBadgeBackgroundColor: async () => undefined,
+    setTitle: async () => undefined
+  };
+  globalThis.chrome.notifications = {
+    create: async (id, options) => notified.push({ id, options }),
+    clear: async () => undefined,
+    onClicked: { addListener() {} }
+  };
+
+  bg.installPqcWatch();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(alarms.length, 1);
+  assert.equal(alarms[0].name, bg.PQC_WATCH_ALARM);
+  assert.equal(alarms[0].periodInMinutes, bg.PQC_WATCH_PERIOD_MINUTES);
+  bg.installPqcWatch();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(alarms.length, 1, 'a service-worker restart does not reset the running alarm');
+
+  const state = { pending: {}, queries: 0 };
+  bg.setPqcApiSource(async () => alertsApi(state));
+  bg.lockVault();
+  const [first, second] = accounts;
+
+  state.pending[second.accountId] = 500;
+  for (const listener of alarmListeners) listener({ name: 'something.else' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.queries, 0, 'other alarms are ignored');
+  alarmListeners[0]({ name: bg.PQC_WATCH_ALARM });
+  while (notified.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(badge.at(-1), '!');
+  assert.equal(notified.length, 1);
+  assert.match(notified[0].options.message, /Second: the post-quantum key will be removed from block 500/);
+
+  await bg.runPqcWatch();
+  await bg.runPqcWatch();
+  assert.equal(state.queries, 3, 'the watch never uses the dashboard cache');
+  assert.equal(notified.length, 1, 'same request: no second notification');
+
+  state.pending[first.accountId] = 700;
+  await bg.runPqcWatch();
+  assert.equal(notified.length, 2, 'a request on another account notifies');
+
+  delete state.pending[second.accountId];
+  await bg.runPqcWatch();
+  assert.equal(badge.at(-1), '!', 'one request still pending');
+  state.pending[second.accountId] = 900;
+  await bg.runPqcWatch();
+  assert.equal(notified.length, 3, 'a new request (other block) notifies again');
+
+  state.pending = {};
+  const result = await bg.runPqcWatch();
+  assert.deepEqual(result.alerts, []);
+  assert.equal(badge.at(-1), '', 'badge cleared');
+
+  // A chain without the pallet clears the badge and notifies nothing.
+  bg.setPqcApiSource(async () => ({ query: {}, rpc: { chain: {} } }));
+  assert.equal((await bg.runPqcWatch()).supported, false);
+  assert.equal(badge.at(-1), '');
+  assert.equal(notified.length, 3);
+  await bg.unlockVault(PASSWORD);
+});
+
+test('without chrome.alarms, action and notifications (web and Android build) the watch is skipped', async () => {
+  delete globalThis.chrome.alarms;
+  delete globalThis.chrome.action;
+  delete globalThis.chrome.notifications;
+  assert.doesNotThrow(() => bg.installPqcWatch());
+  await bg.reportPqcAlerts({ supported: true, bestNumber: 1, alerts: [{ id: 'a', accountId: '0x00', name: 'A', pendingUnbind: 5 }] });
+});
+
+test('pre-bind rights: proxies, asset roles and approvals of the account are found (H05)', async () => {
+  const who = accounts[0].accountId;
+  const other = `0x${'33'.repeat(32)}`;
+  const account = (hex) => ({ toHex: () => hex });
+  const assets = [
+    [{ args: [{ toString: () => '7' }] }, { isSome: true, unwrap: () => ({ owner: account(who), admin: account(other), issuer: account(who), freezer: account(other) }) }],
+    [{ args: [{ toString: () => '8' }] }, { isSome: true, unwrap: () => ({ owner: account(other), admin: account(other), issuer: account(other), freezer: account(other) }) }]
+  ];
+  const api = { query: {
+    proxy: { proxies: async () => [[{}, {}], 0] },
+    assets: {
+      asset: { keys: async () => assets.map(([key]) => key), entries: async () => assets },
+      approvals: { entries: async (assetId, owner) => (assetId === 8 && owner === who ? [[{ args: [8, owner, account(other)] }, {}]] : []) }
+    }
+  } };
+  bg.setPqcApiSource(async () => api);
+  assert.deepEqual(await bg.pqcPreBindRights(accounts[0].id), {
+    proxies: 2,
+    assetRoles: [{ assetId: 7, roles: ['owner', 'issuer'] }],
+    approvals: [{ assetId: 8, delegate: other }]
+  });
+  bg.setPqcApiSource(async () => ({ query: {} }));
+  assert.deepEqual(await bg.pqcPreBindRights(accounts[0].id), { proxies: null, assetRoles: null, approvals: null }, 'not checked without the pallets');
+});
+
+test('a stored PQC phrase cannot be imported as an account phrase or private key (M07.2)', async () => {
+  const phrase = 'abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware';
+  const account = accounts[1];
+  await bg.storeSecret(`pqc.${account.id}`, account.accountId, JSON.stringify({ v: 1, phrase, index: 0 }));
+  await assert.rejects(bg.assertNotPqcPrivateKey(`0x${'000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'}`), /entropy of a post-quantum phrase/);
+  await assert.rejects(bg.assertNotPqcPhrase(phrase.toUpperCase()), /post-quantum phrase/);
+  await bg.assertNotPqcPrivateKey(`0x${'44'.repeat(32)}`);
+});
+
+test('the extension manifest grants alarms and notifications for the background watch', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../public/manifest.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.permissions.includes('alarms'));
+  assert.ok(manifest.permissions.includes('notifications'));
+});

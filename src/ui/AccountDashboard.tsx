@@ -216,7 +216,8 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
           <p>{PQC_RECOVERY_ADVICE}</p>
         </div>
       ) : null}
-      {pqcAlertError && pqcAlerts?.supported && (
+      {/* Shown whenever the check fails, also when the very first one fails; hidden only on a chain known to have no PQC. */}
+      {pqcAlertError && pqcAlerts?.supported !== false && (
         <p className="form-error" role="alert">Post-quantum recovery requests could not be checked: {pqcAlertError} <button className="text-button" type="button" onClick={() => setPqcAlertCheck((n) => n + 1)}>Retry</button></p>
       )}
 

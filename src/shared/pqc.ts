@@ -33,12 +33,29 @@ export type PqcStatus =
 export interface PqcAlerts {
   supported: boolean;
   bestNumber: number | null;
-  alerts: Array<{ id: string; name: string; pendingUnbind: number }>;
+  alerts: Array<{ id: string; accountId: string; name: string; pendingUnbind: number }>;
 }
 
 /** What to do about a recovery request the owner did not make (finding H04c). */
 export const PQC_RECOVERY_ADVICE = 'If you did not request this, someone has your account phrase. Cancel the request with the post-quantum key. '
   + 'If you then move your funds, first create a new account, send it a small amount, bind a post-quantum key there and wait until the binding is finalized; only then move the funds.';
+
+/**
+ * Rights over the account created before binding that stay classical (finding H05). `null`: not checked (the
+ * pallet is missing or there are too many assets to scan). Pending multisig operations cannot be found from the
+ * signatory's side and are only covered by the notice.
+ */
+export interface PqcPreBindRights {
+  proxies: number | null;
+  assetRoles: Array<{ assetId: number; roles: string[] }> | null;
+  approvals: Array<{ assetId: number; delegate: string }> | null;
+}
+
+/** What binding does not cover, shown before every binding (finding H05, spec section 6). */
+export const PQC_PRE_BIND_NOTICE = 'Binding protects only transactions this account signs from now on. Rights given earlier stay classical: '
+  + 'asset approvals (allowances) to other accounts, asset roles held by this account (owner, admin, issuer, freezer), '
+  + 'proxies of this account and multisig operations it already approved. Whoever holds those rights can still use them with a classical signature. '
+  + 'Revoke the ones you do not need before you bind (cancel approvals, hand over or drop roles, remove proxies, cancel pending multisig operations).';
 
 export interface PqcBackupChallenge {
   creationId: string;
@@ -61,13 +78,15 @@ export type PqcRequest =
   | { type: 'pqc.bind'; request: { id: string; creationId: string; words: string[] } }
   | { type: 'pqc.bindStored'; request: { id: string } }
   | { type: 'pqc.import'; request: { id: string; phrase: string } }
-  | { type: 'pqc.rotate'; request: { id: string; mode: { kind: 'nextIndex' } | { kind: 'newPhrase'; creationId: string; words: string[] } } }
-  | { type: 'pqc.unbind'; request: { id: string } }
+  /** `password` is required for a rotation to the next index. */
+  | { type: 'pqc.rotate'; request: { id: string; mode: { kind: 'nextIndex' } | { kind: 'newPhrase'; creationId: string; words: string[] }; password?: string } }
+  | { type: 'pqc.unbind'; request: { id: string; password: string } }
   | { type: 'pqc.requestUnbind'; request: { id: string } }
   | { type: 'pqc.cancelUnbind'; request: { id: string } }
-  | { type: 'pqc.finishUnbind'; request: { id: string } }
-  | { type: 'pqc.setRecoveryAllowed'; request: { id: string; allowed: boolean } }
+  | { type: 'pqc.finishUnbind'; request: { id: string; password: string } }
+  | { type: 'pqc.setRecoveryAllowed'; request: { id: string; allowed: boolean; password: string } }
   | { type: 'pqc.allowLegacyDowngrade'; request: { id: string } }
-  | { type: 'pqc.alerts' };
+  | { type: 'pqc.alerts' }
+  | { type: 'pqc.preBindRights'; request: { id: string } };
 
 export type PqcResponse<T> = { ok: true; data: T } | { ok: false; error: string };

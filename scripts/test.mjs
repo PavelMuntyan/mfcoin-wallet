@@ -21,7 +21,8 @@ try {
       'src/pqc/derive.ts',
       'src/pqc/mldsa.ts',
       'src/pqc/chain.ts',
-      'tests/dapp-test-api.ts'
+      'tests/dapp-test-api.ts',
+      'tests/pqc-background-entry.ts'
     ],
     outdir: output,
     entryNames: '[name]',

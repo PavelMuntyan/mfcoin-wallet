@@ -118,19 +118,19 @@ export async function createVault(password: string): Promise<void> {
   scheduleLock();
 }
 
-export async function unlockVault(password: string): Promise<void> {
+/** Checks the password against the vault, with the same throttle after repeated failures; returns the key. */
+async function checkPassword(password: string): Promise<CryptoKey> {
   const delay = unlockNotBefore - Date.now();
   if (delay > 0) throw new Error(`Too many incorrect attempts. Try again in ${Math.ceil(delay / 1000)} seconds`);
   const meta = await storageGet<VaultMeta>(VAULT_META_KEY);
   if (!meta) throw new Error('Create a password first');
 
-  const key = await deriveKey(password, fromBase64(meta.salt));
+  const key = await deriveKey(typeof password === 'string' ? password : '', fromBase64(meta.salt));
   try {
     await decrypt({ ciphertext: meta.verifier, iv: meta.iv }, key);
-    vaultKey = key;
     failedUnlocks = 0;
     unlockNotBefore = 0;
-    scheduleLock();
+    return key;
   } catch {
     failedUnlocks += 1;
     if (failedUnlocks >= 5) {
@@ -138,6 +138,21 @@ export async function unlockVault(password: string): Promise<void> {
     }
     throw new Error('Incorrect password');
   }
+}
+
+export async function unlockVault(password: string): Promise<void> {
+  vaultKey = await checkPassword(password);
+  scheduleLock();
+}
+
+/**
+ * Re-entry of the wallet password for an action that removes or weakens protection. Refuses when the vault is
+ * locked or the password is wrong; does not unlock the vault.
+ */
+export async function verifyPassword(password: string): Promise<void> {
+  if (!vaultKey) throw new Error('Wallet is locked');
+  await checkPassword(password);
+  scheduleLock();
 }
 
 export async function storeSecret(id: string, accountId: string, secret: string): Promise<void> {

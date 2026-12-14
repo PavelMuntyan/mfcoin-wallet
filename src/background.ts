@@ -7,7 +7,8 @@ import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetO
 import { createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 import type { PqcRequest, PqcResponse } from './shared/pqc';
-import { allowPqcLegacyDowngrade, assertNotPqcPhrase, assertNotPqcPrivateKey, bindPqcKey, bindStoredPqcKey, cancelPqcUnbind, createPqcBackup, deletePqcSecret, discardPqcBackup, finishPqcUnbind, importPqcPhrase, pqcAlerts, pqcStatus, requestPqcUnbind, rotatePqcKey, setPqcRecoveryAllowed, unbindPqcKey } from './background/pqc';
+import { installPqcWatch, reportPqcAlerts } from './background/pqc-watch';
+import { allowPqcLegacyDowngrade, assertNotPqcPhrase, assertNotPqcPrivateKey, bindPqcKey, bindStoredPqcKey, cancelPqcUnbind, createPqcBackup, deletePqcSecret, discardPqcBackup, finishPqcUnbind, importPqcPhrase, pqcAlerts, pqcPreBindRights, pqcStatus, requestPqcUnbind, rotatePqcKey, setPqcRecoveryAllowed, unbindPqcKey } from './background/pqc';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
   try {
@@ -127,14 +128,20 @@ async function handlePqc(request: PqcRequest): Promise<PqcResponse<unknown>> {
       case 'pqc.bind': data = await bindPqcKey(request.request.id, request.request.creationId, request.request.words); break;
       case 'pqc.bindStored': data = await bindStoredPqcKey(request.request.id); break;
       case 'pqc.import': data = await importPqcPhrase(request.request.id, request.request.phrase); break;
-      case 'pqc.rotate': data = await rotatePqcKey(request.request.id, request.request.mode); break;
-      case 'pqc.unbind': data = await unbindPqcKey(request.request.id); break;
+      case 'pqc.rotate': data = await rotatePqcKey(request.request.id, request.request.mode, request.request.password); break;
+      case 'pqc.unbind': data = await unbindPqcKey(request.request.id, request.request.password); break;
       case 'pqc.requestUnbind': data = await requestPqcUnbind(request.request.id); break;
       case 'pqc.cancelUnbind': data = await cancelPqcUnbind(request.request.id); break;
-      case 'pqc.finishUnbind': data = await finishPqcUnbind(request.request.id); break;
-      case 'pqc.setRecoveryAllowed': data = await setPqcRecoveryAllowed(request.request.id, request.request.allowed); break;
+      case 'pqc.finishUnbind': data = await finishPqcUnbind(request.request.id, request.request.password); break;
+      case 'pqc.setRecoveryAllowed': data = await setPqcRecoveryAllowed(request.request.id, request.request.allowed, request.request.password); break;
       case 'pqc.allowLegacyDowngrade': data = await allowPqcLegacyDowngrade(request.request.id); break;
-      case 'pqc.alerts': data = await pqcAlerts(); break;
+      case 'pqc.alerts': {
+        const alerts = await pqcAlerts();
+        await reportPqcAlerts(alerts).catch(() => undefined);
+        data = alerts;
+        break;
+      }
+      case 'pqc.preBindRights': data = await pqcPreBindRights(request.request.id); break;
       default: throw new Error('Unsupported post-quantum request');
     }
     return { ok: true, data };
@@ -191,3 +198,5 @@ chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | D
   }
   return true;
 });
+
+installPqcWatch();

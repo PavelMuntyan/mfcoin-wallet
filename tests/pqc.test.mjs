@@ -149,6 +149,8 @@ test('a pending rotation is promoted only when the chain shows its key (M04.3)',
   assert.equal(chain.rotationOutcome('0xother', '0xold', '0xnew', 101, 100), 'keep', 'an unknown key never drops the pending one');
 });
 
+// Behavioral tests of the background logic (M04.2, M07.2, M07.3, L01, H04a, H05) are in pqc-background.test.mjs.
+// What is left here is wiring and UI, which have no test harness.
 test('wallet source: PQC guards stay in place', () => {
   const pqc = readFileSync(new URL('../src/background/pqc.ts', import.meta.url), 'utf8');
   const panel = readFileSync(new URL('../src/ui/PqcPanel.tsx', import.meta.url), 'utf8');
@@ -156,11 +158,9 @@ test('wallet source: PQC guards stay in place', () => {
   const background = readFileSync(new URL('../src/background.ts', import.meta.url), 'utf8');
   const withAccount = pqc.slice(pqc.indexOf('async function withAccount'), pqc.indexOf('async function bindProof'));
   assert.match(withAccount, /hasPendingTransaction\(id, account\.accountId\)/, 'M07.3: one pending transaction per account');
-  assert.match(pqc.slice(pqc.indexOf('async function eraAt'), pqc.indexOf('async function signHybridWith')), /getFinalizedHead\(\)/, 'L01');
   assert.match(pqc, /stored\.index \+ 1 > PQC_GAP_LIMIT/, 'rotation stays inside the restore gap limit');
   const rotate = pqc.slice(pqc.indexOf('export async function rotatePqcKey'), pqc.indexOf('async function hybridAction'));
   assert.ok(rotate.indexOf('pendingRotation:') < rotate.indexOf('await submit('), 'the next key is stored before the rotation is sent');
-  assert.match(pqc, /if \(\(await readStored\(account\)\)\?\.expectHybrid\) throw new Error\(LEGACY_DOWNGRADE_ERROR\)/, 'M04.2');
   assert.match(pqc, /await historySink\(entry\)/, 'PQC actions are recorded in history');
   assert.match(background, /assertNotPqcPrivateKey\(request\.request\.privateKey\)/, 'M07.2');
   assert.ok(!panel.includes('setStatus({ supported: false })'), 'H04a: a status error never hides the panel');
@@ -168,6 +168,15 @@ test('wallet source: PQC guards stay in place', () => {
   assert.ok(!panel.includes('move your funds to a new account'), 'H04c');
   assert.match(panel, /PQC_RECOVERY_ADVICE/);
   assert.ok(!/onClick=\{\(\) => run\(\(\) => sendPqcRequest\(\{ type: 'pqc\.(unbind|rotate|finishUnbind|setRecoveryAllowed)'/.test(panel), 'M07.3: destructive actions need a confirmation step');
+  for (const type of ['unbind', 'finishUnbind', 'setRecoveryAllowed']) {
+    assert.match(background, new RegExp(`case 'pqc\\.${type}': data = await \\w+\\([^)]*request\\.request\\.password\\)`), `M07.3: pqc.${type} passes the password to the background check`);
+  }
+  assert.match(background, /case 'pqc\.rotate': data = await rotatePqcKey\([^)]*request\.request\.password\)/, 'M07.3: pqc.rotate passes the password');
+  assert.equal((panel.match(/needsPassword: true/g) || []).length, 5, 'M07.3: rotate, unbind, finish recovery and both recovery switches ask for the password');
+  assert.match(panel, /type="password"/);
+  assert.match(background, /installPqcWatch\(\)/, 'H04a: the background watch is installed');
+  assert.match(panel, /\{preBindNotice\}[\s\S]*\{preBindNotice\}/, 'H05: the notice is shown on both binding paths');
+  assert.match(dashboard, /pqcAlertError && pqcAlerts\?\.supported !== false/, 'H04b: the first failed check shows its error');
   assert.match(dashboard, /type: 'pqc\.alerts'/, 'H04b: every account is checked');
   assert.match(dashboard, /Recovery pending/);
 });

@@ -12,13 +12,13 @@ import { blake2AsHex } from '@polkadot/util-crypto';
 import { waitReady } from '@polkadot/wasm-crypto';
 import type { PublicAccount } from '../shared/accounts';
 import type { HistoryEntry } from '../shared/chain';
-import type { PqcActionResult, PqcAlerts, PqcBackupChallenge, PqcStatus } from '../shared/pqc';
+import type { PqcActionResult, PqcAlerts, PqcBackupChallenge, PqcPreBindRights, PqcStatus } from '../shared/pqc';
 import { assertWalletNetwork } from '../shared/network';
 import { getPqcState, pendingUnbinds, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, rotationOutcome, type PqcState } from '../pqc/chain';
 import { assertUsableEntropy, generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
 import { ML_DSA_65_SIGNATURE_BYTES, publicKeyAt as wasmPublicKeyAt, signAt as wasmSignAt } from '../pqc/mldsa';
 import { getAccountById, getState } from './accounts';
-import { deleteSecret, readSecret, storeSecret } from './vault';
+import { deleteSecret, readSecret, storeSecret, verifyPassword } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { callHashOf } from './reconcile';
 
@@ -249,21 +249,66 @@ let alertsCache: { key: string; at: number; value: PqcAlerts } | undefined;
  * Recovery requests pending on any account of the wallet, watch-only included (finding H04b). One batched
  * storage query and one header per call; repeated calls within ten seconds reuse the answer.
  */
-export async function pqcAlerts(): Promise<PqcAlerts> {
+export async function pqcAlerts(fresh = false): Promise<PqcAlerts> {
   const accounts = (await getState()).accounts;
   const key = accounts.map((account) => account.accountId).join(',');
-  if (alertsCache && alertsCache.key === key && Date.now() - alertsCache.at < ALERTS_TTL_MS) return alertsCache.value;
+  if (!fresh && alertsCache && alertsCache.key === key && Date.now() - alertsCache.at < ALERTS_TTL_MS) return alertsCache.value;
   const api = await apiSource();
   let value: PqcAlerts;
   if (!(api as unknown as { query: Record<string, Record<string, unknown> | undefined> }).query.pqcKeys?.pendingUnbind) {
     value = { supported: false, bestNumber: null, alerts: [] };
   } else {
     const [pending, header] = await Promise.all([pendingUnbinds(api, accounts.map((account) => account.accountId)), api.rpc.chain.getHeader()]);
-    const alerts = accounts.flatMap((account, i) => pending[i] === null || pending[i] === undefined ? [] : [{ id: account.id, name: account.name, pendingUnbind: pending[i]! }]);
+    const alerts = accounts.flatMap((account, i) => pending[i] === null || pending[i] === undefined ? [] : [{ id: account.id, accountId: account.accountId, name: account.name, pendingUnbind: pending[i]! }]);
     value = { supported: true, bestNumber: header.number.toNumber(), alerts };
   }
   alertsCache = { key, at: Date.now(), value };
   return value;
+}
+
+const PRE_BIND_ASSET_SCAN_LIMIT = 100;
+
+/**
+ * Rights over the account that a binding does not cover (finding H05): proxies it delegated, asset roles it holds
+ * and asset approvals it gave. Proxies are one keyed read; roles and approvals need a scan of the asset list, done
+ * only while it has at most PRE_BIND_ASSET_SCAN_LIMIT assets. Multisig operations are keyed by the multisig
+ * account, not the signatory, and are not searched.
+ */
+export async function pqcPreBindRights(id: string): Promise<PqcPreBindRights> {
+  const account = await getAccountById(id);
+  if (!account) throw new Error('Account not found');
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const query = (await apiSource()).query as Record<string, Record<string, any> | undefined>;
+  const who = account.accountId;
+  let proxies: number | null = null;
+  if (query.proxy?.proxies) {
+    const [definitions] = await query.proxy.proxies(who);
+    proxies = definitions.length;
+  }
+  let assetRoles: PqcPreBindRights['assetRoles'] = null;
+  let approvals: PqcPreBindRights['approvals'] = null;
+  if (query.assets?.asset?.keys) {
+    const keys = await query.assets.asset.keys();
+    if (keys.length <= PRE_BIND_ASSET_SCAN_LIMIT) {
+      const entries: Array<[any, any]> = await query.assets.asset.entries();
+      assetRoles = [];
+      const assetIds: number[] = [];
+      for (const [key, value] of entries) {
+        const assetId = Number(key.args[0].toString());
+        assetIds.push(assetId);
+        if (!value.isSome) continue;
+        const details = value.unwrap();
+        const roles = (['owner', 'admin', 'issuer', 'freezer'] as const).filter((role) => details[role]?.toHex() === who);
+        if (roles.length) assetRoles.push({ assetId, roles: [...roles] });
+      }
+      if (query.assets.approvals?.entries) {
+        const perAsset: Array<Array<[any, unknown]>> = await Promise.all(assetIds.map((assetId) => query.assets!.approvals.entries(assetId, who)));
+        approvals = perAsset.flatMap((found, i) => found.map(([key]) => ({ assetId: assetIds[i]!, delegate: key.args[2].toHex() as string })));
+      }
+    }
+  }
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  return { proxies, assetRoles, approvals };
 }
 
 // ---- Backup (11.4 section 5) ----
@@ -333,7 +378,7 @@ export async function importPqcPhrase(id: string, phrase: string): Promise<PqcSt
 
 type Pair = Awaited<ReturnType<typeof sr25519Pair>>;
 
-async function eraAt(api: ApiPromise, blockHash?: string) {
+export async function eraAt(api: ApiPromise, blockHash?: string) {
   // Like polkadot.js for legacy transactions: the era starts at the finalized head, so a reorg cannot void it.
   const hash = blockHash ?? (await api.rpc.chain.getFinalizedHead()).toHex();
   const header = await api.rpc.chain.getHeader(hash);
@@ -543,7 +588,10 @@ export async function bindStoredPqcKey(id: string): Promise<PqcActionResult> {
  * stored as a pending rotation before sending; the wallet switches to it once the chain shows it, here or on a
  * later status read.
  */
-export async function rotatePqcKey(id: string, mode: { kind: 'nextIndex' } | { kind: 'newPhrase'; creationId: string; words: string[] }): Promise<PqcActionResult> {
+export async function rotatePqcKey(id: string, mode: { kind: 'nextIndex' } | { kind: 'newPhrase'; creationId: string; words: string[] }, password?: string): Promise<PqcActionResult> {
+  // Rotation to the next index has no backup step, so it needs the wallet password again (finding M07.3); a
+  // rotation to a new phrase is confirmed by the backup words.
+  if (mode.kind === 'nextIndex') await verifyPassword(password ?? '');
   return withAccount(id, async ({ api, account, pair, chain }) => {
     if (!chain.supported || chain.state !== 'hybrid') throw new Error('This account has no post-quantum key to rotate');
     const { stored } = await syncStored(api, account, chain);
@@ -613,11 +661,22 @@ async function recoveryAction(id: string, name: 'requestUnbind' | 'finishUnbind'
   });
 }
 
-export const unbindPqcKey = (id: string) => hybridAction(id, 'unbindPqcKey');
+// Removing the key, finishing a recovery and switching recovery on or off weaken or remove the protection:
+// the wallet password is checked here, in the background, before anything is signed (finding M07.3).
+export async function unbindPqcKey(id: string, password: string): Promise<PqcActionResult> {
+  await verifyPassword(password);
+  return hybridAction(id, 'unbindPqcKey');
+}
 export const cancelPqcUnbind = (id: string) => hybridAction(id, 'cancelUnbind');
-export const setPqcRecoveryAllowed = (id: string, allowed: boolean) => hybridAction(id, 'setRecoveryAllowed', allowed);
+export async function setPqcRecoveryAllowed(id: string, allowed: boolean, password: string): Promise<PqcActionResult> {
+  await verifyPassword(password);
+  return hybridAction(id, 'setRecoveryAllowed', allowed);
+}
 export const requestPqcUnbind = (id: string) => recoveryAction(id, 'requestUnbind');
-export const finishPqcUnbind = (id: string) => recoveryAction(id, 'finishUnbind');
+export async function finishPqcUnbind(id: string, password: string): Promise<PqcActionResult> {
+  await verifyPassword(password);
+  return recoveryAction(id, 'finishUnbind');
+}
 
 /**
  * The user's explicit confirmation that this account signs with the account phrase alone although the wallet
