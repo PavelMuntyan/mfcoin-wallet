@@ -167,11 +167,17 @@ export default function PqcPanel({ account }: Props) {
         if (rights.proxies) found.push(`${rights.proxies} prox${rights.proxies === 1 ? 'y' : 'ies'} of this account`);
         for (const role of rights.assetRoles || []) found.push(`asset #${role.assetId}: ${role.roles.join(', ')}`);
         for (const approval of rights.approvals || []) found.push(`asset #${approval.assetId}: approval to ${fingerprint(approval.delegate)}`);
-        const unchecked = [rights.proxies === null && 'proxies', rights.assetRoles === null && 'asset roles', rights.approvals === null && 'asset approvals'].filter(Boolean);
+        for (const operation of rights.multisigApprovals || []) found.push(`pending multisig operation ${fingerprint(operation.callHash)} of ${fingerprint(operation.multisig)}, approved by this account (${operation.approvals} approval${operation.approvals === 1 ? '' : 's'} so far)`);
+        const unchecked = [rights.proxies === null && 'proxies', rights.assetRoles === null && 'asset roles', rights.approvals === null && 'asset approvals', rights.multisigApprovals === null && 'multisig operations'].filter(Boolean);
+        const partial = [
+          rights.assetScan && !rights.assetScan.complete && `asset roles (first ${rights.assetScan.checked} assets checked)`,
+          rights.approvalScan && !rights.approvalScan.complete && `asset approvals (first ${rights.approvalScan.checked} approvals checked)`,
+          rights.multisigScan && !rights.multisigScan.complete && `multisig operations (first ${rights.multisigScan.checked} operations checked)`
+        ].filter(Boolean);
         return (
           <>
-            {found.length ? <><p><strong>Found on chain for this account:</strong></p><ul>{found.map((line) => <li key={line}>{line}</li>)}</ul></> : <p>No proxies, asset roles or asset approvals of this account were found on chain.</p>}
-            <p className="watch-note">Pending multisig operations this account approved cannot be looked up from here; check them yourself.{unchecked.length ? ` Not checked on this network: ${unchecked.join(', ')}.` : ''}</p>
+            {found.length ? <><p><strong>Found on chain for this account:</strong></p><ul>{found.map((line) => <li key={line}>{line}</li>)}</ul></> : <p>No proxies, asset roles, asset approvals or pending multisig approvals of this account were found on chain.</p>}
+            {(unchecked.length > 0 || partial.length > 0) && <p className="watch-note">{unchecked.length ? `Not checked on this network: ${unchecked.join(', ')}. ` : ''}{partial.length ? `Not fully checked: ${partial.join('; ')}; check the rest yourself.` : ''}</p>}
           </>
         );
       })()}

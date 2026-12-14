@@ -40,15 +40,26 @@ export interface PqcAlerts {
 export const PQC_RECOVERY_ADVICE = 'If you did not request this, someone has your account phrase. Cancel the request with the post-quantum key. '
   + 'If you then move your funds, first create a new account, send it a small amount, bind a post-quantum key there and wait until the binding is finalized; only then move the funds.';
 
+/** How far a paged storage scan went: `complete: false` means the wallet's upper bound stopped it after `checked` entries. */
+export interface PqcScanCoverage {
+  checked: number;
+  complete: boolean;
+}
+
 /**
- * Rights over the account created before binding that stay classical (finding H05). `null`: not checked (the
- * pallet is missing or there are too many assets to scan). Pending multisig operations cannot be found from the
- * signatory's side and are only covered by the notice.
+ * Rights over the account created before binding that stay classical (finding H05, review gap N6). A list is `null`
+ * when the pallet is missing on this network. The asset, approval and multisig maps are read in pages up to a
+ * bound; if the bound is hit the lists hold what was found and the matching scan reports `complete: false`.
  */
 export interface PqcPreBindRights {
   proxies: number | null;
   assetRoles: Array<{ assetId: number; roles: string[] }> | null;
   approvals: Array<{ assetId: number; delegate: string }> | null;
+  /** Pending multisig operations this account approved (it is in their `approvals` list). */
+  multisigApprovals: Array<{ multisig: string; callHash: string; approvals: number }> | null;
+  assetScan: PqcScanCoverage | null;
+  approvalScan: PqcScanCoverage | null;
+  multisigScan: PqcScanCoverage | null;
 }
 
 /** What binding does not cover, shown before every binding (finding H05, spec section 6). */

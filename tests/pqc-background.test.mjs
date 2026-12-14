@@ -244,29 +244,78 @@ test('without chrome.alarms, action and notifications (web and Android build) th
   await bg.reportPqcAlerts({ supported: true, bestNumber: 1, alerts: [{ id: 'a', accountId: '0x00', name: 'A', pendingUnbind: 5 }] });
 });
 
-test('pre-bind rights: proxies, asset roles and approvals of the account are found (H05)', async () => {
+// A storage map with paged reads, like api.query.x.y.entriesPaged / keysPaged.
+function pagedMap(entries, pageCalls = []) {
+  const keyHex = (i) => `0x${i.toString(16).padStart(8, '0')}`;
+  const withKeys = entries.map(([key, value], i) => [{ ...key, toHex: () => keyHex(i) }, value]);
+  const page = ({ pageSize, startKey }) => {
+    pageCalls.push(pageSize);
+    const from = startKey === undefined ? 0 : withKeys.findIndex(([key]) => key.toHex() === startKey) + 1;
+    return withKeys.slice(from, from + pageSize);
+  };
+  return {
+    entriesPaged: async (options) => page(options),
+    keysPaged: async (options) => page(options).map(([key]) => key)
+  };
+}
+
+test('pre-bind rights: proxies, asset roles, approvals and multisig approvals are found, by bytes and in pages (H05, N6)', async () => {
   const who = accounts[0].accountId;
   const other = `0x${'33'.repeat(32)}`;
-  const account = (hex) => ({ toHex: () => hex });
-  const assets = [
-    [{ args: [{ toString: () => '7' }] }, { isSome: true, unwrap: () => ({ owner: account(who), admin: account(other), issuer: account(who), freezer: account(other) }) }],
-    [{ args: [{ toString: () => '8' }] }, { isSome: true, unwrap: () => ({ owner: account(other), admin: account(other), issuer: account(other), freezer: account(other) }) }]
+  // Chain values as bytes; the hex form is upper case so a string comparison with the stored id would miss them.
+  const account = (hex) => ({ toU8a: () => Uint8Array.from(Buffer.from(hex.slice(2), 'hex')), toHex: () => `0x${hex.slice(2).toUpperCase()}` });
+  const key = (...args) => ({ args: args.map((arg) => (typeof arg === 'number' ? { toString: () => String(arg) } : arg)) });
+  const details = (owner, admin, issuer, freezer) => ({ isSome: true, unwrap: () => ({ owner: account(owner), admin: account(admin), issuer: account(issuer), freezer: account(freezer) }) });
+  // 1203 assets: more than the old limit of 100 and more than two pages; the roles sit on the last page.
+  const assets = Array.from({ length: 1200 }, (_, i) => [key(1000 + i), details(other, other, other, other)]);
+  assets.push([key(7), details(who, other, who, other)], [key(8), details(other, other, other, other)], [key(9), details(other, who, other, who)]);
+  const approvals = [[key(8, account(who), account(other)), {}], [key(8, account(other), account(who)), {}]];
+  const hash = (n) => ({ toHex: () => `0x${String(n).repeat(64)}` });
+  const multisigs = [
+    [key(account(other), hash(1)), { isSome: true, unwrap: () => ({ approvals: [account(other), account(who)] }) }],
+    [key(account(other), hash(2)), { isSome: true, unwrap: () => ({ approvals: [account(other)] }) }]
   ];
+  const assetPages = [];
   const api = { query: {
-    proxy: { proxies: async () => [[{}, {}], 0] },
-    assets: {
-      asset: { keys: async () => assets.map(([key]) => key), entries: async () => assets },
-      approvals: { entries: async (assetId, owner) => (assetId === 8 && owner === who ? [[{ args: [8, owner, account(other)] }, {}]] : []) }
-    }
+    proxy: { proxies: async (id) => (id === who ? [[{}, {}], 0] : [[], 0]) },
+    assets: { asset: pagedMap(assets, assetPages), approvals: pagedMap(approvals) },
+    multisig: { multisigs: pagedMap(multisigs) }
   } };
   bg.setPqcApiSource(async () => api);
   assert.deepEqual(await bg.pqcPreBindRights(accounts[0].id), {
     proxies: 2,
-    assetRoles: [{ assetId: 7, roles: ['owner', 'issuer'] }],
-    approvals: [{ assetId: 8, delegate: other }]
+    assetRoles: [{ assetId: 7, roles: ['owner', 'issuer'] }, { assetId: 9, roles: ['admin', 'freezer'] }],
+    approvals: [{ assetId: 8, delegate: other }],
+    multisigApprovals: [{ multisig: other, callHash: `0x${'1'.repeat(64)}`, approvals: 2 }],
+    assetScan: { checked: 1203, complete: true },
+    approvalScan: { checked: 2, complete: true },
+    multisigScan: { checked: 2, complete: true }
   });
+  assert.deepEqual(assetPages, [500, 500, 500], 'assets are read in pages of 500');
+
+  // The hard bound: the scan stops, keeps what it found and says how many entries it checked.
+  const many = Array.from({ length: bg.PRE_BIND_SCAN_LIMIT + 5 }, (_, i) => [key(i), i === 3 ? details(who, other, other, other) : details(other, other, other, other)]);
+  bg.setPqcApiSource(async () => ({ query: { assets: { asset: pagedMap(many) } } }));
+  const bounded = await bg.pqcPreBindRights(accounts[0].id);
+  assert.deepEqual(bounded.assetRoles, [{ assetId: 3, roles: ['owner'] }]);
+  assert.deepEqual(bounded.assetScan, { checked: bg.PRE_BIND_SCAN_LIMIT, complete: false });
+  // Exactly at the bound with nothing after it is complete.
+  bg.setPqcApiSource(async () => ({ query: { assets: { asset: pagedMap(many.slice(0, bg.PRE_BIND_SCAN_LIMIT)) } } }));
+  assert.deepEqual((await bg.pqcPreBindRights(accounts[0].id)).assetScan, { checked: bg.PRE_BIND_SCAN_LIMIT, complete: true });
+
   bg.setPqcApiSource(async () => ({ query: {} }));
-  assert.deepEqual(await bg.pqcPreBindRights(accounts[0].id), { proxies: null, assetRoles: null, approvals: null }, 'not checked without the pallets');
+  assert.deepEqual(await bg.pqcPreBindRights(accounts[0].id), { proxies: null, assetRoles: null, approvals: null, multisigApprovals: null, assetScan: null, approvalScan: null, multisigScan: null }, 'not checked without the pallets');
+});
+
+test('pre-bind rights compare account ids as bytes whatever form the wallet stored (N6)', async () => {
+  const hex = accounts[0].accountId;
+  const bytes = Buffer.from(hex.slice(2), 'hex');
+  const same = (value) => assert.ok(Buffer.from(bg.accountIdBytes(value)).equals(bytes), value);
+  same(hex);
+  same(hex.toUpperCase().replace('0X', '0x'));
+  same(accounts[0].address);
+  same(bg.encodeSs58(hex, 42));
+  assert.throws(() => bg.accountIdBytes('0x1234'));
 });
 
 test('a stored PQC phrase cannot be imported as an account phrase or private key (M07.2)', async () => {

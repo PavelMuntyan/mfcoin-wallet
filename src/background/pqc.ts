@@ -8,12 +8,13 @@ import type { ApiPromise } from '@polkadot/api';
 import type { SubmittableExtrinsic } from '@polkadot/api/types';
 import Keyring from '@polkadot/keyring';
 import { hexToU8a, u8aEq, u8aToHex } from '@polkadot/util';
-import { blake2AsHex } from '@polkadot/util-crypto';
+import { blake2AsHex, decodeAddress as decodeSs58 } from '@polkadot/util-crypto';
 import { waitReady } from '@polkadot/wasm-crypto';
 import type { PublicAccount } from '../shared/accounts';
 import type { HistoryEntry } from '../shared/chain';
 import type { PqcActionResult, PqcAlerts, PqcBackupChallenge, PqcPreBindRights, PqcStatus } from '../shared/pqc';
 import { assertWalletNetwork } from '../shared/network';
+import { decodeAddress as decodeMfcAddress } from '../lib/mfc-address.js';
 import { getPqcState, pendingUnbinds, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, rotationOutcome, type PqcState } from '../pqc/chain';
 import { assertUsableEntropy, generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
 import { ML_DSA_65_SIGNATURE_BYTES, publicKeyAt as wasmPublicKeyAt, signAt as wasmSignAt } from '../pqc/mldsa';
@@ -266,50 +267,129 @@ export async function pqcAlerts(fresh = false): Promise<PqcAlerts> {
   return value;
 }
 
-const PRE_BIND_ASSET_SCAN_LIMIT = 100;
+/** Entries read per storage page while looking for pre-bind rights. */
+export const PRE_BIND_PAGE_SIZE = 500;
+/** Hard bound per storage map; above it the result says how many entries were checked. */
+export const PRE_BIND_SCAN_LIMIT = 20_000;
 
 /**
- * Rights over the account that a binding does not cover (finding H05): proxies it delegated, asset roles it holds
- * and asset approvals it gave. Proxies are one keyed read; roles and approvals need a scan of the asset list, done
- * only while it has at most PRE_BIND_ASSET_SCAN_LIMIT assets. Multisig operations are keyed by the multisig
- * account, not the signatory, and are not searched.
+ * The 32 bytes of an account id in any form the wallet may hold: 0x hex (either case), an mfcx/tmfcx address or
+ * SS58. Chain values are compared as bytes, so the stored form does not matter (review gap N6).
+ */
+export function accountIdBytes(value: string): Uint8Array {
+  const text = value.trim();
+  let bytes: Uint8Array;
+  if (/^0x[0-9a-fA-F]{64}$/.test(text)) bytes = hexToU8a(text.toLowerCase());
+  else if (/^t?mfcx1/.test(text)) bytes = hexToU8a(decodeMfcAddress(text).accountId);
+  else bytes = decodeSs58(text);
+  if (bytes.length !== 32) throw new Error('Account id must be 32 bytes');
+  return bytes;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** Bytes of an AccountId codec from the chain (or of its hex form). */
+function chainAccountBytes(value: any): Uint8Array | undefined {
+  if (!value) return undefined;
+  if (typeof value.toU8a === 'function') {
+    const bytes: Uint8Array = value.toU8a();
+    if (bytes.length === 32) return bytes;
+  }
+  if (typeof value.toHex === 'function') {
+    const hex = String(value.toHex());
+    if (/^0x[0-9a-fA-F]{64}$/.test(hex)) return hexToU8a(hex.toLowerCase());
+  }
+  return undefined;
+}
+
+const sameAccount = (value: any, who: Uint8Array) => {
+  const bytes = chainAccountBytes(value);
+  return Boolean(bytes && u8aEq(bytes, who));
+};
+
+const optionValue = (value: any) => (value && typeof value.unwrap === 'function' && 'isSome' in value ? (value.isSome ? value.unwrap() : undefined) : value);
+
+/**
+ * Pages through a storage map (`entriesPaged`, or `keysPaged` when only keys are needed) up to
+ * PRE_BIND_SCAN_LIMIT entries. `complete` is false only when the bound stopped the scan.
+ */
+async function scanPaged(entry: Record<string, any>, keysOnly: boolean, visit: (key: any, value: any) => void): Promise<{ checked: number; complete: boolean }> {
+  const read = keysOnly ? entry.keysPaged : entry.entriesPaged;
+  let startKey: string | undefined;
+  let checked = 0;
+  while (checked < PRE_BIND_SCAN_LIMIT) {
+    const pageSize = Math.min(PRE_BIND_PAGE_SIZE, PRE_BIND_SCAN_LIMIT - checked);
+    const page: any[] = await read({ args: [], pageSize, ...(startKey ? { startKey } : {}) });
+    for (const item of page) {
+      if (keysOnly) visit(item, undefined);
+      else visit(item[0], item[1]);
+    }
+    checked += page.length;
+    if (page.length < pageSize) return { checked, complete: true };
+    const last = keysOnly ? page[page.length - 1] : page[page.length - 1][0];
+    const next = String(last.toHex());
+    if (next === startKey) return { checked, complete: true };
+    startKey = next;
+  }
+  // The bound was reached exactly at the end of the map: one more key means there is more.
+  const more: any[] = await read({ args: [], pageSize: 1, ...(startKey ? { startKey } : {}) });
+  return { checked, complete: more.length === 0 };
+}
+
+/**
+ * Rights over the account that a binding does not cover (finding H05, review gap N6): proxies it delegated, asset
+ * roles it holds, asset approvals it gave and pending multisig operations it approved. Proxies are one keyed read;
+ * the asset, approval and multisig maps are read in pages of PRE_BIND_PAGE_SIZE up to PRE_BIND_SCAN_LIMIT entries
+ * each. `null` means the pallet is missing; a scan stopped by the bound keeps what it found and reports
+ * `complete: false` with the number of entries checked.
  */
 export async function pqcPreBindRights(id: string): Promise<PqcPreBindRights> {
   const account = await getAccountById(id);
   if (!account) throw new Error('Account not found');
-  /* eslint-disable @typescript-eslint/no-explicit-any */
   const query = (await apiSource()).query as Record<string, Record<string, any> | undefined>;
-  const who = account.accountId;
+  const whoBytes = accountIdBytes(account.accountId);
+  const who = u8aToHex(whoBytes);
   let proxies: number | null = null;
   if (query.proxy?.proxies) {
     const [definitions] = await query.proxy.proxies(who);
     proxies = definitions.length;
   }
   let assetRoles: PqcPreBindRights['assetRoles'] = null;
-  let approvals: PqcPreBindRights['approvals'] = null;
-  if (query.assets?.asset?.keys) {
-    const keys = await query.assets.asset.keys();
-    if (keys.length <= PRE_BIND_ASSET_SCAN_LIMIT) {
-      const entries: Array<[any, any]> = await query.assets.asset.entries();
-      assetRoles = [];
-      const assetIds: number[] = [];
-      for (const [key, value] of entries) {
-        const assetId = Number(key.args[0].toString());
-        assetIds.push(assetId);
-        if (!value.isSome) continue;
-        const details = value.unwrap();
-        const roles = (['owner', 'admin', 'issuer', 'freezer'] as const).filter((role) => details[role]?.toHex() === who);
-        if (roles.length) assetRoles.push({ assetId, roles: [...roles] });
-      }
-      if (query.assets.approvals?.entries) {
-        const perAsset: Array<Array<[any, unknown]>> = await Promise.all(assetIds.map((assetId) => query.assets!.approvals.entries(assetId, who)));
-        approvals = perAsset.flatMap((found, i) => found.map(([key]) => ({ assetId: assetIds[i]!, delegate: key.args[2].toHex() as string })));
-      }
-    }
+  let assetScan: PqcPreBindRights['assetScan'] = null;
+  if (query.assets?.asset?.entriesPaged) {
+    const found: NonNullable<PqcPreBindRights['assetRoles']> = [];
+    assetScan = await scanPaged(query.assets.asset, false, (key, value) => {
+      const details = optionValue(value);
+      if (!details) return;
+      const roles = (['owner', 'admin', 'issuer', 'freezer'] as const).filter((role) => sameAccount(details[role], whoBytes));
+      if (roles.length) found.push({ assetId: Number(key.args[0].toString()), roles: [...roles] });
+    });
+    assetRoles = found;
   }
-  /* eslint-enable @typescript-eslint/no-explicit-any */
-  return { proxies, assetRoles, approvals };
+  let approvals: PqcPreBindRights['approvals'] = null;
+  let approvalScan: PqcPreBindRights['approvalScan'] = null;
+  if (query.assets?.approvals?.keysPaged) {
+    const found: NonNullable<PqcPreBindRights['approvals']> = [];
+    approvalScan = await scanPaged(query.assets.approvals, true, (key) => {
+      const [assetId, owner, delegate] = key.args;
+      if (sameAccount(owner, whoBytes)) found.push({ assetId: Number(assetId.toString()), delegate: u8aToHex(chainAccountBytes(delegate)) });
+    });
+    approvals = found;
+  }
+  let multisigApprovals: PqcPreBindRights['multisigApprovals'] = null;
+  let multisigScan: PqcPreBindRights['multisigScan'] = null;
+  if (query.multisig?.multisigs?.entriesPaged) {
+    const found: NonNullable<PqcPreBindRights['multisigApprovals']> = [];
+    multisigScan = await scanPaged(query.multisig.multisigs, false, (key, value) => {
+      const operation = optionValue(value);
+      const signed: any[] = operation?.approvals ? [...operation.approvals] : [];
+      if (!signed.some((approval) => sameAccount(approval, whoBytes))) return;
+      found.push({ multisig: u8aToHex(chainAccountBytes(key.args[0])), callHash: String(key.args[1].toHex()), approvals: signed.length });
+    });
+    multisigApprovals = found;
+  }
+  return { proxies, assetRoles, approvals, multisigApprovals, assetScan, approvalScan, multisigScan };
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 // ---- Backup (11.4 section 5) ----
 
