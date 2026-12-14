@@ -98,7 +98,8 @@ await build({ entryPoints: [join(root, 'tests/pqc-devnet-entry.ts')], outfile: j
 const w = await import(pathToFileURL(join(work, 'wallet.mjs')).href);
 w.setWasmLoader(async () => readFileSync(join(root, 'public/pqc/mldsa65-wallet.wasm')));
 
-await w.createVault('devnet password 1');
+const PASSWORD = 'devnet password 1';
+await w.createVault(PASSWORD);
 const accountPhrase = mnemonicGenerate(12);
 await w.importSeed('Devnet', accountPhrase);
 const account = (await w.getState()).accounts[0];
@@ -166,7 +167,8 @@ await rejects('the PQC phrase is refused as an account seed', (async () => { awa
 await rejects('a phrase that does not produce the bound key is refused', w.importPqcPhrase(id, pqcPhrase), /does not produce/);
 
 // Rotation to the next index, then restore from the phrase alone.
-const r1 = await w.rotatePqcKey(id, { kind: 'nextIndex' });
+await rejects('rotation to the next index needs the wallet password (M07)', w.rotatePqcKey(id, { kind: 'nextIndex' }, 'wrong password'), /Incorrect password/);
+const r1 = await w.rotatePqcKey(id, { kind: 'nextIndex' }, PASSWORD);
 s = await w.pqcStatus(id);
 check('rotate to index 1 (hybrid, old key)', r1.status === 'finalized' && s.matches === true && s.local.index === 1);
 await w.deletePqcSecret(id);
@@ -197,15 +199,15 @@ check('cancelUnbind (hybrid) clears it', x1.status === 'finalized' && s.pendingU
 const alerts1 = await w.pqcAlerts();
 check('1.1: no recovery alert after the cancel', alerts1.supported && alerts1.alerts.length === 0, JSON.stringify(alerts1.alerts));
 await rejects('1.1: a new request during the cooldown is refused', w.requestPqcUnbind(id), /cancelled recently/);
-const off = await w.setPqcRecoveryAllowed(id, false);
+const off = await w.setPqcRecoveryAllowed(id, false, PASSWORD);
 s = await w.pqcStatus(id);
 check('1.1: the owner switches recovery off (hybrid)', off.status === 'finalized' && s.recoveryDisabled === true, JSON.stringify({ status: off.status, disabled: s.recoveryDisabled }));
-const on = await w.setPqcRecoveryAllowed(id, true);
+const on = await w.setPqcRecoveryAllowed(id, true, PASSWORD);
 s = await w.pqcStatus(id);
 check('1.1: and back on', on.status === 'finalized' && s.recoveryDisabled === false);
 
 // Unbind with the PQC key, then bind the stored phrase again.
-const u1 = await w.unbindPqcKey(id);
+const u1 = await w.unbindPqcKey(id, PASSWORD);
 s = await w.pqcStatus(id);
 check('unbind (hybrid) returns the account to legacy', u1.status === 'finalized' && s.state === 'legacy' && s.local !== null);
 const b2 = await w.bindStoredPqcKey(id);
@@ -219,9 +221,9 @@ s = await w.pqcStatus(id);
 await new Promise((r) => setTimeout(r, 11000)); // alerts are cached for 10 s
 const alerts2 = await w.pqcAlerts();
 check('1.1: the wallet-wide alert shows the pending request', alerts2.alerts.some((x) => x.id === id && x.pendingUnbind === s.pendingUnbind), JSON.stringify(alerts2.alerts));
-await rejects('finish before the delay is refused', w.finishPqcUnbind(id), /can finish from block/);
+await rejects('finish before the delay is refused', w.finishPqcUnbind(id, PASSWORD), /can finish from block/);
 const ready = await waitFor(async () => (await best()) >= s.pendingUnbind, 180);
-const f2 = ready ? await w.finishPqcUnbind(id) : { status: 'timeout' };
+const f2 = ready ? await w.finishPqcUnbind(id, PASSWORD) : { status: 'timeout' };
 s = await w.pqcStatus(id);
 check('recovery finishes; the account is legacy', q2.status === 'finalized' && f2.status === 'finalized' && s.state === 'legacy');
 const t3 = await w.transfer(id, otherAddress, '1', legacyFee.toString());
