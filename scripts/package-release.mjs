@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -7,6 +7,7 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const network = process.env.MFCOIN_NETWORK || 'testnet';
 const archiveName = `mfcoin-wallet-chrome${network === 'mainnet' ? '-mainnet' : ''}-${version}.zip`;
 const archive = path.resolve(`dist/${archiveName}`);
+if (!existsSync('build/manifest.json')) throw new Error('build/ is missing: run npm run build first');
 mkdirSync('dist', { recursive: true });
 rmSync(archive, { force: true });
 const result = spawnSync('zip', ['-q', '-r', archive, '.'], { cwd: 'build', stdio: 'inherit' });
