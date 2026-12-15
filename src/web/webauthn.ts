@@ -83,6 +83,33 @@ function prfExtension(credential: PrfCredential | null): { enabled?: boolean; fi
   return { enabled: prf?.enabled, first: prf?.results?.first };
 }
 
+const PROVIDERS: Record<string, string> = {
+  'adce0002-35bc-c60a-648b-0b25f1f05503': 'Chrome profile on Mac',
+  'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4': 'Google Password Manager',
+  'fbfc3007-154e-4ecc-8c0b-6e020557d7bd': 'iCloud Keychain',
+  'dd4ec289-e01d-41c9-bb89-70fa845d4bf2': 'iCloud Keychain (managed)',
+  '00000000-0000-0000-0000-000000000000': 'unidentified provider'
+};
+
+function providerOf(credential: PrfCredential): string {
+  try {
+    const response = credential.response as unknown as { getAuthenticatorData?: () => ArrayBuffer };
+    if (typeof response?.getAuthenticatorData !== 'function') return 'unknown provider';
+    const data = new Uint8Array(response.getAuthenticatorData());
+    if (data.length < 53 || ((data[32] ?? 0) & 0x40) === 0) return 'unknown provider';
+    const hex = Array.from(data.slice(37, 53), byte => byte.toString(16).padStart(2, '0')).join('');
+    const aaguid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return PROVIDERS[aaguid] ?? `AAGUID ${aaguid}`;
+  } catch {
+    return 'unknown provider';
+  }
+}
+
+function prfDiagnostics(credential: PrfCredential, created: { enabled?: boolean; first?: ArrayBuffer }, asserted?: { enabled?: boolean; first?: ArrayBuffer }): string {
+  const state = (value?: { enabled?: boolean; first?: ArrayBuffer }) => value === undefined ? 'not requested' : value.first ? 'output' : value.enabled === undefined ? 'no PRF answer' : `enabled=${value.enabled}`;
+  return ` (details: ${providerOf(credential)}, ${(credential as unknown as { authenticatorAttachment?: string }).authenticatorAttachment ?? 'attachment unknown'}, creation: ${state(created)}, assertion: ${state(asserted)})`;
+}
+
 function prfBytes(credential: PrfCredential | null): Uint8Array {
   const value = prfExtension(credential).first;
   if (!value) throw new Error(PRF_UNSUPPORTED);
@@ -140,11 +167,12 @@ export async function enableWebAuthn(password: string): Promise<void> {
     // Many passkey providers (iCloud Keychain, Google Password Manager) only report
     // prf.enabled at creation and return the PRF output on the first assertion.
     let output = created.first;
-    if (!output) {
-      if (created.enabled === false) throw new Error(PRF_UNSUPPORTED);
-      output = prfExtension(await assertPrf(rawId, salt)).first;
+    let asserted: { enabled?: boolean; first?: ArrayBuffer } | undefined;
+    if (!output && created.enabled !== false) {
+      asserted = prfExtension(await assertPrf(rawId, salt));
+      output = asserted.first;
     }
-    if (!output) throw new Error(PRF_UNSUPPORTED);
+    if (!output) throw new Error(PRF_UNSUPPORTED + prfDiagnostics(credential, created, asserted));
     const key = await deriveKey(new Uint8Array(output), salt);
     const iv = random(12);
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(password));
@@ -160,7 +188,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
     });
   } catch (error) {
     if (!(error instanceof Error) || !/PRF extension|getExtensionResults/.test(error.message)) throw error;
-    throw new Error(PRF_UNSUPPORTED);
+    throw error.message.startsWith(PRF_UNSUPPORTED) ? error : new Error(PRF_UNSUPPORTED);
   }
 }
 
