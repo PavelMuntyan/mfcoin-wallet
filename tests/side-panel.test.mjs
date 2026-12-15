@@ -9,7 +9,7 @@ const sidePanel = readFileSync('public/sidepanel.html', 'utf8');
 const entry = readFileSync('src/index.tsx', 'utf8');
 
 test('extension supports a right browser side panel and preserves the popup', () => {
-  assert.equal(manifest.version, '0.7.19');
+  assert.equal(manifest.version, '0.7.20');
   assert.equal(manifest.minimum_chrome_version, '116');
   assert.ok(manifest.permissions.includes('sidePanel'));
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
@@ -51,4 +51,13 @@ test('dApp signing shows finalization progress and keeps the wallet panel open',
   assert.ok(!panel.includes('window.close'));
   assert.ok(styles.includes('.transaction-spinner'));
   assert.ok(styles.includes('.dapp-confirmation .preview-card p { display: grid; grid-template-columns: 1fr;'));
+});
+
+test('an open side panel navigates to every kind of dApp confirmation', () => {
+  const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
+  assert.deepEqual(kinds, ['connect', 'sign', 'prove']);
+  const alternatives = kinds.join('|');
+  // The hash route that renders the confirmation and the message that moves an open panel to it.
+  assert.ok(app.includes(`window.location.hash.match(/^#\\/dapp\\/(?:${alternatives})\\/`), 'panel route');
+  assert.ok(app.includes(`!/^sidepanel\\.html#\\/dapp\\/(${alternatives})\\/[a-z0-9-]+$/.test(message.path`), 'panel navigation');
 });
