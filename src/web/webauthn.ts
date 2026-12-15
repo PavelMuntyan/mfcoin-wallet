@@ -14,8 +14,12 @@ interface StoredCredential {
 }
 
 interface PrfCredential extends PublicKeyCredential {
-  getExtensionResults(): { prf?: { results?: { first?: ArrayBuffer } } }
+  getExtensionResults(): { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } }
 }
+
+type PrfInputs = AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } };
+
+const PRF_UNSUPPORTED = 'This passkey provider does not support the required WebAuthn PRF extension. In the Chrome passkey dialog, choose iCloud Keychain or Google Password Manager, or use a security key';
 
 export interface WebAuthnStatus {
   supported: boolean;
@@ -73,11 +77,26 @@ function fromBase64Url(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-function prfBytes(credential: PrfCredential): Uint8Array {
-  if (typeof credential.getExtensionResults !== 'function') throw new Error('This credential manager does not support the WebAuthn PRF extension');
-  const value = credential.getExtensionResults().prf?.results?.first;
-  if (!value) throw new Error('This authenticator does not support the WebAuthn PRF extension');
+function prfExtension(credential: PrfCredential | null): { enabled?: boolean; first?: ArrayBuffer } {
+  if (!credential || typeof credential.getExtensionResults !== 'function') return {};
+  const prf = credential.getExtensionResults().prf;
+  return { enabled: prf?.enabled, first: prf?.results?.first };
+}
+
+function prfBytes(credential: PrfCredential | null): Uint8Array {
+  const value = prfExtension(credential).first;
+  if (!value) throw new Error(PRF_UNSUPPORTED);
   return new Uint8Array(value);
+}
+
+function assertPrf(credentialId: Uint8Array, salt: Uint8Array): Promise<PrfCredential | null> {
+  return navigator.credentials.get({ publicKey: {
+    challenge: random(32),
+    allowCredentials: [{ id: credentialId, type: 'public-key' }],
+    userVerification: 'required',
+    timeout: 60_000,
+    extensions: ({ prf: { eval: { first: salt } } } as PrfInputs)
+  } }) as Promise<PrfCredential | null>;
 }
 
 async function deriveKey(output: Uint8Array, salt: Uint8Array): Promise<CryptoKey> {
@@ -109,20 +128,30 @@ export async function enableWebAuthn(password: string): Promise<void> {
     rp: { name: 'MFCoin Wallet' },
     user: { id: random(32), name: 'MFCoin Wallet', displayName: 'MFCoin Wallet' },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required' },
+    authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
     attestation: 'none',
     timeout: 60_000,
-    extensions: ({ prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
+    extensions: ({ prf: { eval: { first: salt } } } as PrfInputs)
   } }) as PrfCredential | null;
   if (!credential) throw new Error('Biometric credential creation was cancelled');
   try {
-    const key = await deriveKey(prfBytes(credential), salt);
+    const rawId = new Uint8Array(credential.rawId);
+    const created = prfExtension(credential);
+    // Many passkey providers (iCloud Keychain, Google Password Manager) only report
+    // prf.enabled at creation and return the PRF output on the first assertion.
+    let output = created.first;
+    if (!output) {
+      if (created.enabled === false) throw new Error(PRF_UNSUPPORTED);
+      output = prfExtension(await assertPrf(rawId, salt)).first;
+    }
+    if (!output) throw new Error(PRF_UNSUPPORTED);
+    const key = await deriveKey(new Uint8Array(output), salt);
     const iv = random(12);
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(password));
     await sessionRemove(SESSION_KEY);
     await storageSet({
       [STORAGE_KEY]: {
-        credentialId: toBase64Url(new Uint8Array(credential.rawId)),
+        credentialId: toBase64Url(rawId),
         mode: 'prf',
         salt: toBase64Url(salt),
         ciphertext: toBase64Url(new Uint8Array(ciphertext)),
@@ -131,7 +160,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
     });
   } catch (error) {
     if (!(error instanceof Error) || !/PRF extension|getExtensionResults/.test(error.message)) throw error;
-    throw new Error('This authenticator does not support the required WebAuthn PRF extension');
+    throw new Error(PRF_UNSUPPORTED);
   }
 }
 
@@ -139,13 +168,7 @@ export async function unlockWebAuthn(): Promise<string> {
   const stored = await storageGet<StoredCredential>(STORAGE_KEY);
   if (!stored) throw new Error('Biometric unlock is not enabled');
   if (stored.mode !== 'prf') throw new Error('Enable biometric unlock again with a PRF-capable authenticator');
-  const credential = await navigator.credentials.get({ publicKey: {
-    challenge: random(32),
-    allowCredentials: [{ id: fromBase64Url(stored.credentialId), type: 'public-key', transports: ['internal'] }],
-    userVerification: 'required',
-    timeout: 60_000,
-    extensions: ({ prf: { eval: { first: fromBase64Url(stored.salt!) } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
-  } }) as PrfCredential | null;
+  const credential = await assertPrf(fromBase64Url(stored.credentialId), fromBase64Url(stored.salt!));
   if (!credential) throw new Error('Biometric authentication was cancelled');
   const key = await deriveKey(prfBytes(credential), fromBase64Url(stored.salt!));
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(stored.iv!) }, key, fromBase64Url(stored.ciphertext!));

@@ -75,9 +75,51 @@ test('WebAuthn rejects empty PRF results without an assertion fallback', async (
     credentials: {
       async create() {
         return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
+      },
+      async get() {
+        return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
       }
     }
   };
   await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension/);
   assert.equal((await getWebAuthnStatus()).enabled, false);
+});
+
+test('WebAuthn reads PRF output from an assertion when creation only reports prf.enabled', async () => {
+  platformAuthenticator();
+  let creationOptions;
+  const requests = [];
+  globalThis.navigator = {
+    credentials: {
+      async create(options) {
+        creationOptions = options;
+        return { rawId: new Uint8Array([7, 7]), getExtensionResults() { return { prf: { enabled: true } }; } };
+      },
+      async get(options) { requests.push(options); return credential(); }
+    }
+  };
+  await enableWebAuthn('correct horse battery staple');
+  assert.equal(creationOptions.publicKey.authenticatorSelection.authenticatorAttachment, undefined);
+  assert.equal(creationOptions.publicKey.authenticatorSelection.userVerification, 'required');
+  assert.equal(requests.length, 1);
+  assert.deepEqual([...requests[0].publicKey.allowCredentials[0].id], [7, 7]);
+  assert.equal(requests[0].publicKey.allowCredentials[0].transports, undefined);
+  assert.equal(requests[0].publicKey.userVerification, 'required');
+  assert.equal((await getWebAuthnStatus()).enabled, true);
+  assert.equal(await unlockWebAuthn(), 'correct horse battery staple');
+  await disableWebAuthn();
+});
+
+test('WebAuthn does not prompt again when creation reports prf.enabled false', async () => {
+  platformAuthenticator();
+  let assertions = 0;
+  globalThis.navigator = {
+    credentials: {
+      async create() { return { rawId: new Uint8Array([1]), getExtensionResults() { return { prf: { enabled: false } }; } }; },
+      async get() { assertions += 1; return credential(); }
+    }
+  };
+  await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension/);
+  assert.equal(assertions, 0);
+  assert.equal(values.has('mfcoin.webauthn.credential.v1'), false);
 });
