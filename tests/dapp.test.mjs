@@ -82,3 +82,40 @@ test('a second confirmation cannot replace the active request', async () => {
   await assert.rejects(api.resolveDappRequest(id, false), /User rejected/);
   await assert.rejects(first, /User rejected/);
 });
+
+test('account proof: one approval signs the fixed proof text with every signing account, never watch-only ones', async () => {
+  const { signatureVerify, cryptoWaitReady } = await import('@polkadot/util-crypto');
+  await cryptoWaitReady();
+  await api.unlockVault('correct horse battery staple');
+  await api.importPrivateKey('Second account', `0x${'22'.repeat(32)}`);
+  const watched = api.encodeAddress('tmfcx', `0x${'33'.repeat(32)}`);
+  const walletState = await api.addWatchOnly('Watched', watched, 'testnet');
+  assert.ok(walletState.accounts.some(account => account.kind === 'watchOnly' && account.address === watched));
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_proveAccounts', params: { profile: 'x', challenge: 'short' } }, senderUrl), /Invalid challenge/);
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_proveAccounts', params: { profile: 'a b', challenge: 'c'.repeat(32) } }, senderUrl), /Invalid profile/);
+
+  const before = popups.length;
+  const request = { profile: 'user-123', challenge: 'abcDEF_123.xyz-0123456789' };
+  const pending = api.handleDappRequest({ origin, method: 'mfc_proveAccounts', params: request }, senderUrl);
+  while (popups.length === before) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(popups.at(-1).path.startsWith('sidepanel.html#/dapp/prove/'));
+  const id = popups.at(-1).path.split('/').pop();
+  const confirmation = await api.getPendingDappRequest(id);
+  assert.equal(confirmation.kind, 'prove');
+  assert.deepEqual(confirmation.proof, request);
+  assert.ok(confirmation.accounts.length >= 2);
+  assert.ok(confirmation.accounts.every(account => account.kind !== 'watchOnly'));
+  assert.ok(!confirmation.accounts.some(account => account.address === watched));
+  const proofs = await api.resolveDappRequest(id, true);
+  assert.equal(await pending, proofs);
+  assert.equal(proofs.length, confirmation.accounts.length);
+  for (const proof of proofs) {
+    assert.ok(proof.address.startsWith('tmfcx1'));
+    const message = api.accountProofMessage(origin, 'testnet', request, proof.address);
+    assert.equal(message, `MFCoin account proof\nSite: https://mf.life\nNetwork: testnet\nProfile: user-123\nAddress: ${proof.address}\nChallenge: ${request.challenge}`);
+    assert.equal(signatureVerify(`<Bytes>${message}</Bytes>`, proof.signature, proof.accountId).isValid, true);
+    assert.equal(signatureVerify(`<Bytes>${message.replace('user-123', 'user-124')}</Bytes>`, proof.signature, proof.accountId).isValid, false);
+    assert.equal(proof.secretPhrase, undefined);
+  }
+  api.lockVault();
+});

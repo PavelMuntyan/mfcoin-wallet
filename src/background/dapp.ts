@@ -1,13 +1,15 @@
-import type { DappMethod, DappPermission, DappRequest, PendingDappRequest } from '../shared/dapp';
+import Keyring from '@polkadot/keyring';
+import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
+import { accountProofMessage, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
-import { isUnlocked } from './vault';
+import { isUnlocked, readSecret } from './vault';
 import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
 import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
-const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata']);
+const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts']);
 const pending = new Map<string, PendingDappRequest>();
 const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -84,7 +86,7 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
   if (pending.size > 0) throw new Error('Another wallet confirmation is already pending');
   pending.set(request.id, request);
   return new Promise((resolve, reject) => {
-    const route = request.kind === 'connect' ? 'connect' : 'sign';
+    const route = request.kind;
     const path = `sidepanel.html#/dapp/${route}/${request.id}`;
     const current = pending.get(request.id)!;
     current.resolve = resolve;
@@ -123,6 +125,11 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
   clearPending(id);
   try {
     if (!approved) throw new Error('User rejected the request');
+    if (request.kind === 'prove') {
+      const result = await proveAccounts(request.origin, request.proof!, (request.accounts || []).map(account => account.id));
+      request.resolve?.(result);
+      return result;
+    }
     if (request.kind === 'connect') {
       const account = accountId ? await getAccountById(accountId) : request.account;
       if (!account || account.kind === 'watchOnly') throw new Error('A signing account is required');
@@ -142,6 +149,34 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
   }
 }
 
+function proofRequest(params: unknown): AccountProofRequest {
+  const { profile, challenge } = (params || {}) as Partial<AccountProofRequest>;
+  if (typeof profile !== 'string' || !PROOF_PROFILE_PATTERN.test(profile)) throw new Error('Invalid profile identifier');
+  if (typeof challenge !== 'string' || !PROOF_CHALLENGE_PATTERN.test(challenge)) throw new Error('Invalid challenge');
+  return { profile, challenge };
+}
+
+async function signingAccounts() {
+  const accounts = (await getState()).accounts.filter(account => account.kind !== 'watchOnly');
+  if (!accounts.length) throw new Error('This wallet has no signing accounts');
+  return accounts;
+}
+
+/** Signs the fixed proof text with every account the user approved; never an arbitrary message. */
+async function proveAccounts(origin: string, proof: AccountProofRequest, ids: string[]): Promise<AccountProof[]> {
+  assertOrigin(origin);
+  const result: AccountProof[] = [];
+  for (const id of ids) {
+    const account = await getAccountById(id);
+    if (!account || account.kind === 'watchOnly') continue;
+    const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(await readSecret(account.id, account.accountId));
+    if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the account');
+    const message = accountProofMessage(origin, WALLET_NETWORK, proof, account.address);
+    result.push({ address: account.address, accountId: account.accountId, signature: u8aToHex(pair.sign(u8aWrapBytes(message))) });
+  }
+  return result;
+}
+
 export async function handleDappRequest(request: DappRequest, senderUrl?: string): Promise<unknown> {
   assertOrigin(request.origin);
   if (!senderUrl || new URL(senderUrl).origin !== request.origin) throw new Error('Provider origin mismatch');
@@ -157,6 +192,11 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
   if (request.method === 'mfc_disconnect') {
     await removePermission(request.origin);
     return true;
+  }
+  if (request.method === 'mfc_proveAccounts') {
+    const proof = proofRequest(request.params);
+    const accounts = (await signingAccounts()).map(publicAccount);
+    return openPending({ id: crypto.randomUUID(), kind: 'prove', origin: request.origin, account: accounts[0]!, accounts, proof });
   }
   if (request.method === 'mfc_requestAccounts') {
     if (await readPermissions().then(permissions => permissions.some(permission => permission.origin === request.origin))) return [publicAccount(await permittedAccount(request.origin))];
