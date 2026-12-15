@@ -109,6 +109,18 @@ test('bind message layout: genesis, account, MlDsa65 variant, compact length, ke
   assert.throws(() => chain.pqcBindMessage(api, new Uint8Array(32), new Uint8Array(10)), /1952 bytes/);
 });
 
+test('the key fingerprint is blake2_256 of SCALE(PqcPublicKey::MlDsa65), as in KeyBound/KeyRotated (V11-03)', async () => {
+  const { blake2AsHex, cryptoWaitReady } = await import('@polkadot/util-crypto');
+  await cryptoWaitReady();
+  const key = new Uint8Array(1952).map((_, i) => i & 255);
+  const scale = chain.pqcPublicKeyScale(key);
+  assert.deepEqual([...scale.slice(0, 3)], [0, 0x81, 0x1e], 'variant 0, Compact(1952)');
+  assert.equal(scale.length, 3 + 1952);
+  assert.equal(chain.pqcPublicKeyHash(key), blake2AsHex(scale, 256));
+  assert.notEqual(chain.pqcPublicKeyHash(key), blake2AsHex(key, 256), 'not the hash of the raw key');
+  assert.throws(() => chain.pqcPublicKeyScale(new Uint8Array(10)), /1952 bytes/);
+});
+
 test('the ML-DSA signature must cover versions, genesis, era, nonce and tip (M04.1)', async () => {
   const { TypeRegistry } = await import('@polkadot/types');
   const registry = new TypeRegistry();
@@ -172,7 +184,8 @@ test('wallet source: PQC guards stay in place', () => {
     assert.match(background, new RegExp(`case 'pqc\\.${type}': data = await \\w+\\([^)]*request\\.request\\.password\\)`), `M07.3: pqc.${type} passes the password to the background check`);
   }
   assert.match(background, /case 'pqc\.rotate': data = await rotatePqcKey\([^)]*request\.request\.password\)/, 'M07.3: pqc.rotate passes the password');
-  assert.equal((panel.match(/needsPassword: true/g) || []).length, 5, 'M07.3: rotate, unbind, finish recovery and both recovery switches ask for the password');
+  assert.equal((panel.match(/needsPassword: true/g) || []).length, 6, 'M07.3: rotate, unbind, finish recovery and both recovery switches ask for the password; V11-04: so does signing without the post-quantum key');
+  assert.match(background, /case 'pqc\.allowLegacyDowngrade': data = await allowPqcLegacyDowngrade\(request\.request\.id, request\.request\.password\)/, 'V11-04');
   assert.match(panel, /type="password"/);
   assert.match(background, /installPqcWatch\(\)/, 'H04a: the background watch is installed');
   assert.match(panel, /\{preBindNotice\}[\s\S]*\{preBindNotice\}/, 'H05: the notice is shown on both binding paths');

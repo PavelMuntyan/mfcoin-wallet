@@ -50,6 +50,12 @@ test('unbind, finish recovery, recovery switch and next-index rotation refuse a 
   await assert.rejects(bg.finishPqcUnbind(id, PASSWORD), /NO CHAIN IN TEST/);
   await assert.rejects(bg.rotatePqcKey(id, { kind: 'nextIndex' }, PASSWORD), /NO CHAIN IN TEST/);
   assert.equal(chainCalls, 4);
+  // The confirmation to sign without the post-quantum key asks for the password too (V11-04).
+  await assert.rejects(bg.allowPqcLegacyDowngrade(id, 'wrong password'), /Incorrect password/);
+  await assert.rejects(bg.allowPqcLegacyDowngrade(id), /Incorrect password/, 'no password at all');
+  assert.equal(chainCalls, 4, 'nothing reached the chain');
+  await assert.rejects(bg.allowPqcLegacyDowngrade(id, PASSWORD), /NO CHAIN IN TEST/);
+  assert.equal(chainCalls, 5);
   // A rotation to a new phrase is confirmed by its backup words instead.
   await assert.rejects(bg.rotatePqcKey(id, { kind: 'newPhrase', creationId: 'x', words: [] }), /NO CHAIN IN TEST/);
 });
@@ -108,6 +114,27 @@ test('eraAt starts the era at the finalized head unless a block is given (L01)',
   assert.equal(era.eraHash, '0xfinal-header');
   assert.deepEqual(era.era, { type: 'ExtrinsicEra', value: { current: 100, period: 64 } });
   assert.equal((await bg.eraAt(api, '0xgiven')).number, 105);
+});
+
+test('transfers start their era at the finalized head while finality keeps up, else at the best block (V11-01)', async () => {
+  const api = (best, finalized) => ({ rpc: { chain: {
+    getFinalizedHead: async () => ({ toHex: () => '0xfinal' }),
+    getHeader: async (hash) => ((hash?.toHex ? hash.toHex() : hash) === '0xfinal'
+      ? { number: { toNumber: () => finalized }, hash: { toHex: () => '0xfinal' } }
+      : { number: { toNumber: () => best }, hash: { toHex: () => '0xbest' } })
+  } } });
+  assert.equal(await bg.signingBlockHash(api(100, 100)), '0xfinal');
+  assert.equal(await bg.signingBlockHash(api(131, 100)), '0xfinal', 'lag 31 < 32');
+  assert.equal(await bg.signingBlockHash(api(132, 100)), '0xbest', 'lag 32: half the 64-block window');
+  assert.equal(await bg.signingBlockHash(api(400, 100)), '0xbest', 'finality stalled');
+});
+
+test('wallet source: transfers and asset stages take the era block from signingBlockHash (V11-01)', () => {
+  for (const file of ['chain.ts', 'assets.ts']) {
+    const source = readFileSync(new URL(`../src/background/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /const signingHash = await signingBlockHash\(api\);/, file);
+    assert.doesNotMatch(source, /getBlockHash\(\)/, file);
+  }
 });
 
 function alertsApi(state) {

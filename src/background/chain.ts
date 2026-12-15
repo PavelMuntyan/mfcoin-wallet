@@ -8,7 +8,7 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { readSecret } from './vault';
-import { paymentInfoForAccount, setPqcApiSource, setPqcHistorySink, signForAccount } from './pqc';
+import { paymentInfoForAccount, setPqcApiSource, setPqcHistorySink, signForAccount, signingBlockHash } from './pqc';
 import { PQC_API_OPTIONS } from '../pqc/chain';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
@@ -247,10 +247,10 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   const api = await getApi();
   const recipientAccountId = decodeAddress(recipient).accountId;
   const amountBase = BigInt(preview.amount);
-  const signingHash = await api.rpc.chain.getBlockHash();
+  const signingHash = await signingBlockHash(api);
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const extrinsic = await signForAccount(api, account, pair, api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase), signingHash.toHex());
+  const extrinsic = await signForAccount(api, account, pair, api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase), signingHash);
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: recipientAccountId,

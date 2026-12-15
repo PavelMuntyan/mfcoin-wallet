@@ -96,7 +96,7 @@ export type PqcRequest =
   | { type: 'pqc.cancelUnbind'; request: { id: string } }
   | { type: 'pqc.finishUnbind'; request: { id: string; password: string } }
   | { type: 'pqc.setRecoveryAllowed'; request: { id: string; allowed: boolean; password: string } }
-  | { type: 'pqc.allowLegacyDowngrade'; request: { id: string } }
+  | { type: 'pqc.allowLegacyDowngrade'; request: { id: string; password: string } }
   | { type: 'pqc.alerts' }
   | { type: 'pqc.preBindRights'; request: { id: string } };
 

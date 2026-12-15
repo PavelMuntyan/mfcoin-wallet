@@ -55,7 +55,7 @@ export async function getPqcState(api: ApiPromise, accountId: string): Promise<P
     state: 'hybrid',
     scheme: String(key.type),
     publicKey: u8aToHex(raw),
-    publicKeyHash: blake2AsHex(raw, 256),
+    publicKeyHash: pqcPublicKeyHash(raw),
     boundAt: boundAt.toNumber(),
     deposit: deposit.toString(),
     bindingClosed,
@@ -89,6 +89,15 @@ function exact(value: Uint8Array, length: number, label: string): Uint8Array {
 }
 
 /** SCALE(genesis_hash, account_id, PqcPublicKey::MlDsa65(key)), signed with PQC_CONTEXT_BIND. */
+/** SCALE of `PqcPublicKey::MlDsa65(key)`: variant 0, compact length 1952 (0x81 0x1e), key. */
+export function pqcPublicKeyScale(publicKey: Uint8Array): Uint8Array {
+  exact(publicKey, ML_DSA_65_PUBLIC_KEY_BYTES, 'Public key');
+  return concat(Uint8Array.of(0, 0x81, 0x1e), publicKey);
+}
+
+/** The fingerprint the pallet reports in KeyBound/KeyRotated: blake2_256 of the SCALE-encoded key (V11-03). */
+export const pqcPublicKeyHash = (publicKey: Uint8Array): string => blake2AsHex(pqcPublicKeyScale(publicKey), 256);
+
 export function pqcBindMessage(api: ApiPromise, accountId: Uint8Array, publicKey: Uint8Array): Uint8Array {
   exact(publicKey, ML_DSA_65_PUBLIC_KEY_BYTES, 'Public key');
   exact(accountId, 32, 'Account ID');

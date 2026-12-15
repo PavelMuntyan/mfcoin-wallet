@@ -8,14 +8,14 @@ import type { ApiPromise } from '@polkadot/api';
 import type { SubmittableExtrinsic } from '@polkadot/api/types';
 import Keyring from '@polkadot/keyring';
 import { hexToU8a, u8aEq, u8aToHex } from '@polkadot/util';
-import { blake2AsHex, decodeAddress as decodeSs58 } from '@polkadot/util-crypto';
+import { decodeAddress as decodeSs58 } from '@polkadot/util-crypto';
 import { waitReady } from '@polkadot/wasm-crypto';
 import type { PublicAccount } from '../shared/accounts';
 import type { HistoryEntry } from '../shared/chain';
 import type { PqcActionResult, PqcAlerts, PqcBackupChallenge, PqcPreBindRights, PqcStatus } from '../shared/pqc';
 import { assertWalletNetwork } from '../shared/network';
 import { decodeAddress as decodeMfcAddress } from '../lib/mfc-address.js';
-import { getPqcState, pendingUnbinds, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcSignatureOption, pqcSupported, pqcTransactionMessage, rotationOutcome, type PqcState } from '../pqc/chain';
+import { getPqcState, pendingUnbinds, PQC_CONTEXT_BIND, PQC_CONTEXT_TX, pqcBindMessage, pqcPublicKeyHash, pqcSignatureOption, pqcSupported, pqcTransactionMessage, rotationOutcome, type PqcState } from '../pqc/chain';
 import { assertUsableEntropy, generatePqcPhrase, normalizePhrase, PQC_GAP_LIMIT, pqcEntropy } from '../pqc/derive';
 import { ML_DSA_65_SIGNATURE_BYTES, publicKeyAt as wasmPublicKeyAt, signAt as wasmSignAt } from '../pqc/mldsa';
 import { getAccountById, getState } from './accounts';
@@ -226,7 +226,7 @@ export async function pqcStatus(id: string): Promise<PqcStatus> {
     bindingClosed: chain.bindingClosed,
     watchOnly: account.kind === 'watchOnly'
   };
-  const local = stored && publicKey ? { index: stored.index, publicKeyHash: blake2AsHex(publicKey, 256) } : null;
+  const local = stored && publicKey ? { index: stored.index, publicKeyHash: pqcPublicKeyHash(publicKey) } : null;
   if (chain.state === 'legacy') return { ...base, state: 'legacy', local, matches: null, storedKeyInactive: Boolean(stored?.expectHybrid) };
   return {
     ...base,
@@ -457,6 +457,18 @@ export async function importPqcPhrase(id: string, phrase: string): Promise<PqcSt
 // ---- Signing ----
 
 type Pair = Awaited<ReturnType<typeof sr25519Pair>>;
+
+/**
+ * The block a transaction's era starts at (V11-01): the finalized head while finality keeps up, so a reorg
+ * cannot void the transaction; the best block when finality lags by half the mortality window or more, so
+ * the transaction does not expire before it reaches the pool.
+ */
+export async function signingBlockHash(api: ApiPromise): Promise<string> {
+  const [finalizedHash, best] = await Promise.all([api.rpc.chain.getFinalizedHead(), api.rpc.chain.getHeader()]);
+  const finalized = await api.rpc.chain.getHeader(finalizedHash);
+  const lag = best.number.toNumber() - finalized.number.toNumber();
+  return lag < MORTALITY_BLOCKS / 2 ? finalizedHash.toHex() : best.hash.toHex();
+}
 
 export async function eraAt(api: ApiPromise, blockHash?: string) {
   // Like polkadot.js for legacy transactions: the era starts at the finalized head, so a reorg cannot void it.
@@ -762,7 +774,8 @@ export async function finishPqcUnbind(id: string, password: string): Promise<Pqc
  * The user's explicit confirmation that this account signs with the account phrase alone although the wallet
  * holds a post-quantum key the chain had bound (finding M04.2). Binding the key again restores the guard.
  */
-export async function allowPqcLegacyDowngrade(id: string): Promise<PqcStatus> {
+export async function allowPqcLegacyDowngrade(id: string, password: string): Promise<PqcStatus> {
+  await verifyPassword(password);
   const account = await signingAccount(id);
   const chain = await getPqcState(await apiSource(), account.accountId);
   if (chain.supported && chain.state === 'hybrid') throw new Error('The post-quantum key is active on chain; nothing to confirm');

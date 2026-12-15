@@ -9,7 +9,7 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { getApi, getBalance } from './chain';
-import { paymentInfoForAccount, signForAccount } from './pqc';
+import { paymentInfoForAccount, signForAccount, signingBlockHash } from './pqc';
 import type { PublicAccount } from '../shared/accounts';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
@@ -322,10 +322,10 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
 }
 
 async function signStage(api: ApiPromise, signer: { account: PublicAccount; pair: ReturnType<Keyring['addFromUri']> }, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
-  const signingHash = await api.rpc.chain.getBlockHash();
+  const signingHash = await signingBlockHash(api);
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const signed = await signForAccount(api, signer.account, signer.pair, extrinsic, signingHash.toHex());
+  const signed = await signForAccount(api, signer.account, signer.pair, extrinsic, signingHash);
   const stageEntry = {
     ...entry,
     hash: signed.hash.toHex(),

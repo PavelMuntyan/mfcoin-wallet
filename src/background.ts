@@ -134,7 +134,7 @@ async function handlePqc(request: PqcRequest): Promise<PqcResponse<unknown>> {
       case 'pqc.cancelUnbind': data = await cancelPqcUnbind(request.request.id); break;
       case 'pqc.finishUnbind': data = await finishPqcUnbind(request.request.id, request.request.password); break;
       case 'pqc.setRecoveryAllowed': data = await setPqcRecoveryAllowed(request.request.id, request.request.allowed, request.request.password); break;
-      case 'pqc.allowLegacyDowngrade': data = await allowPqcLegacyDowngrade(request.request.id); break;
+      case 'pqc.allowLegacyDowngrade': data = await allowPqcLegacyDowngrade(request.request.id, request.request.password); break;
       case 'pqc.alerts': {
         const alerts = await pqcAlerts();
         await reportPqcAlerts(alerts).catch(() => undefined);

@@ -192,7 +192,8 @@ export default function PqcPanel({ account }: Props) {
           text: 'Transactions from this account will be signed with the account phrase only. If you did not unbind the key yourself, assume someone has the account phrase and move the funds as described in the post-quantum notes.',
           label: 'Sign with the account phrase only',
           danger: true,
-          action: () => sendPqcRequest({ type: 'pqc.allowLegacyDowngrade', request: { id: account.id } }),
+          needsPassword: true,
+          action: (entered) => sendPqcRequest({ type: 'pqc.allowLegacyDowngrade', request: { id: account.id, password: entered } }),
           done: 'Confirmed. This account signs with Sr25519 only until a post-quantum key is bound again.'
         })}>Allow signing without post-quantum protection</button>
       )}
