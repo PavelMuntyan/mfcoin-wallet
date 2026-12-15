@@ -14,7 +14,7 @@ export default function App() {
 
   useEffect(() => {
     const openDapp = (message: { type?: string; path?: string }, _sender: chrome.runtime.MessageSender, sendResponse: (response: { navigated: boolean }) => void) => {
-      if (message.type !== 'wallet.openDapp' || !/^sidepanel\.html#\/dapp\/(connect|sign)\/[a-z0-9-]+$/.test(message.path || '')) return false;
+      if (message.type !== 'wallet.openDapp' || !/^sidepanel\.html#\/dapp\/(connect|sign|prove)\/[a-z0-9-]+$/.test(message.path || '')) return false;
       const hash = message.path!.slice('sidepanel.html'.length);
       if (window.location.hash !== hash) {
         window.location.hash = hash;
