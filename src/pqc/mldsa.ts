@@ -8,7 +8,7 @@ export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
 export const ML_DSA_65_SIGNATURE_BYTES = 3309;
 export const WASM_PATH = 'pqc/mldsa65-wallet.wasm';
 /** SHA-256 of the module the wallet ships; a different file is refused. */
-export const WASM_SHA256 = 'ba852e28d0bb048a4640d0f589ad8502e98fdd0e41104aa2b4c9aa3b4f6d7a6c';
+export const WASM_SHA256 = 'c96b067e14b44d64748020edea106202ca63bfc694efcd28f77de70d2e097da2';
 
 const MSG_MAX = 4096;
 const CTX_MAX = 255;
@@ -95,19 +95,24 @@ export async function signAt(entropy: Uint8Array, index: number, message: Uint8A
   if (message.length > MSG_MAX) throw new Error('Message too long for ML-DSA signing');
   if (ctx.length > CTX_MAX) throw new Error('ML-DSA context too long');
   const rnd = crypto.getRandomValues(new Uint8Array(32));
-  return withModule((m, mem) => {
-    mem().set(entropy, m.entropy_ptr());
-    mem().set(rnd, m.rnd_ptr());
-    mem().set(message, m.msg_ptr());
-    mem().set(ctx, m.ctx_ptr());
-    if (m.sign(index >>> 0, message.length, ctx.length) !== 1) throw new Error('ML-DSA signing failed');
-    // Self-check before anything leaves the wallet.
-    if (m.verify(message.length, ctx.length) !== 1) throw new Error('ML-DSA signature failed self-check');
-    return {
-      publicKey: mem().slice(m.pk_ptr(), m.pk_ptr() + ML_DSA_65_PUBLIC_KEY_BYTES),
-      signature: mem().slice(m.sig_ptr(), m.sig_ptr() + ML_DSA_65_SIGNATURE_BYTES)
-    };
-  });
+  try {
+    return await withModule((m, mem) => {
+      mem().set(entropy, m.entropy_ptr());
+      mem().set(rnd, m.rnd_ptr());
+      mem().set(message, m.msg_ptr());
+      mem().set(ctx, m.ctx_ptr());
+      if (m.sign(index >>> 0, message.length, ctx.length) !== 1) throw new Error('ML-DSA signing failed');
+      // Self-check before anything leaves the wallet.
+      if (m.verify(message.length, ctx.length) !== 1) throw new Error('ML-DSA signature failed self-check');
+      return {
+        publicKey: mem().slice(m.pk_ptr(), m.pk_ptr() + ML_DSA_65_PUBLIC_KEY_BYTES),
+        signature: mem().slice(m.sig_ptr(), m.sig_ptr() + ML_DSA_65_SIGNATURE_BYTES)
+      };
+    });
+  } finally {
+    // The module zeroes its own copy; this clears the JavaScript one (audit 2026-12-15, PQC-11.2-M01).
+    rnd.fill(0);
+  }
 }
 
 export async function verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array, context: string): Promise<boolean> {

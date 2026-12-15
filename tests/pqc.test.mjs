@@ -193,3 +193,19 @@ test('wallet source: PQC guards stay in place', () => {
   assert.match(dashboard, /type: 'pqc\.alerts'/, 'H04b: every account is checked');
   assert.match(dashboard, /Recovery pending/);
 });
+
+test('the module refuses an all-zero rnd, zeroes rnd after signing and keeps no secret-key buffer (audit 2026-12-15, M01/L01)', async () => {
+  const { instance } = await WebAssembly.instantiate(wasm, {});
+  const m = instance.exports;
+  const mem = () => new Uint8Array(m.memory.buffer);
+  assert.equal(m.sk_ptr, undefined, 'no exported secret-key buffer');
+  mem().set(derive.pqcEntropy('abandon '.repeat(23) + 'art'), m.entropy_ptr());
+  mem().set(new TextEncoder().encode('mfcoin'), m.msg_ptr());
+  assert.equal(m.sign(0, 6, 0), 0, 'all-zero rnd is refused');
+  mem().set(new Uint8Array(32).fill(7), m.rnd_ptr());
+  assert.equal(m.sign(0, 6, 0), 1);
+  assert.equal(m.verify(6, 0), 1);
+  assert.ok(mem().slice(m.rnd_ptr(), m.rnd_ptr() + 32).every((b) => b === 0), 'rnd is zeroed after signing');
+  assert.equal(m.sign(0, 6, 0), 0, 'a second call without a fresh rnd is refused');
+  m.wipe();
+});
