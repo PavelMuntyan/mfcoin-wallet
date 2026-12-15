@@ -52,9 +52,11 @@ test('password unlock is preserved when optional biometric setup fails', () => {
   assert.ok(app.includes('{notice && <p className="form-notice" role="status">{notice}</p>}'));
 });
 
-test('biometric setup verifies saved status and explains failure on the next lock screen', () => {
+test('biometric setup verifies saved status and reports a failure once, not on every lock screen', () => {
   assert.ok(onboarding.includes('if (!status.enabled)'));
   assert.ok(onboarding.includes('Biometric unlock is enabled on this device.'));
-  assert.ok(onboarding.includes("localStorage.setItem('mfcoin.biometric.setupError.v1', reason)"));
-  assert.ok(onboarding.includes('Biometric unlock is not enabled: {biometricError}'));
+  assert.ok(onboarding.includes('biometricNotice = `Biometric unlock was not enabled: ${reason}. Your wallet is unlocked with the password.`'));
+  assert.ok(!onboarding.includes("localStorage.setItem('mfcoin.biometric.setupError.v1'"));
+  assert.ok(onboarding.includes("localStorage.removeItem('mfcoin.biometric.setupError.v1')"));
+  assert.ok(!onboarding.includes('biometricError'));
 });

@@ -123,3 +123,21 @@ test('WebAuthn does not prompt again when creation reports prf.enabled false', a
   assert.equal(assertions, 0);
   assert.equal(values.has('mfcoin.webauthn.credential.v1'), false);
 });
+
+test('WebAuthn asks the passkey provider to forget a passkey without PRF', async () => {
+  const signals = [];
+  globalThis.PublicKeyCredential = {
+    async isUserVerifyingPlatformAuthenticatorAvailable() { return true; },
+    async signalUnknownCredential(options) { signals.push(options); }
+  };
+  globalThis.location = { hostname: 'testextensionid' };
+  globalThis.navigator = {
+    credentials: {
+      async create() { return { rawId: new Uint8Array([9, 9]), getExtensionResults() { return {}; } }; },
+      async get() { return { rawId: new Uint8Array([9, 9]), getExtensionResults() { return {}; } }; }
+    }
+  };
+  await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension.*no PRF answer/);
+  assert.deepEqual(signals, [{ rpId: 'testextensionid', credentialId: 'CQk' }]);
+  delete globalThis.location;
+});

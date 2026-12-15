@@ -110,6 +110,15 @@ function prfDiagnostics(credential: PrfCredential, created: { enabled?: boolean;
   return ` (details: ${providerOf(credential)}, ${(credential as unknown as { authenticatorAttachment?: string }).authenticatorAttachment ?? 'attachment unknown'}, creation: ${state(created)}, assertion: ${state(asserted)})`;
 }
 
+// Ask the passkey provider to drop a passkey the wallet cannot use (Chrome 132+), so failed
+// setups do not leave stale "chrome-extension" entries in the password manager.
+function forgetCredential(credentialId: Uint8Array): void {
+  const signal = (globalThis.PublicKeyCredential as unknown as { signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void> } | undefined)?.signalUnknownCredential;
+  const rpId = globalThis.location?.hostname;
+  if (typeof signal !== 'function' || !rpId) return;
+  void signal.call(globalThis.PublicKeyCredential, { rpId, credentialId: toBase64Url(credentialId) }).catch(() => undefined);
+}
+
 function prfBytes(credential: PrfCredential | null): Uint8Array {
   const value = prfExtension(credential).first;
   if (!value) throw new Error(PRF_UNSUPPORTED);
@@ -172,7 +181,10 @@ export async function enableWebAuthn(password: string): Promise<void> {
       asserted = prfExtension(await assertPrf(rawId, salt));
       output = asserted.first;
     }
-    if (!output) throw new Error(PRF_UNSUPPORTED + prfDiagnostics(credential, created, asserted));
+    if (!output) {
+      forgetCredential(rawId);
+      throw new Error(PRF_UNSUPPORTED + prfDiagnostics(credential, created, asserted));
+    }
     const key = await deriveKey(new Uint8Array(output), salt);
     const iv = random(12);
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(password));

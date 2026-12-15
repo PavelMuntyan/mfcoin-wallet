@@ -15,7 +15,11 @@ export default function Onboarding({ initialized, onComplete }: Props) {
   const [busy, setBusy] = useState(false);
   const [useBiometric, setUseBiometric] = useState(false);
   const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
-  const [biometricError, setBiometricError] = useState(() => localStorage.getItem('mfcoin.biometric.setupError.v1') || '');
+
+  useEffect(() => {
+    // Older versions kept the last setup failure and repeated it on every lock screen.
+    localStorage.removeItem('mfcoin.biometric.setupError.v1');
+  }, []);
 
   useEffect(() => {
     if (!initialized) return;
@@ -50,15 +54,11 @@ export default function Onboarding({ initialized, onComplete }: Props) {
           await enableBiometric(password);
           const status = await getBiometricStatus();
           if (!status.enabled) throw new Error('The biometric credential was not saved on this device');
-          localStorage.removeItem('mfcoin.biometric.setupError.v1');
-          setBiometricError('');
           biometricNotice = status.mode === 'assertion'
             ? 'Biometric unlock is enabled for this Chrome session. Your password will be required after restarting Chrome.'
             : 'Biometric unlock is enabled on this device.';
         } catch (caught) {
           const reason = caught instanceof Error ? caught.message : 'Unsupported authenticator';
-          localStorage.setItem('mfcoin.biometric.setupError.v1', reason);
-          setBiometricError(reason);
           biometricNotice = `Biometric unlock was not enabled: ${reason}. Your wallet is unlocked with the password.`;
         }
       }
@@ -129,7 +129,6 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             />
           </label>
         )}
-        {initialized && biometricError && !biometric.enabled && <p className="form-notice" role="status">Biometric unlock is not enabled: {biometricError}. Your password remains available.</p>}
         {initialized && biometric.enabled && biometric.sessionReady === false && <p className="form-notice" role="status">Your biometric session expired after restarting Chrome. Log in with your password and select the option below to restore biometric unlock.</p>}
         {initialized && biometric.available && (!biometric.enabled || biometric.sessionReady === false) && (
           <label className="biometric-option">
