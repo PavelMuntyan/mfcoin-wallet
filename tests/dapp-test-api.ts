@@ -1,3 +1,5 @@
-export { createVault, lockVault } from '../src/background/vault';
-export { importPrivateKey } from '../src/background/accounts';
+export { createVault, lockVault, unlockVault } from '../src/background/vault';
+export { addWatchOnly, importPrivateKey } from '../src/background/accounts';
 export { getPendingDappRequest, handleDappRequest, resolveDappRequest } from '../src/background/dapp';
+export { accountProofMessage } from '../src/shared/dapp';
+export { encodeAddress } from '../src/lib/mfc-address.js';

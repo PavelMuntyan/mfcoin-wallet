@@ -10,7 +10,7 @@ export default function App() {
   const [state, setState] = useState<WalletState>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign)\/([a-z0-9-]+)$/)?.[1];
+  const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign|prove)\/([a-z0-9-]+)$/)?.[1];
 
   useEffect(() => {
     const openDapp = (message: { type?: string; path?: string }, _sender: chrome.runtime.MessageSender, sendResponse: (response: { navigated: boolean }) => void) => {

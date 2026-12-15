@@ -51,6 +51,35 @@ export default function DappRequestPanel({ id, state }: Props) {
     }
   }
 
+  if (pending?.kind === 'prove') {
+    if (phase === 'complete') return (
+      <section className="onboarding dapp-confirmation transaction-state">
+        <p className="eyebrow">ACCOUNTS LINKED</p>
+        <span className="transaction-success" aria-hidden="true">✓</span>
+        <h1>Proof sent.</h1>
+        <p className="intro" role="status">Return to {pending.origin} to see the accounts in your profile.</p>
+        <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
+      </section>
+    );
+    return (
+      <section className="onboarding dapp-confirmation">
+        <p className="eyebrow">ACCOUNT PROOF REQUEST</p>
+        <h1>Link your accounts to your profile.</h1>
+        <div className="confirmation-address"><span>Site</span><code>{pending.origin}</code></div>
+        <div className="confirmation-address"><span>Profile</span><code>{pending.proof?.profile}</code></div>
+        <p className="intro">The wallet signs a short text, “MFCoin account proof”, with each account below, so the site can check that you hold them. It is not a transaction and moves no funds. No seed phrase, private key or password is shared. Watch-only addresses are not included.</p>
+        <ul className="proof-accounts">
+          {(pending.accounts || []).map(account => <li key={account.id}><strong>{account.name}</strong> <code>{account.address}</code></li>)}
+        </ul>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="delete-actions">
+          <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
+          <button className="primary-button" type="button" disabled={!confirmReady || busy} onClick={() => resolve(true)}>Sign and share</button>
+        </div>
+      </section>
+    );
+  }
+
   if (phase === 'signing') return (
     <section className="onboarding dapp-confirmation transaction-state" aria-busy="true">
       <p className="eyebrow">TRANSACTION IN PROGRESS</p>
