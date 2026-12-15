@@ -14,8 +14,12 @@ interface StoredCredential {
 }
 
 interface PrfCredential extends PublicKeyCredential {
-  getExtensionResults(): { prf?: { results?: { first?: ArrayBuffer } } }
+  getExtensionResults(): { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } }
 }
+
+type PrfInputs = AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } };
+
+const PRF_UNSUPPORTED = 'This passkey provider does not support the required WebAuthn PRF extension. In the Chrome passkey dialog, choose iCloud Keychain or Google Password Manager, or use a security key';
 
 export interface WebAuthnStatus {
   supported: boolean;
@@ -73,11 +77,62 @@ function fromBase64Url(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-function prfBytes(credential: PrfCredential): Uint8Array {
-  if (typeof credential.getExtensionResults !== 'function') throw new Error('This credential manager does not support the WebAuthn PRF extension');
-  const value = credential.getExtensionResults().prf?.results?.first;
-  if (!value) throw new Error('This authenticator does not support the WebAuthn PRF extension');
+function prfExtension(credential: PrfCredential | null): { enabled?: boolean; first?: ArrayBuffer } {
+  if (!credential || typeof credential.getExtensionResults !== 'function') return {};
+  const prf = credential.getExtensionResults().prf;
+  return { enabled: prf?.enabled, first: prf?.results?.first };
+}
+
+const PROVIDERS: Record<string, string> = {
+  'adce0002-35bc-c60a-648b-0b25f1f05503': 'Chrome profile on Mac',
+  'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4': 'Google Password Manager',
+  'fbfc3007-154e-4ecc-8c0b-6e020557d7bd': 'iCloud Keychain',
+  'dd4ec289-e01d-41c9-bb89-70fa845d4bf2': 'iCloud Keychain (managed)',
+  '00000000-0000-0000-0000-000000000000': 'unidentified provider'
+};
+
+function providerOf(credential: PrfCredential): string {
+  try {
+    const response = credential.response as unknown as { getAuthenticatorData?: () => ArrayBuffer };
+    if (typeof response?.getAuthenticatorData !== 'function') return 'unknown provider';
+    const data = new Uint8Array(response.getAuthenticatorData());
+    if (data.length < 53 || ((data[32] ?? 0) & 0x40) === 0) return 'unknown provider';
+    const hex = Array.from(data.slice(37, 53), byte => byte.toString(16).padStart(2, '0')).join('');
+    const aaguid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return PROVIDERS[aaguid] ?? `AAGUID ${aaguid}`;
+  } catch {
+    return 'unknown provider';
+  }
+}
+
+function prfDiagnostics(credential: PrfCredential, created: { enabled?: boolean; first?: ArrayBuffer }, asserted?: { enabled?: boolean; first?: ArrayBuffer }): string {
+  const state = (value?: { enabled?: boolean; first?: ArrayBuffer }) => value === undefined ? 'not requested' : value.first ? 'output' : value.enabled === undefined ? 'no PRF answer' : `enabled=${value.enabled}`;
+  return ` (details: ${providerOf(credential)}, ${(credential as unknown as { authenticatorAttachment?: string }).authenticatorAttachment ?? 'attachment unknown'}, creation: ${state(created)}, assertion: ${state(asserted)})`;
+}
+
+// Ask the passkey provider to drop a passkey the wallet cannot use (Chrome 132+), so failed
+// setups do not leave stale "chrome-extension" entries in the password manager.
+function forgetCredential(credentialId: Uint8Array): void {
+  const signal = (globalThis.PublicKeyCredential as unknown as { signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void> } | undefined)?.signalUnknownCredential;
+  const rpId = globalThis.location?.hostname;
+  if (typeof signal !== 'function' || !rpId) return;
+  void signal.call(globalThis.PublicKeyCredential, { rpId, credentialId: toBase64Url(credentialId) }).catch(() => undefined);
+}
+
+function prfBytes(credential: PrfCredential | null): Uint8Array {
+  const value = prfExtension(credential).first;
+  if (!value) throw new Error(PRF_UNSUPPORTED);
   return new Uint8Array(value);
+}
+
+function assertPrf(credentialId: Uint8Array, salt: Uint8Array): Promise<PrfCredential | null> {
+  return navigator.credentials.get({ publicKey: {
+    challenge: random(32),
+    allowCredentials: [{ id: credentialId, type: 'public-key' }],
+    userVerification: 'required',
+    timeout: 60_000,
+    extensions: ({ prf: { eval: { first: salt } } } as PrfInputs)
+  } }) as Promise<PrfCredential | null>;
 }
 
 async function deriveKey(output: Uint8Array, salt: Uint8Array): Promise<CryptoKey> {
@@ -109,20 +164,34 @@ export async function enableWebAuthn(password: string): Promise<void> {
     rp: { name: 'MFCoin Wallet' },
     user: { id: random(32), name: 'MFCoin Wallet', displayName: 'MFCoin Wallet' },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required' },
+    authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
     attestation: 'none',
     timeout: 60_000,
-    extensions: ({ prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
+    extensions: ({ prf: { eval: { first: salt } } } as PrfInputs)
   } }) as PrfCredential | null;
   if (!credential) throw new Error('Biometric credential creation was cancelled');
   try {
-    const key = await deriveKey(prfBytes(credential), salt);
+    const rawId = new Uint8Array(credential.rawId);
+    const created = prfExtension(credential);
+    // Many passkey providers (iCloud Keychain, Google Password Manager) only report
+    // prf.enabled at creation and return the PRF output on the first assertion.
+    let output = created.first;
+    let asserted: { enabled?: boolean; first?: ArrayBuffer } | undefined;
+    if (!output && created.enabled !== false) {
+      asserted = prfExtension(await assertPrf(rawId, salt));
+      output = asserted.first;
+    }
+    if (!output) {
+      forgetCredential(rawId);
+      throw new Error(PRF_UNSUPPORTED + prfDiagnostics(credential, created, asserted));
+    }
+    const key = await deriveKey(new Uint8Array(output), salt);
     const iv = random(12);
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(password));
     await sessionRemove(SESSION_KEY);
     await storageSet({
       [STORAGE_KEY]: {
-        credentialId: toBase64Url(new Uint8Array(credential.rawId)),
+        credentialId: toBase64Url(rawId),
         mode: 'prf',
         salt: toBase64Url(salt),
         ciphertext: toBase64Url(new Uint8Array(ciphertext)),
@@ -131,7 +200,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
     });
   } catch (error) {
     if (!(error instanceof Error) || !/PRF extension|getExtensionResults/.test(error.message)) throw error;
-    throw new Error('This authenticator does not support the required WebAuthn PRF extension');
+    throw error.message.startsWith(PRF_UNSUPPORTED) ? error : new Error(PRF_UNSUPPORTED);
   }
 }
 
@@ -139,13 +208,7 @@ export async function unlockWebAuthn(): Promise<string> {
   const stored = await storageGet<StoredCredential>(STORAGE_KEY);
   if (!stored) throw new Error('Biometric unlock is not enabled');
   if (stored.mode !== 'prf') throw new Error('Enable biometric unlock again with a PRF-capable authenticator');
-  const credential = await navigator.credentials.get({ publicKey: {
-    challenge: random(32),
-    allowCredentials: [{ id: fromBase64Url(stored.credentialId), type: 'public-key', transports: ['internal'] }],
-    userVerification: 'required',
-    timeout: 60_000,
-    extensions: ({ prf: { eval: { first: fromBase64Url(stored.salt!) } } } as AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } })
-  } }) as PrfCredential | null;
+  const credential = await assertPrf(fromBase64Url(stored.credentialId), fromBase64Url(stored.salt!));
   if (!credential) throw new Error('Biometric authentication was cancelled');
   const key = await deriveKey(prfBytes(credential), fromBase64Url(stored.salt!));
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(stored.iv!) }, key, fromBase64Url(stored.ciphertext!));
