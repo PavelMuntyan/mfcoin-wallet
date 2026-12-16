@@ -55,7 +55,7 @@ test('dApp signing shows finalization progress and keeps the wallet panel open',
 
 test('an open side panel navigates to every kind of dApp confirmation', () => {
   const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
-  assert.deepEqual(kinds, ['connect', 'sign', 'prove']);
+  assert.deepEqual(kinds, ['connect', 'sign', 'prove', 'signature']);
   const alternatives = kinds.join('|');
   // The hash route that renders the confirmation and the message that moves an open panel to it.
   assert.ok(app.includes(`window.location.hash.match(/^#\\/dapp\\/(?:${alternatives})\\/`), 'panel route');

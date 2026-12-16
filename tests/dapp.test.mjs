@@ -119,3 +119,31 @@ test('account proof: one approval signs the fixed proof text with every signing 
   }
   api.lockVault();
 });
+
+test('MFSIG-1: the wallet writes only the fixed remark from validated identifiers', async () => {
+  const uuid = '3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b';
+  const hash = 'ab'.repeat(32);
+  assert.equal(api.signatureRemark({ kind: 'certificate', certificate: uuid }), `MFSIG1:CERT:${uuid}`);
+  assert.equal(api.signatureRemark({ kind: 'document', certificate: uuid, sha256: hash }), `MFSIG1:DOC:${uuid}:${hash}`);
+  assert.equal(api.SIGNATURE_CERTIFICATE_FEE, 10_000_000_000n);
+  assert.throws(() => api.signatureRemark({ kind: 'document', certificate: uuid, sha256: 'AB'.repeat(32) }), /Invalid document hash/);
+  assert.throws(() => api.parseSignatureRequest('certificate', { address: 'x', certificate: uuid.toUpperCase() }), /Invalid certificate/);
+  assert.throws(() => api.parseSignatureRequest('certificate', { address: 'x', certificate: '3f2b8c1e-9a4d-1e6f-8b2a-1c3d5e7f9a0b' }), /Invalid certificate/);
+  assert.throws(() => api.parseSignatureRequest('document', { address: 'x', certificate: uuid, sha256: 'zz' }), /Invalid document hash/);
+  const parsed = api.parseSignatureRequest('document', { address: 'x', certificate: uuid, sha256: hash, fileName: 'contract‮.pdf\n' + 'a'.repeat(300), extra: 'ignored' });
+  assert.equal(parsed.fileName.includes('‮'), false);
+  assert.equal(parsed.fileName.includes('\n'), false);
+  assert.equal(parsed.fileName.length, 160);
+  assert.equal(parsed.extra, undefined);
+  assert.equal(api.parseSignatureRequest('document', { address: 'x', certificate: uuid, sha256: hash }).fileName, 'Unnamed file');
+
+  const network = await api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, senderUrl);
+  assert.ok(network.methods.includes('mfc_requestSignatureCertificate'));
+  assert.ok(network.methods.includes('mfc_signDocument'));
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_signDocument', params: { address: 'x', certificate: uuid, sha256: hash } }, senderUrl), /Unlock the wallet/);
+  await assert.rejects(api.handleDappRequest({ origin: 'https://example.com', method: 'mfc_signDocument', params: { address: 'x', certificate: uuid, sha256: hash } }, 'https://example.com'), /not allowed/);
+  await api.unlockVault('correct horse battery staple');
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'44'.repeat(32)}`), certificate: uuid } }, senderUrl), /no account with that address/);
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), certificate: uuid } }, senderUrl), /watch-only/);
+  api.lockVault();
+});

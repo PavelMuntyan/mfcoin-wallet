@@ -1,15 +1,16 @@
 import Keyring from '@polkadot/keyring';
 import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
-import { accountProofMessage, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
+import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
 import { isUnlocked, readSecret } from './vault';
+import { previewSignature, signatureAccount, submitSignature } from './signature';
 import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
 import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
-const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts']);
+const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts', 'mfc_requestSignatureCertificate', 'mfc_signDocument']);
 const pending = new Map<string, PendingDappRequest>();
 const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -130,6 +131,11 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
       request.resolve?.(result);
       return result;
     }
+    if (request.kind === 'signature') {
+      const result = await submitSignature(request.signature!, request.signaturePreview!.fee);
+      request.resolve?.(result);
+      return result;
+    }
     if (request.kind === 'connect') {
       const account = accountId ? await getAccountById(accountId) : request.account;
       if (!account || account.kind === 'watchOnly') throw new Error('A signing account is required');
@@ -197,6 +203,13 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
     const proof = proofRequest(request.params);
     const accounts = (await signingAccounts()).map(publicAccount);
     return openPending({ id: crypto.randomUUID(), kind: 'prove', origin: request.origin, account: accounts[0]!, accounts, proof });
+  }
+  if (request.method === 'mfc_requestSignatureCertificate' || request.method === 'mfc_signDocument') {
+    const signature = parseSignatureRequest(request.method === 'mfc_signDocument' ? 'document' : 'certificate', request.params);
+    if (!isUnlocked()) throw new Error('Unlock the wallet to continue');
+    const account = publicAccount(await signatureAccount(signature.address));
+    const signaturePreview = await previewSignature(signature);
+    return openPending({ id: crypto.randomUUID(), kind: 'signature', origin: request.origin, account, signature, signaturePreview });
   }
   if (request.method === 'mfc_requestAccounts') {
     if (await readPermissions().then(permissions => permissions.some(permission => permission.origin === request.origin))) return [publicAccount(await permittedAccount(request.origin))];

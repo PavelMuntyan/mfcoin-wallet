@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PendingDappRequest } from '../shared/dapp';
+import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
 import { formatAsset, formatMfcExact } from './format';
@@ -16,6 +16,7 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'review' | 'signing' | 'complete'>('review');
   const [resultStatus, setResultStatus] = useState('');
+  const [signatureResult, setSignatureResult] = useState<SignatureResult>();
   const [confirmReady, setConfirmReady] = useState(false);
 
   useEffect(() => {
@@ -42,6 +43,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         backToWallet();
         return;
       }
+      if (pending?.kind === 'signature') setSignatureResult(result as SignatureResult);
       setResultStatus(result.status || 'finalized');
       setPhase('complete');
     } catch (caught) {
@@ -75,6 +77,63 @@ export default function DappRequestPanel({ id, state }: Props) {
         <div className="delete-actions">
           <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
           <button className="primary-button" type="button" disabled={!confirmReady || busy} onClick={() => resolve(true)}>Sign and share</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (pending?.kind === 'signature' && pending.signature && pending.signaturePreview) {
+    const request = pending.signature;
+    const preview = pending.signaturePreview;
+    const certificate = request.kind === 'certificate';
+    if (phase === 'signing') return (
+      <section className="onboarding dapp-confirmation transaction-state" aria-busy="true">
+        <p className="eyebrow">{certificate ? 'CERTIFICATE REQUEST' : 'DOCUMENT SIGNATURE'}</p>
+        <span className="transaction-spinner" aria-hidden="true"></span>
+        <h1>Signing and sending.</h1>
+        <p className="intro" role="status">Keep this panel open until the transaction is finalized.</p>
+      </section>
+    );
+    if (phase === 'complete') return (
+      <section className="onboarding dapp-confirmation transaction-state">
+        <p className="eyebrow">{certificate ? 'CERTIFICATE REQUESTED' : 'DOCUMENT SIGNED'}</p>
+        {resultStatus === 'finalized' && <span className="transaction-success" aria-hidden="true">✓</span>}
+        <h1>{resultStatus === 'finalized' ? 'Transaction finalized.' : resultStatus === 'pending' ? 'Waiting for finalization.' : 'Transaction not completed.'}</h1>
+        <p className="intro" role="status">
+          {resultStatus === 'finalized'
+            ? certificate ? `Return to ${pending.origin}: the issuer writes your certificate after checking this request.` : `Return to ${pending.origin} to download the signed document.`
+            : signatureResult?.error || 'Check the transaction in the Explorer before trying again.'}
+        </p>
+        {signatureResult?.extrinsicHash && <div className="confirmation-address"><span>Transaction</span><code>{signatureResult.extrinsicHash}</code></div>}
+        <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
+      </section>
+    );
+    return (
+      <section className="onboarding dapp-confirmation">
+        <p className="eyebrow">{certificate ? 'DIGITAL SIGNATURE CERTIFICATE' : 'SIGN A DOCUMENT'}</p>
+        <h1>{certificate ? 'Request a signature certificate.' : 'Sign this document.'}</h1>
+        <div className="confirmation-address"><span>Site</span><code>{pending.origin}</code></div>
+        <div className="confirmation-address"><span>Account</span><code>{pending.account.address}</code></div>
+        <div className="confirmation-address"><span>Certificate</span><code>{request.certificate}</code></div>
+        {certificate
+          ? <p className="intro">This transaction asks the passport issuer to link a signature certificate to this account. It pays the certificate fee to the MFCoin Treasury. Your name is not written on chain.</p>
+          : <>
+              <div className="confirmation-address"><span>File</span><code>{request.fileName}</code></div>
+              <div className="confirmation-address"><span>SHA-256</span><code>{request.sha256}</code></div>
+              <p className="intro">The wallet writes the file's hash on chain with this account. The file itself is not uploaded. Check that the hash matches the file you mean to sign.</p>
+            </>}
+        <div className="preview-card">
+          <p>Text written on chain <strong>{preview.remark}</strong></p>
+          <p>Network fee <strong>{formatMfcExact(preview.fee)}</strong></p>
+          {certificate && <p>Certificate fee to the Treasury <strong>{formatMfcExact(preview.certificateFee)}</strong></p>}
+          <p>Total <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>
+          <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
+        </div>
+        <p className="intro">This is an electronic signature inside MF Life and MFCoin. It is not a qualified electronic signature under eIDAS or national law.</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="delete-actions">
+          <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
+          <button className="primary-button" type="button" disabled={!confirmReady || busy} onClick={() => resolve(true)}>Sign and send</button>
         </div>
       </section>
     );
