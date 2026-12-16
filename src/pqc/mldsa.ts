@@ -1,4 +1,4 @@
-// ML-DSA-65 for the wallet, roadmap stage 11.4. The primitive is fips204 0.5.0, the same crate the
+// ML-DSA-65 for the wallet, roadmap stage 11.4. The primitive is fips204 0.5.1, the same crate the
 // runtime verifies with, compiled to public/pqc/mldsa65-wallet.wasm (mfcoin-2 pqc-lab/wasm-wallet).
 // The 11.4 derivation runs inside the module: every call passes the 32-byte BIP-39 entropy E and the
 // key index; HKDF-SHA-256 gives ξ, KeyGen gives the key, and neither ξ nor the secret key leaves the
