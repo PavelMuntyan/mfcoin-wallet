@@ -13,8 +13,8 @@ test('Android wallet uses strong biometric authentication with password fallback
   assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'));
   assert.ok(manifest.includes('android.permission.INTERNET'));
   assert.ok(gradle.includes("androidx.biometric:biometric:1.1.0"));
-  assert.ok(gradle.includes("versionName '0.7.20'"));
-  assert.ok(gradle.includes('versionCode 720'));
+  assert.ok(gradle.includes("versionName '0.7.21'"));
+  assert.ok(gradle.includes('versionCode 723'));
   assert.ok(activity.includes('extends FragmentActivity'));
   assert.ok(activity.includes('addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric")'));
   assert.ok(bridge.includes('BiometricManager.Authenticators.BIOMETRIC_STRONG'));
@@ -59,4 +59,14 @@ test('biometric setup verifies saved status and reports a failure once, not on e
   assert.ok(!onboarding.includes("localStorage.setItem('mfcoin.biometric.setupError.v1'"));
   assert.ok(onboarding.includes("localStorage.removeItem('mfcoin.biometric.setupError.v1')"));
   assert.ok(!onboarding.includes('biometricError'));
+});
+
+test('Google Play requirements: target API 36, WebView back navigation kept, privacy policy linked in the app', () => {
+  assert.ok(gradle.includes('compileSdk 36'));
+  assert.ok(gradle.includes('targetSdk 36'));
+  // Android 16 with target 36 stops calling onBackPressed unless predictive back is opted out.
+  assert.ok(manifest.includes('android:enableOnBackInvokedCallback="false"'));
+  assert.ok(activity.includes('webView.canGoBack()'));
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.ok(app.includes('href="https://mf.life/wallet/privacy.html"'));
 });

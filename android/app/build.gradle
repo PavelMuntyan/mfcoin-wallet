@@ -24,8 +24,8 @@ android {
         applicationId 'life.mf.wallet.mainnet'
         minSdk 26
         targetSdk 36
-        versionCode 722
-        versionName '0.7.20'
+        versionCode 723
+        versionName '0.7.21'
     }
 
     buildTypes {

@@ -91,7 +91,7 @@ export default function App() {
       ) : (
         <AccountDashboard state={state} onChange={setState} onLock={lock} />
       )}
-      <footer className="wallet-version">MFCOIN WALLET · V{chrome.runtime.getManifest().version}</footer>
+      <footer className="wallet-version">MFCOIN WALLET · V{chrome.runtime.getManifest().version} · <a href="https://mf.life/wallet/privacy.html" target="_blank" rel="noreferrer">PRIVACY</a></footer>
     </main>
   );
 }
