@@ -7,7 +7,7 @@ def hasReleaseSigning = keystorePath && System.getenv('MFC_ANDROID_STORE_PASSWOR
 
 android {
     namespace 'life.mf.wallet'
-    compileSdk 35
+    compileSdk 36
 
     signingConfigs {
         release {
@@ -23,8 +23,8 @@ android {
     defaultConfig {
         applicationId 'life.mf.wallet.mainnet'
         minSdk 26
-        targetSdk 35
-        versionCode 720
+        targetSdk 36
+        versionCode 722
         versionName '0.7.20'
     }
 
