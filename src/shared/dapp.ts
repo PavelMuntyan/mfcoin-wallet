@@ -79,6 +79,14 @@ export function signatureRemark(request: Pick<SignatureRequest, 'kind' | 'certif
   return `MFSIG1:DOC:${request.certificate}:${request.sha256}`;
 }
 
+/**
+ * The remark as the `Bytes` argument of system.remarkWithEvent: 0x-hex of its UTF-8 bytes. A bare Uint8Array must
+ * not be passed: polkadot.js reads it as SCALE-encoded Bytes with a length prefix ("MF" became a length of 4500).
+ */
+export function signatureRemarkArg(remark: string): string {
+  return `0x${Array.from(new TextEncoder().encode(remark), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** Checks what a site sent; keeps a short, printable file name for display only. */
 export function parseSignatureRequest(kind: SignatureKind, params: unknown): SignatureRequest {
   const value = (params || {}) as Partial<SignatureRequest>;

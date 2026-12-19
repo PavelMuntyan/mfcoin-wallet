@@ -3,7 +3,7 @@ import type { ApiPromise } from '@polkadot/api';
 import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
-import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
+import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
 import { assertWalletNetwork } from '../shared/network';
 import { getAccountById, getState } from './accounts';
 import { getApi, getBalance } from './chain';
@@ -35,7 +35,7 @@ async function treasuryAccount(api: ApiPromise): Promise<string> {
 
 async function buildExtrinsic(api: ApiPromise, request: SignatureRequest) {
   const remark = signatureRemark(request);
-  const remarkCall = (api.tx.system as any).remarkWithEvent?.(new TextEncoder().encode(remark));
+  const remarkCall = (api.tx.system as any).remarkWithEvent?.(signatureRemarkArg(remark));
   if (!remarkCall) throw new Error('This runtime has no system.remarkWithEvent');
   if (request.kind === 'document') return { remark, extrinsic: remarkCall, certificateFee: 0n, treasury: undefined };
   const batchAll = (api.tx as any).utility?.batchAll;

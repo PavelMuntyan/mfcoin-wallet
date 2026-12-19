@@ -3,4 +3,4 @@ export { addWatchOnly, importPrivateKey } from '../src/background/accounts';
 export { getPendingDappRequest, handleDappRequest, resolveDappRequest } from '../src/background/dapp';
 export { accountProofMessage } from '../src/shared/dapp';
 export { encodeAddress } from '../src/lib/mfc-address.js';
-export { parseSignatureRequest, signatureRemark, SIGNATURE_CERTIFICATE_FEE } from '../src/shared/dapp';
+export { parseSignatureRequest, signatureRemark, signatureRemarkArg, SIGNATURE_CERTIFICATE_FEE } from '../src/shared/dapp';

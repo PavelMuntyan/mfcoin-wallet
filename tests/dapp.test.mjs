@@ -147,3 +147,16 @@ test('MFSIG-1: the wallet writes only the fixed remark from validated identifier
   await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), certificate: uuid } }, senderUrl), /watch-only/);
   api.lockVault();
 });
+
+test('MFSIG-1: the remark reaches the chain as its exact text (real polkadot.js Bytes type)', async () => {
+  const { TypeRegistry } = await import('@polkadot/types');
+  const { u8aToString } = await import('@polkadot/util');
+  const registry = new TypeRegistry();
+  const uuid = '3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b';
+  for (const remark of [api.signatureRemark({ kind: 'certificate', certificate: uuid }), api.signatureRemark({ kind: 'document', certificate: uuid, sha256: 'ab'.repeat(32) })]) {
+    const bytes = registry.createType('Bytes', api.signatureRemarkArg(remark));
+    assert.equal(u8aToString(bytes.toU8a(true)), remark);
+    // the 0.7.22 bug: a bare Uint8Array is read as SCALE-encoded Bytes with a length prefix
+    assert.throws(() => registry.createType('Bytes', new TextEncoder().encode(remark)));
+  }
+});
