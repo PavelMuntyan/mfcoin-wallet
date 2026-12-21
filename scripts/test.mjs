@@ -20,6 +20,7 @@ try {
       'src/ui/clipboard.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',
+      'src/web/background-lock.ts',
       'src/web/webauthn.ts',
       'tests/dapp-test-api.ts'
     ],
