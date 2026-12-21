@@ -6,7 +6,7 @@ import { waitReady } from '@polkadot/wasm-crypto';
 import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
 import { assertWalletNetwork } from '../shared/network';
 import { getAccountById, getState } from './accounts';
-import { getApi, getBalance } from './chain';
+import { getApi, getBalance, signingOptions } from './chain';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 
@@ -78,7 +78,7 @@ async function signAndWait(request: SignatureRequest, maxFee: string): Promise<S
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
   const signingHash = await api.rpc.chain.getBlockHash();
-  const signed = await extrinsic.signAsync(pair, { blockHash: signingHash, era: MORTALITY_BLOCKS });
+  const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
   const base = { kind: request.kind, certificate: request.certificate, remark, extrinsicHash: signed.hash.toHex() as string, fee: preview.fee };
   const outcome = await new Promise<Omit<SignatureResult, keyof typeof base>>(resolve => {
     let unsubscribe: (() => void) | undefined;

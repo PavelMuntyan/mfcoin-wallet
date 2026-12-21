@@ -8,13 +8,13 @@ import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
-import { getApi, getBalance } from './chain';
+import { getApi, getBalance, signingOptions } from './chain';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { normalizeAssetHistory } from './asset-history';
-import { assertCreatePreviewMatches } from './asset-confirmation';
+import { assertPreviewMatches } from './asset-confirmation';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
@@ -318,7 +318,7 @@ async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']
   const signingHash = await api.rpc.chain.getBlockHash();
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const signed = await extrinsic.signAsync(pair, { blockHash: signingHash, era: MORTALITY_BLOCKS });
+  const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
   const stageEntry = {
     ...entry,
     hash: signed.hash.toHex(),
@@ -359,7 +359,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
   const { account, pair } = await signingPair(accountId);
   const preview = await previewAssetOperation(account.accountId, input);
-  assertCreatePreviewMatches(confirmedPreview, preview);
+  assertPreviewMatches(confirmedPreview, preview);
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
   const api = await getApi();
   const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;

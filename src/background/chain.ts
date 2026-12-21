@@ -24,8 +24,21 @@ let apiPromise: Promise<ApiPromise> | undefined;
 let reconciling = false;
 
 async function assertGenesis(api: ApiPromise): Promise<void> {
+  assertSigningGenesis(api);
   const genesis = await api.rpc.chain.getBlockHash(0);
   if (genesis.toHex() !== GENESIS_HASH) throw new Error('RPC genesis mismatch');
+}
+
+// D-01: the genesis that goes into the signed payload (CheckGenesis) is api.genesisHash, read once when
+// the API was created. It must equal the network pinned in this build; a separate getBlockHash(0)
+// answer proves nothing about it. Every signature also passes the pinned genesis explicitly.
+export function assertSigningGenesis(api: Pick<ApiPromise, 'genesisHash'>): void {
+  if (api.genesisHash.toHex() !== GENESIS_HASH) throw new Error('RPC genesis mismatch');
+}
+
+export function signingOptions(api: Pick<ApiPromise, 'genesisHash'>, blockHash: { toHex(): string } | string) {
+  assertSigningGenesis(api);
+  return { blockHash: typeof blockHash === 'string' ? blockHash : blockHash.toHex(), era: MORTALITY_BLOCKS, genesisHash: GENESIS_HASH };
 }
 
 // The runtime carries frame_system::AuthorizeCall (empty in the extrinsic and the payload).
@@ -268,7 +281,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   const signingHash = await api.rpc.chain.getBlockHash();
   const signingHeader = await api.rpc.chain.getHeader(signingHash);
   const signingNumber = signingHeader.number.toNumber();
-  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, { blockHash: signingHash, era: MORTALITY_BLOCKS });
+  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, signingOptions(api, signingHash));
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: recipientAccountId,
