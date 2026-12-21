@@ -64,6 +64,9 @@ jobs:
           printf '%s' "$MFC_ANDROID_KEYSTORE_BASE64" | base64 -d > "$MFC_ANDROID_KEYSTORE"
           chmod 600 "$MFC_ANDROID_KEYSTORE"
           cd android
+          # Gradle wrapper jar 8.9 as published at services.gradle.org/distributions/gradle-8.9-wrapper.jar.sha256
+          echo "498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          grep -qx 'distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' gradle/wrapper/gradle-wrapper.properties
           ./gradlew --no-daemon assembleRelease lint
           APK=app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
