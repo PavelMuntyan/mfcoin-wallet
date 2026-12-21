@@ -27,7 +27,15 @@ export function formatMfcBalance(value: string): { whole: string; fraction: stri
   return { whole, fraction, exact: formatMfc(value) };
 }
 
+// D-06: token names and symbols are chosen by anyone who creates an asset. Control
+// characters, bidirectional overrides and zero-width characters are removed so a name
+// cannot reorder or hide text in a confirmation, and runs of spaces are collapsed.
+export function tokenText(value: string | undefined): string {
+  return (value || '').replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function formatAsset(value: string, decimals: number, symbol: string): string {
+  symbol = tokenText(symbol);
   if (!/^\d+$/.test(value) || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) return 'Unsupported asset';
   const units = BigInt(value);
   const base = 10n ** BigInt(decimals);

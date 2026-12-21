@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
-import { formatAsset, formatMfcExact, recipientDisplay } from './format';
+import { formatAsset, formatMfcExact, recipientDisplay, tokenText } from './format';
 
 interface Props {
   id: string;
@@ -200,7 +200,7 @@ export default function DappRequestPanel({ id, state }: Props) {
           {preview && (
             <div className="preview-card">
               <p>Operation <strong>{preview.operation.toUpperCase()} · ASSET #{preview.assetId}</strong></p>
-              {preview.name && <p>Name <strong>{preview.name} {preview.symbol ? `(${preview.symbol})` : ''}</strong></p>}
+              {preview.name && <p>Name <strong>{tokenText(preview.name)} {tokenText(preview.symbol) ? `(${tokenText(preview.symbol)})` : ''}</strong> · UNVERIFIED</p>}
               {preview.logoMime && <p>Logo <strong>{preview.logoMime} · {Math.floor((preview.logoData || '').length * 3 / 4)} bytes</strong></p>}
               {preview.website && <p>Website <strong>{preview.website}</strong></p>}
               {preview.xHandle && <p>X <strong>{preview.xHandle}</strong></p>}

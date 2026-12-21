@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, recipientDisplay, shortHash } from './format';
+import { formatAsset, formatMfc, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
@@ -205,7 +205,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
             <div className="asset-balances">
               {balances.assets.length ? balances.assets.map((asset) => (
                 <button key={asset.assetId} type="button" title={`Unverified community asset. Owner: ${asset.ownerAddress}`} onClick={() => { setAssetId(String(asset.assetId)); changeOperation('transfer'); }}>
-                  <span><strong>{asset.symbol || `#${asset.assetId}`}</strong><small>{asset.name || `Asset ${asset.assetId}`} · ID {asset.assetId} · UNVERIFIED</small></span>
+                  <span><strong>ID {asset.assetId} · {tokenText(asset.symbol) || `#${asset.assetId}`}</strong><small>UNVERIFIED · {tokenText(asset.name) || `Asset ${asset.assetId}`}</small></span>
                   <b>{formatAsset(asset.balance || '0', asset.decimals, asset.symbol)}</b>
                 </button>
               )) : <p className="watch-note">No community asset balances on this account.</p>}
@@ -239,7 +239,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
             </form>
             {preview && (
               <div className="preview-card">
-                <div className="confirmation-address"><span>{metadataId ? 'SET METADATA' : preview.operation.toUpperCase()} · ASSET #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · UNVERIFIED</span><code>{preview.name || 'Metadata is not set'} {preview.symbol ? `(${preview.symbol})` : ''}</code></div>
+                <div className="confirmation-address"><span>{metadataId ? 'SET METADATA' : preview.operation.toUpperCase()} · ASSET #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · UNVERIFIED</span><code>{tokenText(preview.name) || 'Metadata is not set'} {tokenText(preview.symbol) ? `(${tokenText(preview.symbol)})` : ''}</code></div>
                 {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
                 {preview.operation !== 'create' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
                 <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>

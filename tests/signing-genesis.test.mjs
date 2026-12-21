@@ -44,3 +44,11 @@ test('D-04: the certificate fee goes only to the pinned Treasury', async () => {
   assert.match(signature, /value !== pinned/);
   assert.match(signature, /Treasury account changed after review/);
 });
+
+test('D-06: token names lose control, bidi and zero-width characters', () => {
+  assert.equal(format.tokenText('US\u202eDT'), 'USDT');
+  assert.equal(format.tokenText('M\u200bF\u200dC'), 'MFC');
+  assert.equal(format.tokenText('a\n\tb   c'), 'a b c');
+  assert.equal(format.tokenText(undefined), '');
+  assert.equal(format.formatAsset('1500', 3, 'T\u202eK'), '1.5 TK');
+});
