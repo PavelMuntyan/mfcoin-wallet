@@ -18,12 +18,13 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [resultStatus, setResultStatus] = useState('');
   const [signatureResult, setSignatureResult] = useState<SignatureResult>();
   const [confirmReady, setConfirmReady] = useState(false);
+  const [proofIds, setProofIds] = useState<string[]>();
 
   useEffect(() => {
     setConfirmReady(false);
     const timer = setTimeout(() => setConfirmReady(true), 750);
     void sendDappRequest<PendingDappRequest>('dapp.getPending', { id })
-      .then(setPending)
+      .then(request => { setPending(request); setProofIds((request.accounts || []).map(account => account.id)); })
       .catch(caught => setError(caught instanceof Error ? caught.message : 'Unable to load confirmation'));
     return () => clearTimeout(timer);
   }, [id]);
@@ -38,7 +39,7 @@ export default function DappRequestPanel({ id, state }: Props) {
     setError('');
     if (approved) setPhase('signing');
     try {
-      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId });
+      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId, ...(pending?.kind === 'prove' ? { accountIds: proofIds } : {}) });
       if (!approved) {
         backToWallet();
         return;
@@ -69,14 +70,21 @@ export default function DappRequestPanel({ id, state }: Props) {
         <h1>Link your accounts to your profile.</h1>
         <div className="confirmation-address"><span>Site</span><code>{pending.origin}</code></div>
         <div className="confirmation-address"><span>Profile</span><code>{pending.proof?.profile}</code></div>
-        <p className="intro">The wallet signs a short text, “MFCoin account proof”, with each account below, so the site can check that you hold them. It is not a transaction and moves no funds. No seed phrase, private key or password is shared. Watch-only addresses are not included.</p>
+        <p className="intro">The wallet signs a short text, “MFCoin account proof”, with each account you tick below, so the site can check that you hold them. It is not a transaction and moves no funds. No seed phrase, private key or password is shared. Watch-only addresses are not included.</p>
         <ul className="proof-accounts">
-          {(pending.accounts || []).map(account => <li key={account.id}><strong>{account.name}</strong> <code>{account.address}</code></li>)}
+          {(pending.accounts || []).map(account => (
+            <li key={account.id}>
+              <label className="biometric-option">
+                <input type="checkbox" checked={proofIds?.includes(account.id) ?? false} onChange={(event) => setProofIds(current => event.target.checked ? [...(current || []), account.id] : (current || []).filter(candidate => candidate !== account.id))} />
+                <span><strong>{account.name}</strong> <code>{account.address}</code></span>
+              </label>
+            </li>
+          ))}
         </ul>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="delete-actions">
           <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
-          <button className="primary-button" type="button" disabled={!confirmReady || busy} onClick={() => resolve(true)}>Sign and share</button>
+          <button className="primary-button" type="button" disabled={!confirmReady || busy || !proofIds?.length} onClick={() => resolve(true)}>Sign and share</button>
         </div>
       </section>
     );

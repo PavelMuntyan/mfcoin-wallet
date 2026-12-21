@@ -117,6 +117,21 @@ test('account proof: one approval signs the fixed proof text with every signing 
     assert.equal(signatureVerify(`<Bytes>${message.replace('user-123', 'user-124')}</Bytes>`, proof.signature, proof.accountId).isValid, false);
     assert.equal(proof.secretPhrase, undefined);
   }
+  // D-07: the user picks which accounts to link; ids that were not offered are ignored.
+  const second = api.handleDappRequest({ origin, method: 'mfc_proveAccounts', params: request }, senderUrl);
+  const beforeSecond = popups.length;
+  while (popups.length === beforeSecond) await new Promise(resolve => setImmediate(resolve));
+  const secondId = popups.at(-1).path.split('/').pop();
+  const offered = (await api.getPendingDappRequest(secondId)).accounts;
+  const picked = await api.resolveDappRequest(secondId, true, undefined, [offered[1].id, 'not-offered']);
+  assert.equal(await second, picked);
+  assert.deepEqual(picked.map(proof => proof.address), [offered[1].address]);
+  const third = api.handleDappRequest({ origin, method: 'mfc_proveAccounts', params: request }, senderUrl);
+  const beforeThird = popups.length;
+  while (popups.length === beforeThird) await new Promise(resolve => setImmediate(resolve));
+  third.catch(() => {});
+  await assert.rejects(api.resolveDappRequest(popups.at(-1).path.split('/').pop(), true, undefined, []), /at least one account/);
+  await assert.rejects(third, /at least one account/);
   api.lockVault();
 });
 
@@ -143,8 +158,8 @@ test('MFSIG-1: the wallet writes only the fixed remark from validated identifier
   await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_signDocument', params: { address: 'x', certificate: uuid, sha256: hash } }, senderUrl), /Unlock the wallet/);
   await assert.rejects(api.handleDappRequest({ origin: 'https://example.com', method: 'mfc_signDocument', params: { address: 'x', certificate: uuid, sha256: hash } }, 'https://example.com'), /not allowed/);
   await api.unlockVault('correct horse battery staple');
-  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'44'.repeat(32)}`), certificate: uuid } }, senderUrl), /no account with that address/);
-  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), certificate: uuid } }, senderUrl), /watch-only/);
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'44'.repeat(32)}`), certificate: uuid } }, senderUrl), /cannot sign for that address/);
+  await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_requestSignatureCertificate', params: { address: api.encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), certificate: uuid } }, senderUrl), /cannot sign for that address/);
   api.lockVault();
 });
 

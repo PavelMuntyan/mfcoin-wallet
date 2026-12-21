@@ -122,7 +122,7 @@ async function handleDapp(request: DappRequest, senderUrl?: string): Promise<Dap
 async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknown>> {
   try {
     if (request.type === 'dapp.getPending') return { ok: true, data: await getPendingDappRequest(request.request.id) };
-    return { ok: true, data: await resolveDappRequest(request.request.id, request.request.approved, request.request.accountId) };
+    return { ok: true, data: await resolveDappRequest(request.request.id, request.request.approved, request.request.accountId, request.request.accountIds) };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Confirmation failed' };
   }

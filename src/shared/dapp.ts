@@ -129,6 +129,6 @@ export interface PendingDappRequest {
 
 export type DappUiRequest =
   | { type: 'dapp.getPending'; request: { id: string } }
-  | { type: 'dapp.resolve'; request: { id: string; approved: boolean; accountId?: string } };
+  | { type: 'dapp.resolve'; request: { id: string; approved: boolean; accountId?: string; accountIds?: string[] } };
 
 export type DappResponse<T> = { ok: true; data: T } | { ok: false; error: string };

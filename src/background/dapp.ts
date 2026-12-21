@@ -120,14 +120,18 @@ export async function getPendingDappRequest(id: string): Promise<PendingDappRequ
   return publicRequest;
 }
 
-export async function resolveDappRequest(id: string, approved: boolean, accountId?: string): Promise<unknown> {
+export async function resolveDappRequest(id: string, approved: boolean, accountId?: string, accountIds?: string[]): Promise<unknown> {
   const request = pending.get(id);
   if (!request) throw new Error('Confirmation request expired or was already handled');
   clearPending(id);
   try {
     if (!approved) throw new Error('User rejected the request');
     if (request.kind === 'prove') {
-      const result = await proveAccounts(request.origin, request.proof!, (request.accounts || []).map(account => account.id));
+      // D-07: only the accounts the user ticked, and only ones that were offered.
+      const offered = new Set((request.accounts || []).map(account => account.id));
+      const chosen = (accountIds ?? [...offered]).filter(candidate => offered.has(candidate));
+      if (!chosen.length) throw new Error('Choose at least one account to link');
+      const result = await proveAccounts(request.origin, request.proof!, chosen);
       request.resolve?.(result);
       return result;
     }
@@ -207,7 +211,8 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
   if (request.method === 'mfc_requestSignatureCertificate' || request.method === 'mfc_signDocument') {
     const signature = parseSignatureRequest(request.method === 'mfc_signDocument' ? 'document' : 'certificate', request.params);
     if (!isUnlocked()) throw new Error('Unlock the wallet to continue');
-    const account = publicAccount(await signatureAccount(signature.address));
+    // D-05: one message for every unusable address, so a site cannot probe which addresses this wallet holds.
+    const account = publicAccount(await signatureAccount(signature.address).catch(() => { throw new Error('This wallet cannot sign for that address'); }));
     const signaturePreview = await previewSignature(signature);
     return openPending({ id: crypto.randomUUID(), kind: 'signature', origin: request.origin, account, signature, signaturePreview });
   }
