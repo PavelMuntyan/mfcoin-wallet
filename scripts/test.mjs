@@ -15,6 +15,7 @@ try {
       'src/background/asset-history.ts',
       'src/background/asset-confirmation.ts',
       'src/background/chain.ts',
+      'src/content/routing.ts',
       'src/ui/format.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',

@@ -72,6 +72,7 @@ await Promise.all([
     format: 'iife',
     platform: 'browser',
     target: ['chrome111'],
+    define,
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
@@ -83,6 +84,7 @@ await Promise.all([
     format: 'iife',
     platform: 'browser',
     target: ['chrome111'],
+    define,
     minify: production,
     sourcemap: !production,
     logLevel: 'info'
