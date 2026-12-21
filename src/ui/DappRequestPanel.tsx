@@ -126,6 +126,7 @@ export default function DappRequestPanel({ id, state }: Props) {
           <p>Text written on chain <strong>{preview.remark}</strong></p>
           <p>Network fee <strong>{formatMfcExact(preview.fee)}</strong></p>
           {certificate && <p>Certificate fee to the Treasury <strong>{formatMfcExact(preview.certificateFee)}</strong></p>}
+          {certificate && preview.treasury && <div className="confirmation-address"><span>Treasury (fee recipient)</span><code>{recipientDisplay(preview.treasury).address}</code></div>}
           <p>Total <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>
           <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
         </div>

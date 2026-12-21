@@ -132,7 +132,7 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
       return result;
     }
     if (request.kind === 'signature') {
-      const result = await submitSignature(request.signature!, request.signaturePreview!.fee);
+      const result = await submitSignature(request.signature!, request.signaturePreview!.fee, request.signaturePreview!.treasury);
       request.resolve?.(result);
       return result;
     }

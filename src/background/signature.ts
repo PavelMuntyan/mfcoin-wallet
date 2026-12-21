@@ -4,7 +4,7 @@ import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
-import { assertWalletNetwork } from '../shared/network';
+import { assertWalletNetwork, TREASURY_ACCOUNT } from '../shared/network';
 import { getAccountById, getState } from './accounts';
 import { getApi, getBalance, signingOptions } from './chain';
 import { readSecret } from './vault';
@@ -29,8 +29,7 @@ async function treasuryAccount(api: ApiPromise): Promise<string> {
   if (!query) throw new Error('The Treasury account is not available on this network');
   const value = await query();
   const hex = (value?.isSome ? value.unwrap() : value).toHex();
-  if (!/^0x[0-9a-f]{64}$/.test(hex) || /^0x0+$/.test(hex)) throw new Error('The Treasury account is not set on this network');
-  return hex;
+  return assertPinnedTreasury(hex);
 }
 
 async function buildExtrinsic(api: ApiPromise, request: SignatureRequest) {
@@ -66,13 +65,14 @@ function dispatchErrorText(api: ApiPromise, error: any): string {
   return error.toString();
 }
 
-async function signAndWait(request: SignatureRequest, maxFee: string): Promise<SignatureResult> {
+async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {
   const account = await signatureAccount(request.address);
   const preview = await previewSignature(request);
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
   const api = await getApi();
-  const { remark, extrinsic } = await buildExtrinsic(api, request);
+  const { remark, extrinsic, treasury } = await buildExtrinsic(api, request);
   if (remark !== preview.remark) throw new Error('The signed text changed after preview');
+  if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
@@ -107,15 +107,22 @@ async function signAndWait(request: SignatureRequest, maxFee: string): Promise<S
   return { ...base, ...outcome, blockNumber };
 }
 
-export async function submitSignature(request: SignatureRequest, maxFee: string): Promise<SignatureResult> {
+export async function submitSignature(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {
   if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
   const account = await signatureAccount(request.address);
   const release = acquireAccountLock(account.id);
   try {
     if (!(await getAccountById(account.id))) throw new Error('Account not found');
     if (await hasPendingTransaction(account.id, account.accountId)) throw new Error('A transaction is already pending for this account');
-    return await signAndWait(request, maxFee);
+    return await signAndWait(request, maxFee, reviewedTreasury);
   } finally {
     release();
   }
+}
+
+export function assertPinnedTreasury(hex: string, pinned: string = TREASURY_ACCOUNT): string {
+  const value = hex.toLowerCase();
+  if (!/^0x[0-9a-f]{64}$/.test(value) || /^0x0+$/.test(value)) throw new Error('The Treasury account is not set on this network');
+  if (pinned && value !== pinned) throw new Error('The node reports a different Treasury account than this wallet release; update the wallet');
+  return value;
 }

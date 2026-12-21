@@ -17,3 +17,8 @@ export function networkStorageKey(key: string): string {
 export function assertWalletNetwork(network: MfcNetwork): void {
   if (network !== WALLET_NETWORK) throw new Error('Account network does not match this wallet build');
 }
+// D-04: the certificate fee goes only to the Treasury this build was released for.
+// A node reporting another Treasury gets no signature; a governance change of the
+// Treasury therefore needs a wallet update.
+export const TREASURY_ACCOUNT = (process.env.MFCOIN_TREASURY_ACCOUNT
+  || (WALLET_NETWORK === 'mainnet' ? '0x00b50243647e8bbb0b9a1517b2193748884ed9b15fcbfdb5dc69110f34af3c2d' : '')).toLowerCase();

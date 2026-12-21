@@ -22,7 +22,8 @@ const define = {
   'process.env.MFCOIN_FINALITY_TIMEOUT_MS': JSON.stringify(process.env.MFCOIN_FINALITY_TIMEOUT_MS || ''),
   'process.env.MFCOIN_LOCK_TIMEOUT_MS': JSON.stringify(process.env.MFCOIN_LOCK_TIMEOUT_MS || ''),
   'process.env.MFCOIN_EXPLORER_URL': JSON.stringify(explorerUrl),
-  'process.env.MFCOIN_EXPLORER_WEB_URL': JSON.stringify(explorerWebUrl)
+  'process.env.MFCOIN_EXPLORER_WEB_URL': JSON.stringify(explorerWebUrl),
+  'process.env.MFCOIN_TREASURY_ACCOUNT': JSON.stringify(process.env.MFCOIN_TREASURY_ACCOUNT || '')
 };
 
 rmSync('build', { force: true, recursive: true });

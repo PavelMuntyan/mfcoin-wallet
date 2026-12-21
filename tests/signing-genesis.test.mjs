@@ -33,3 +33,14 @@ test('D-03: recipients show as the network address, burns show explicitly', () =
   assert.equal(burn.burn, true);
   assert.match(burn.label, /Burn/);
 });
+
+test('D-04: the certificate fee goes only to the pinned Treasury', async () => {
+  const pinned = '0x00b50243647e8bbb0b9a1517b2193748884ed9b15fcbfdb5dc69110f34af3c2d';
+  const { TREASURY_ACCOUNT } = require(join(process.env.MFC_TEST_BUILD, 'network.cjs'));
+  assert.ok(TREASURY_ACCOUNT === '' || /^0x[0-9a-f]{64}$/.test(TREASURY_ACCOUNT));
+  const src = (await import('node:fs')).readFileSync('src/shared/network.ts', 'utf8');
+  assert.ok(src.includes(pinned), 'Main Net Treasury is pinned in the build');
+  const signature = (await import('node:fs')).readFileSync('src/background/signature.ts', 'utf8');
+  assert.match(signature, /value !== pinned/);
+  assert.match(signature, /Treasury account changed after review/);
+});
