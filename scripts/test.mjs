@@ -17,6 +17,7 @@ try {
       'src/background/chain.ts',
       'src/content/routing.ts',
       'src/ui/format.ts',
+      'src/ui/clipboard.ts',
       'src/web/chrome-shim.ts',
       'src/web/biometric.ts',
       'src/web/webauthn.ts',

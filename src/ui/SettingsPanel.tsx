@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { PublicAccount, SecretFormat, WalletState } from '../shared/accounts';
+import { copySecretTemporarily } from './clipboard';
 import { disableBiometric, getBiometricStatus, type BiometricStatus } from '../web/biometric';
 
 interface Props {
@@ -65,8 +66,8 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
   async function copySecret() {
     if (!secret) return;
     try {
-      await navigator.clipboard.writeText(secret);
-      setNotice('Secret copied. Clipboard history and other applications can expose it. Clear the clipboard after use.');
+      await copySecretTemporarily(navigator.clipboard, secret);
+      setNotice('Secret copied. The wallet empties the clipboard in 30 seconds. Clipboard history and other applications can still keep a copy.');
     } catch {
       setError('Clipboard access was denied');
     }
