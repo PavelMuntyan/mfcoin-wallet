@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
-import { formatAsset, formatMfcExact } from './format';
+import { formatAsset, formatMfcExact, recipientDisplay } from './format';
 
 interface Props {
   id: string;
@@ -196,7 +196,7 @@ export default function DappRequestPanel({ id, state }: Props) {
               {preview.website && <p>Website <strong>{preview.website}</strong></p>}
               {preview.xHandle && <p>X <strong>{preview.xHandle}</strong></p>}
               {preview.operation === 'lockMint' && <p>Additional mint <strong>Disabled permanently by setting issuer to zero</strong></p>}
-              {preview.recipient && <div className="confirmation-address"><span>Recipient</span><code>{preview.recipient}</code></div>}
+              {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
               {preview.operation !== 'create' && preview.operation !== 'destroy' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
               <p>Maximum total gas <strong>{formatMfcExact(preview.fee)}</strong></p>
               <p>Gas + refundable reserves <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>

@@ -1,3 +1,6 @@
+import { encodeAddress } from '../lib/mfc-address';
+import { ADDRESS_HRP } from '../shared/network';
+
 const UNIT = 1_000_000_000_000n;
 
 export function formatMfc(value: string): string {
@@ -35,4 +38,19 @@ export function formatAsset(value: string, decimals: number, symbol: string): st
 
 export function shortHash(hash: string): string {
   return `${hash.slice(0, 10)}…${hash.slice(-8)}`;
+}
+
+// D-03: recipients are shown as the address users know, never as a raw hex AccountId,
+// and a transfer to the all-zero account is shown as an explicit burn.
+export const ZERO_ACCOUNT_ID = `0x${'00'.repeat(32)}`;
+
+export function recipientDisplay(accountId: string): { burn: boolean; label: string; address: string } {
+  if (accountId.toLowerCase() === ZERO_ACCOUNT_ID) {
+    return { burn: true, label: 'Burn (destroyed for good)', address: 'Unspendable all-zero account — nobody can ever move these units' };
+  }
+  try {
+    return { burn: false, label: 'Recipient', address: encodeAddress(ADDRESS_HRP, accountId) };
+  } catch {
+    return { burn: false, label: 'Recipient (unreadable)', address: accountId };
+  }
 }

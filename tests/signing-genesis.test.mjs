@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { decodeAddress } from '../src/lib/mfc-address.js';
 
 const require = createRequire(import.meta.url);
 const chain = require(join(process.env.MFC_TEST_BUILD, 'chain.cjs'));
@@ -18,4 +19,17 @@ test('D-01: signing options pin the build genesis hash', () => {
 test('D-01: a node reporting another genesis cannot get a signature', () => {
   assert.throws(() => chain.signingOptions(api('0x' + '00'.repeat(32)), '0x' + 'ab'.repeat(32)), /genesis mismatch/);
   assert.throws(() => chain.assertSigningGenesis(api('0x' + '00'.repeat(32))), /genesis mismatch/);
+});
+
+const format = require(join(process.env.MFC_TEST_BUILD, 'format.cjs'));
+
+test('D-03: recipients show as the network address, burns show explicitly', () => {
+  const id = '0x' + '11'.repeat(32);
+  const shown = format.recipientDisplay(id);
+  assert.equal(shown.burn, false);
+  assert.match(shown.address, /^t?mfcx1/);
+  assert.equal(decodeAddress(shown.address).accountId, id);
+  const burn = format.recipientDisplay('0x' + '00'.repeat(32));
+  assert.equal(burn.burn, true);
+  assert.match(burn.label, /Burn/);
 });

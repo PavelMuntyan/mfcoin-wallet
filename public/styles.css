@@ -189,6 +189,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .confirmation-address { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel-soft); }
 .confirmation-address span { color: var(--accent); font-size: 11px; font-weight: 750; }
 .confirmation-address code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; user-select: all; }
+.confirmation-address.burn-recipient { border-width: 2px; }
+.confirmation-address.burn-recipient span { text-transform: uppercase; letter-spacing: 0.04em; }
 
 .copy-secret-button { display: inline-flex; align-items: center; gap: 6px; }
 .copy-secret-button svg { flex-shrink: 0; }
