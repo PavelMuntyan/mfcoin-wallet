@@ -15,6 +15,7 @@ try {
       'src/background/asset-history.ts',
       'src/background/asset-confirmation.ts',
       'src/background/chain.ts',
+      'src/background/vault.ts',
       'src/content/routing.ts',
       'src/ui/format.ts',
       'src/ui/clipboard.ts',

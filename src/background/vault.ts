@@ -1,6 +1,11 @@
 import { networkStorageKey } from '../shared/network';
 
 const VAULT_META_KEY = networkStorageKey('mfcoin.vault.meta.v1');
+// D-12: failed password attempts are kept in storage, so restarting the extension's service worker
+// (MV3 stops it after about 30 s idle) or reloading the Android page does not reset them.
+const THROTTLE_KEY = networkStorageKey('mfcoin.vault.throttle.v1');
+const FREE_ATTEMPTS = 5;
+const MAX_LOCKOUT_MS = 5 * 60 * 1000;
 const ITERATIONS = 600_000;
 const LOCK_AFTER_MS = Number(process.env.MFCOIN_LOCK_TIMEOUT_MS || 15 * 60 * 1000);
 const encoder = new TextEncoder();
@@ -20,8 +25,11 @@ interface EncryptedValue {
 
 let vaultKey: CryptoKey | undefined;
 let lockTimer: ReturnType<typeof setTimeout> | undefined;
-let failedUnlocks = 0;
-let unlockNotBefore = 0;
+
+interface Throttle {
+  failed: number;
+  notBefore: number;
+}
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -118,8 +126,20 @@ export async function createVault(password: string): Promise<void> {
   scheduleLock();
 }
 
-export async function unlockVault(password: string): Promise<void> {
-  const delay = unlockNotBefore - Date.now();
+async function readThrottle(): Promise<Throttle> {
+  const stored = await storageGet<Throttle>(THROTTLE_KEY);
+  return { failed: Number(stored?.failed) || 0, notBefore: Number(stored?.notBefore) || 0 };
+}
+
+/** After FREE_ATTEMPTS wrong passwords: 1 s, 2 s, 4 s … up to MAX_LOCKOUT_MS per further attempt. */
+export function lockoutAfter(failed: number): number {
+  return failed < FREE_ATTEMPTS ? 0 : Math.min(MAX_LOCKOUT_MS, 1_000 * 2 ** Math.min(failed - FREE_ATTEMPTS, 20));
+}
+
+/** Checks the password against the vault verifier, counting failures for unlock and confirmations alike. */
+async function checkPassword(password: string): Promise<CryptoKey> {
+  const throttle = await readThrottle();
+  const delay = throttle.notBefore - Date.now();
   if (delay > 0) throw new Error(`Too many incorrect attempts. Try again in ${Math.ceil(delay / 1000)} seconds`);
   const meta = await storageGet<VaultMeta>(VAULT_META_KEY);
   if (!meta) throw new Error('Create a password first');
@@ -127,17 +147,29 @@ export async function unlockVault(password: string): Promise<void> {
   const key = await deriveKey(password, fromBase64(meta.salt));
   try {
     await decrypt({ ciphertext: meta.verifier, iv: meta.iv }, key);
-    vaultKey = key;
-    failedUnlocks = 0;
-    unlockNotBefore = 0;
-    scheduleLock();
   } catch {
-    failedUnlocks += 1;
-    if (failedUnlocks >= 5) {
-      unlockNotBefore = Date.now() + Math.min(30_000, 1_000 * 2 ** (failedUnlocks - 5));
-    }
+    const failed = throttle.failed + 1;
+    await storageSet({ [THROTTLE_KEY]: { failed, notBefore: Date.now() + lockoutAfter(failed) } as Throttle });
     throw new Error('Incorrect password');
   }
+  if (throttle.failed || throttle.notBefore) await storageRemove(THROTTLE_KEY);
+  return key;
+}
+
+export async function unlockVault(password: string): Promise<void> {
+  vaultKey = await checkPassword(password);
+  scheduleLock();
+}
+
+/**
+ * D-09: each transfer signed in the wallet is confirmed with the password (or biometrics, which
+ * returns it), so an unlocked phone left on the table cannot be emptied.
+ */
+export async function confirmPassword(password: unknown): Promise<void> {
+  if (!vaultKey) throw new Error('Wallet is locked');
+  if (typeof password !== 'string' || !password) throw new Error('Confirm with your password or biometrics');
+  await checkPassword(password);
+  scheduleLock();
 }
 
 export async function storeSecret(id: string, accountId: string, secret: string): Promise<void> {

@@ -13,7 +13,7 @@ test('native transfer returns submission errors to the UI', () => {
 });
 
 test('native transfer shows immediate progress and errors next to the send form', () => {
-  assert.ok(panel.includes("busy ? 'Signing and sending…' : 'Sign and send'"));
+  assert.ok(panel.includes('<ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />'));
   assert.ok(panel.indexOf('{error &&') < panel.indexOf('<AssetPanel'));
 });
 

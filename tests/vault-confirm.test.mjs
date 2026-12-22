@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+// chrome.storage.local in memory, shared by every fresh copy of the vault module.
+const store = new Map();
+globalThis.chrome = {
+  runtime: {},
+  storage: { local: {
+    get: (key, done) => done(store.has(key) ? { [key]: store.get(key) } : {}),
+    set: (values, done) => { for (const [k, v] of Object.entries(values)) store.set(k, structuredClone(v)); done(); },
+    remove: (key, done) => { store.delete(key); done(); }
+  } }
+};
+const require = createRequire(import.meta.url);
+const path = join(process.env.MFC_TEST_BUILD, 'vault.cjs');
+/** A new copy of the module: what a restarted MV3 service worker or a reloaded Android page sees. */
+function freshVault() {
+  delete require.cache[require.resolve(path)];
+  return require(path);
+}
+
+test('D-12: failed password attempts survive a restart of the background worker', async () => {
+  let vault = freshVault();
+  await vault.createVault('correct horse battery');
+  vault.lockVault();
+  for (let i = 0; i < 5; i++) await assert.rejects(vault.unlockVault('wrong password!'), /Incorrect password/);
+  vault = freshVault();
+  await assert.rejects(vault.unlockVault('correct horse battery'), /Too many incorrect attempts/, 'the lockout outlives the worker');
+  assert.equal(vault.lockoutAfter(4), 0);
+  assert.equal(vault.lockoutAfter(5), 1_000);
+  assert.equal(vault.lockoutAfter(8), 8_000);
+  assert.equal(vault.lockoutAfter(40), 300_000, 'capped at five minutes');
+});
+
+test('D-09: signing needs the password again, and wrong confirmations count as failed attempts', async () => {
+  store.clear();
+  const vault = freshVault();
+  await vault.createVault('correct horse battery');
+  await assert.rejects(vault.confirmPassword(undefined), /Confirm with your password or biometrics/);
+  await assert.rejects(vault.confirmPassword(''), /Confirm with your password or biometrics/);
+  await vault.confirmPassword('correct horse battery');
+  await assert.rejects(vault.confirmPassword('wrong password!'), /Incorrect password/);
+  assert.equal([...store.entries()].find(([k]) => k.includes('throttle'))?.[1].failed, 1);
+  await vault.confirmPassword('correct horse battery');
+  assert.ok(![...store.keys()].some((k) => k.includes('throttle')), 'a correct password clears the counter');
+  vault.lockVault();
+  await assert.rejects(vault.confirmPassword('correct horse battery'), /Wallet is locked/);
+});
+
+test('D-09: the background checks the password before every in-wallet transfer and token operation', () => {
+  const background = readFileSync('src/background.ts', 'utf8');
+  for (const type of ['chain.transfer', 'chain.assetSubmit', 'chain.assetMetadataSubmit']) {
+    assert.match(background, new RegExp(`case '${type.replace('.', '\\.')}':\\n\\s+await confirmPassword\\(request\\.request\\.password\\);`), type);
+  }
+  const assets = readFileSync('src/ui/AssetPanel.tsx', 'utf8');
+  assert.match(assets, /<ConfirmSigning busy=\{busy\} disabled=\{hasPending\}/);
+});

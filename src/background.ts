@@ -4,7 +4,7 @@ import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, transfer } from './background/chain';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
-import { createVault, lockVault, unlockVault } from './background/vault';
+import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
@@ -79,6 +79,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await previewTransfer(request.request.sender, request.request.recipient, request.request.amount);
         break;
       case 'chain.transfer':
+        await confirmPassword(request.request.password);
         data = await transfer(request.request.accountId, request.request.recipient, request.request.amount, request.request.maxFee);
         break;
       case 'chain.history':
@@ -91,12 +92,14 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await previewAssetOperation(request.request.sender, request.request.input);
         break;
       case 'chain.assetSubmit':
+        await confirmPassword(request.request.password);
         data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
         break;
       case 'chain.assetMetadataPreview':
         data = await previewPendingMetadata(request.request.accountId, request.request.historyId);
         break;
       case 'chain.assetMetadataSubmit':
+        await confirmPassword(request.request.password);
         data = await submitPendingMetadata(request.request.accountId, request.request.historyId, request.request.maxFee);
         break;
       case 'chain.assetHistory':

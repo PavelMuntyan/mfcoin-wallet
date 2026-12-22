@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
 import { formatMfc, formatMfcBalance, shortHash } from './format';
@@ -122,7 +123,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     }
   }
 
-  async function confirmTransfer() {
+  async function confirmTransfer(password: string) {
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
@@ -130,7 +131,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setError('');
     setNotice('');
     try {
-      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee } });
+      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, password } });
       if (generation !== requestGeneration.current) return;
       setResult(response.data);
       setPreview(undefined);
@@ -186,7 +187,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
               <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
               <p>Total <strong>{formatMfc(preview.total)}</strong></p>
               <p>Remaining <strong>{formatMfc(preview.remaining)}</strong></p>
-              <button className="primary-button" type="button" disabled={busy || hasPending} onClick={confirmTransfer}>{busy ? 'Signing and sending…' : 'Sign and send'}</button>
+              <ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />
             </div>
           )}
           {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Transaction is on its way. Waiting for finalization…</p>}

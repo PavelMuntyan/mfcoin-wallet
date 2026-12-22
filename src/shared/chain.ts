@@ -160,13 +160,13 @@ export interface AssetHistoryPage {
 export type ChainRequest =
   | { type: 'chain.balance'; request: { accountId: string } }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
-  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string } }
+  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.assets'; request: { accountId: string } }
   | { type: 'chain.assetPreview'; request: { sender: string; input: AssetOperationInput } }
-  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview } }
+  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview; password: string } }
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
-  | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string } }
+  | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; password: string } }
   | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } };
 
 export type ChainResponse<T> = { ok: true; data: T } | { ok: false; error: string };

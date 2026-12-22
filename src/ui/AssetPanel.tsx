@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
 import { formatAsset, formatMfc, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
@@ -163,7 +164,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     }
   }
 
-  async function submit() {
+  async function submit(password: string) {
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
@@ -172,8 +173,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     setNotice('');
     try {
       const response = metadataId
-        ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee } })
-        : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview } });
+        ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, password } })
+        : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
       if (generation !== requestGeneration.current) return;
       setResult(response.data);
       setPreview(undefined);
@@ -251,7 +252,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
                 <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>
                 <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
                 <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
-                <button className="primary-button" type="button" disabled={busy || hasPending} onClick={submit}>{metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'}</button>
+                <ConfirmSigning busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />
               </div>
             )}
             {signing && <div className="transaction-state" role="status"><span className="transaction-spinner" aria-hidden="true"></span><p>Signing and sending. Awaiting finalization…</p></div>}
