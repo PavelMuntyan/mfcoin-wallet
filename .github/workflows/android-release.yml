@@ -54,11 +54,12 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
           case "$CHANNEL" in
-            production) PACKAGE_SUFFIX="" ;;
-            candidate) PACKAGE_SUFFIX="-rc" ;;
+            production) PACKAGE_SUFFIX="" APP_ID_SUFFIX="" ;;
+            # An application ID part must start with a letter: ".rc", not "-rc".
+            candidate) PACKAGE_SUFFIX="-rc" APP_ID_SUFFIX=".rc" ;;
             *) echo "Unsupported Android release channel: $CHANNEL" >&2; exit 1 ;;
           esac
-          export MFC_ANDROID_APPLICATION_ID_SUFFIX="$PACKAGE_SUFFIX"
+          export MFC_ANDROID_APPLICATION_ID_SUFFIX="$APP_ID_SUFFIX"
           export MFC_ANDROID_VERSION_SUFFIX="$PACKAGE_SUFFIX"
           umask 077
           printf '%s' "$MFC_ANDROID_KEYSTORE_BASE64" | base64 -d > "$MFC_ANDROID_KEYSTORE"
