@@ -166,7 +166,9 @@ export default function DappRequestPanel({ id, state }: Props) {
         {pending.metadataId
           ? 'Metadata is finalized. Return to MF Tokens to continue with the initial mint.'
           : pending.input?.operation === 'create'
-            ? 'The asset is created. Return to MF Tokens to sign its metadata.'
+            ? resultStatus === 'metadataRequired'
+              ? 'The asset is created, but its metadata was not set. Return to MF Tokens and sign the metadata.'
+              : 'The asset and its metadata are finalized. Return to MF Tokens to continue with the initial mint.'
             : pending.input?.operation === 'mint'
               ? 'The initial mint is finalized. Return to MF Tokens to see your token.'
               : 'The operation is finalized. Return to MF Tokens to review your assets.'}
@@ -206,7 +208,11 @@ export default function DappRequestPanel({ id, state }: Props) {
               {preview.xHandle && <p>X <strong>{preview.xHandle}</strong></p>}
               {preview.operation === 'lockMint' && <p>Additional mint <strong>Disabled permanently by setting issuer to zero</strong></p>}
               {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
-              {preview.operation !== 'create' && preview.operation !== 'destroy' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
+              {preview.operation === 'create' && <p>Transactions <strong>Create the asset, then set its name, symbol and decimals</strong></p>}
+              {preview.operation === 'freeze' && <p>Transfers <strong>Disabled for every holder until the admin unfreezes the token</strong></p>}
+              {preview.operation === 'thaw' && <p>Transfers <strong>Enabled again for every holder</strong></p>}
+              {preview.recipientTouchRequired && <p>Recipient balance <strong>Opened by you first (refundable 0.001 MFC deposit), because the recipient has no MFC</strong></p>}
+              {preview.operation !== 'create' && preview.operation !== 'destroy' && preview.operation !== 'lockMint' && preview.operation !== 'freeze' && preview.operation !== 'thaw' && preview.operation !== 'projectMetadata' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
               <p>Maximum total gas <strong>{formatMfcExact(preview.fee)}</strong></p>
               <p>Gas + refundable reserves <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>
               <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>

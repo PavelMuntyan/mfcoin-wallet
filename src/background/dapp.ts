@@ -191,7 +191,7 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
   assertOrigin(request.origin);
   if (!senderUrl || new URL(senderUrl).origin !== request.origin) throw new Error('Provider origin mismatch');
   if (!METHODS.has(request.method)) throw new Error('Unsupported provider method');
-  if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: [...METHODS] };
+  if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: [...METHODS], assetOperations: ['create', 'transfer', 'mint', 'burn', 'destroy', 'lockMint', 'freeze', 'thaw'], createSignsMetadata: true };
   if (request.method === 'mfc_getAccounts') {
     if (!isUnlocked()) return [];
     const permission = (await readPermissions()).find(candidate => candidate.origin === request.origin);

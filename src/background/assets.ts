@@ -87,7 +87,7 @@ function assertSupported(api: ApiPromise): void {
   if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Community assets are not supported by this runtime yet');
 }
 
-async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; admin: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
+async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; admin: string; freezer: string; status: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
   assertSupported(api);
   const [details, metadata] = await Promise.all([
     (api.query.assets as any).asset!(assetId),
@@ -101,6 +101,8 @@ async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: 
     decimals: metadata.decimals.toNumber(),
     issuer: asset.issuer.toHex(),
     admin: asset.admin.toHex(),
+    freezer: asset.freezer.toHex(),
+    status: asset.status.toString(),
     supply: BigInt(asset.supply.toString()),
     isSufficient: asset.isSufficient.isTrue
   };
@@ -172,7 +174,7 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   const metadata = await assetMetadata(api, assetId);
   if (input.operation === 'projectMetadata') {
     const setProjectMetadata = (api.tx as any).mfcAssetsMeta?.setProjectMetadata;
-    if (!setProjectMetadata) throw new Error('On-chain project metadata requires runtime 118');
+    if (!setProjectMetadata) throw new Error('This network cannot store a project website, X handle or logo on chain yet');
     const logoMime = input.logoMime || '';
     const logoData = bytesFromBase64(input.logoData || '');
     const website = input.website || '';
@@ -195,6 +197,18 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
     return { operation: 'lockMint', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+  }
+  if (input.operation === 'freeze' || input.operation === 'thaw') {
+    // Asset-wide freeze: while frozen no holder can transfer the token. Thaw restores transfers.
+    const freezing = input.operation === 'freeze';
+    if (freezing && metadata.freezer !== sender) throw new Error('Only the asset freezer can freeze it');
+    if (!freezing && metadata.admin !== sender) throw new Error('Only the asset admin can unfreeze it');
+    if (freezing && metadata.status !== 'Live') throw new Error('This token is already frozen');
+    if (!freezing && metadata.status !== 'Frozen') throw new Error('This token is not frozen');
+    const extrinsic = freezing ? (api.tx.assets as any).freezeAsset!(assetId) : (api.tx.assets as any).thawAsset!(assetId);
+    const fee = await paymentFee(extrinsic, sender);
+    const native = await nativePreview(sender, fee);
+    return { operation: input.operation, assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
   }
   if (input.operation === 'destroy') {
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can destroy it');
@@ -225,6 +239,7 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   }
 
   if (input.operation !== 'transfer') throw new Error('Unsupported asset operation');
+  if (metadata.status === 'Frozen') throw new Error('This token is frozen: transfers are disabled');
   const decoded = decodeAddress(input.recipient || '');
   if (decoded.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);
   const [account, extrinsic, recipientAsset, recipientSystem] = await Promise.all([
@@ -233,12 +248,21 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     (api.query.assets as any).account!(assetId, decoded.accountId),
     (api.query.system as any).account!(decoded.accountId)
   ]);
-  if (!metadata.isSufficient && recipientAsset.isNone && recipientSystem.providers.toNumber() === 0) {
-    throw new Error('Recipient cannot hold this non-sufficient asset. Use a funded destination account or choose Burn instead');
-  }
   const balance = account.isSome ? BigInt(account.unwrap().balance.toString()) : 0n;
   if (balance < amount) throw new Error('Insufficient asset balance');
   const fee = await paymentFee(extrinsic, sender);
+  // A recipient with no MFC cannot open a balance for a non-sufficient asset by itself.
+  // The asset admin or freezer can open it for them (touchOther) with a small refundable deposit.
+  if (!metadata.isSufficient && recipientAsset.isNone && recipientSystem.providers.toNumber() === 0) {
+    if (metadata.admin !== sender && metadata.freezer !== sender) {
+      throw new Error('The recipient has no MFC yet, so it cannot hold this token. Ask them to receive a little MFC first, or ask the token admin to send it');
+    }
+    const touch = (api.tx.assets as any).touchOther!(assetId, decoded.accountId);
+    const touchFee = await paymentFee(touch, sender);
+    const deposit = BigInt((api.consts.assets as any).assetAccountDeposit!.toString());
+    const native = await nativePreview(sender, touchFee + fee, deposit);
+    return { operation: 'transfer', assetId, amount: amount.toString(), fee: (touchFee + fee).toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, recipient: decoded.accountId, recipientTouchRequired: true };
+  }
   const native = await nativePreview(sender, fee);
   return { operation: 'transfer', assetId, amount: amount.toString(), fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, recipient: decoded.accountId };
 }
@@ -388,7 +412,19 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     const createOutcome = await signStage(api, pair, create, base, createFee);
     const current = (await readHistory()).find((entry) => entry.id === id)!;
     if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, error: createOutcome.error, stage: 'create' };
-    return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired', fee: createOutcome.fee, stage: 'create' };
+    // The reviewed preview already covers both transactions (name, symbol, decimals and the create + metadata fee),
+    // so metadata is signed in the same approval. If it cannot be sent, the entry stays metadataRequired for a retry.
+    const created = (await readHistory()).find((entry) => entry.id === id)!;
+    const metadataRequired = { operation: 'create' as const, assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: 'metadataRequired' as const, fee: createOutcome.fee, stage: 'create' as const };
+    if (created.status !== 'metadataRequired') return metadataRequired;
+    try {
+      const metadataOutcome = await submitMetadata(api, { ...created, maxFee });
+      const final = (await readHistory()).find((entry) => entry.id === id)!;
+      const status = metadataOutcome.status === 'finalized' || metadataOutcome.status === 'pending' ? metadataOutcome.status : 'metadataRequired';
+      return { operation: 'create', assetId: preview.assetId, historyId: id, hash: final.hash, blockHash: metadataOutcome.blockHash, status, fee: metadataOutcome.fee, error: metadataOutcome.error, stage: 'metadata' };
+    } catch (caught) {
+      return { ...metadataRequired, error: caught instanceof Error ? caught.message : 'Metadata was not sent' };
+    }
   }
   if (preview.operation === 'burn') {
     const plan = await zeroTransferPlan(api, preview.assetId, BigInt(preview.amount), account.accountId);
@@ -401,10 +437,24 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
     const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee);
     return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
   }
+  if (preview.operation === 'transfer' && preview.recipientTouchRequired) {
+    const touch = (api.tx.assets as any).touchOther!(preview.assetId, preview.recipient!);
+    const touchFee = await paymentFee(touch, account.accountId);
+    const touchOutcome = await signStage(api, pair, touch, base, touchFee);
+    if (touchOutcome.status !== 'finalized') return { operation: 'transfer', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
+    const transfer = (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
+    const transferFee = await paymentFee(transfer, account.accountId);
+    const outcome = await signStage(api, pair, transfer, base, transferFee, BigInt(touchOutcome.fee));
+    return { operation: 'transfer', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
+  }
   const extrinsic = preview.operation === 'mint'
     ? (api.tx.assets as any).mint!(preview.assetId, account.accountId, BigInt(preview.amount))
     : preview.operation === 'destroy'
         ? (api.tx.assets as any).clearMetadata!(preview.assetId)
+        : preview.operation === 'freeze'
+          ? (api.tx.assets as any).freezeAsset!(preview.assetId)
+          : preview.operation === 'thaw'
+            ? (api.tx.assets as any).thawAsset!(preview.assetId)
         : preview.operation === 'lockMint'
           ? (api.tx.assets as any).setTeam!(preview.assetId, new Uint8Array(32), account.accountId, account.accountId)
           : preview.operation === 'projectMetadata'

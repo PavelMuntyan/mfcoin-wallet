@@ -72,7 +72,7 @@ export interface AssetBalances {
   truncated: boolean;
 }
 
-export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn' | 'destroy' | 'lockMint' | 'projectMetadata';
+export type AssetOperation = 'create' | 'transfer' | 'mint' | 'burn' | 'destroy' | 'lockMint' | 'projectMetadata' | 'freeze' | 'thaw';
 
 export interface AssetOperationInput {
   operation: AssetOperation;
@@ -101,6 +101,7 @@ export interface AssetPreview {
   admin?: string;
   recipient?: string;
   zeroTouchRequired?: boolean;
+  recipientTouchRequired?: boolean;
   projectMetadataSupported?: boolean;
   logoMime?: string;
   logoData?: string;

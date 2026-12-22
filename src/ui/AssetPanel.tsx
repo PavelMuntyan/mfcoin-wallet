@@ -10,8 +10,11 @@ const OPERATIONS: { id: AssetOperation; label: string }[] = [
   { id: 'create', label: 'Create' },
   { id: 'transfer', label: 'Send' },
   { id: 'mint', label: 'Mint' },
-  { id: 'burn', label: 'Burn' }
+  { id: 'burn', label: 'Burn' },
+  { id: 'freeze', label: 'Freeze' },
+  { id: 'thaw', label: 'Unfreeze' }
 ];
+const NO_AMOUNT = new Set<AssetOperation>(['freeze', 'thaw']);
 
 export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [operation, setOperation] = useState<AssetOperation>('create');
@@ -57,7 +60,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   function input(): AssetOperationInput {
     return operation === 'create'
       ? { operation, name, symbol, decimals }
-      : { operation, assetId, amount, recipient };
+      : NO_AMOUNT.has(operation) ? { operation, assetId } : { operation, assetId, amount, recipient };
   }
 
   async function loadAssets(generation = requestGeneration.current) {
@@ -175,8 +178,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       setResult(response.data);
       setPreview(undefined);
       setMetadataId('');
-      if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : 'Asset transaction finalized');
-      else if (response.data.status === 'metadataRequired') setNotice('Asset created. Review and sign its metadata to finish.');
+      if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : response.data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : response.data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
+      else if (response.data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${response.data.error ? ` (${response.data.error})` : ''}. Use Review metadata below to finish.`);
       else if (response.data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
       else setError('Asset transaction was not finalized successfully. Review its history before trying again.');
       await refresh(generation);
@@ -222,7 +225,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
             <form className="form-stack" onSubmit={calculate}>
               {operation === 'create' ? (
                 <>
-                  <p>Create reserves 100 MFC plus metadata deposits. Creation and metadata are reviewed and signed separately. Names and symbols are unverified.</p>
+                  <p>Create reserves 100 MFC plus metadata deposits. One approval sends two transactions: the asset, then its name, symbol and decimals. Names and symbols are unverified.</p>
                   <label>Asset name<input value={name} onChange={(event) => { setName(event.target.value); setPreview(undefined); }} maxLength={64} required /></label>
                   <label>Symbol<input value={symbol} onChange={(event) => { setSymbol(event.target.value.toUpperCase()); setPreview(undefined); }} maxLength={16} required /></label>
                   <label>Decimals<input type="number" min={0} max={18} step={1} value={decimals} onChange={(event) => { setDecimals(Number(event.target.value)); setPreview(undefined); }} required /></label>
@@ -230,7 +233,9 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
               ) : (
                 <>
                   <label>Asset ID<input value={assetId} onChange={(event) => { setAssetId(event.target.value); setPreview(undefined); }} inputMode="numeric" placeholder="1" required /></label>
-                  <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} inputMode="decimal" placeholder="0.001" required /></label>
+                  {!NO_AMOUNT.has(operation) && <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} inputMode="decimal" placeholder="0.001" required /></label>}
+                  {operation === 'freeze' && <p>Only the token freezer can do this. While frozen, no holder can transfer the token, including you. The admin can unfreeze it later.</p>}
+                  {operation === 'thaw' && <p>Only the token admin can do this. Transfers become possible again for every holder.</p>}
                   {operation === 'transfer' && <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>}
                   {operation === 'mint' && <p>Only the issuer can mint. New units are issued to the selected account.</p>}
                 </>
@@ -241,7 +246,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
               <div className="preview-card">
                 <div className="confirmation-address"><span>{metadataId ? 'SET METADATA' : preview.operation.toUpperCase()} · ASSET #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · UNVERIFIED</span><code>{tokenText(preview.name) || 'Metadata is not set'} {tokenText(preview.symbol) ? `(${tokenText(preview.symbol)})` : ''}</code></div>
                 {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
-                {preview.operation !== 'create' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
+                {preview.recipientTouchRequired && <p className="watch-note">The recipient has no MFC yet. As the token admin you first open their token balance (a refundable 0.001 MFC deposit from you), then send. Two transactions, one approval.</p>}
+                {preview.operation !== 'create' && !NO_AMOUNT.has(preview.operation) && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
                 <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>
                 <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
                 <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>

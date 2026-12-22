@@ -39,10 +39,31 @@ test('asset responses reject dangerous decimals and invalid amounts', () => {
 
 import { readFileSync } from 'node:fs';
 
-test('transfer preview rejects destinations that cannot hold a non-sufficient asset', () => {
+test('transfer to a recipient without MFC: admin or freezer opens the balance first, anyone else gets a clear error', () => {
   const assets = readFileSync('src/background/assets.ts', 'utf8');
   assert.ok(assets.includes('recipientSystem.providers.toNumber() === 0'));
-  assert.ok(assets.includes('Recipient cannot hold this non-sufficient asset'));
+  assert.ok(assets.includes('metadata.admin !== sender && metadata.freezer !== sender'));
+  assert.ok(assets.includes('The recipient has no MFC yet, so it cannot hold this token'));
+  assert.ok(assets.includes('(api.tx.assets as any).touchOther!(assetId, decoded.accountId)'));
+  assert.ok(assets.includes('recipientTouchRequired: true'));
+  assert.ok(assets.includes("preview.operation === 'transfer' && preview.recipientTouchRequired"));
+});
+
+test('freeze needs the freezer, thaw needs the admin, frozen tokens cannot be sent', () => {
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  assert.ok(assets.includes("if (freezing && metadata.freezer !== sender) throw new Error('Only the asset freezer can freeze it')"));
+  assert.ok(assets.includes("if (!freezing && metadata.admin !== sender) throw new Error('Only the asset admin can unfreeze it')"));
+  assert.ok(assets.includes("(api.tx.assets as any).freezeAsset!(preview.assetId)"));
+  assert.ok(assets.includes("(api.tx.assets as any).thawAsset!(preview.assetId)"));
+  assert.ok(assets.includes("if (metadata.status === 'Frozen') throw new Error('This token is frozen: transfers are disabled')"));
+});
+
+test('create signs the metadata in the same approval and keeps metadataRequired as the retry path', () => {
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  const create = assets.slice(assets.indexOf("if (preview.operation === 'create') {\n    const create"), assets.indexOf("if (preview.operation === 'burn')"));
+  assert.ok(create.includes('await submitMetadata(api, { ...created, maxFee })'));
+  assert.ok(create.includes("status: 'metadataRequired' as const"));
+  assert.ok(!assets.includes('requires runtime 118'));
 });
 
 test('destroy preview requires the issuer and zero remaining supply', () => {
