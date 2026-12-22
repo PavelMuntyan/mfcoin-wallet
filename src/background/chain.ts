@@ -82,7 +82,7 @@ async function connectApi(): Promise<ApiPromise> {
   }
 }
 
-export async function getApi(): Promise<ApiPromise> {
+export async function getApi(retry = true): Promise<ApiPromise> {
   if (!apiPromise) {
     apiPromise = connectApi().catch((error) => {
       apiPromise = undefined;
@@ -92,12 +92,16 @@ export async function getApi(): Promise<ApiPromise> {
   const pending = apiPromise;
   const api = await pending;
   try {
+    if (!api.isConnected) throw new Error(`${NETWORK_LABEL} RPC connection was lost`);
     await assertGenesis(api);
     return api;
   } catch (error) {
     // A dropped or unresponsive connection: forget it so the next request reconnects.
     if (apiPromise === pending) apiPromise = undefined;
     await api.disconnect().catch(() => undefined);
+    // 2026-12-22: after the Android app sleeps for minutes the old socket is dead and every
+    // refresh failed with "WebSocket is not connected". One fresh connection before giving up.
+    if (retry) return getApi(false);
     throw error;
   }
 }

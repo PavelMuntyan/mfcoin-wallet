@@ -13,6 +13,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
@@ -22,6 +23,10 @@ import android.widget.FrameLayout;
 
 public final class MainActivity extends FragmentActivity {
     private static final String WALLET_ORIGIN = "https://appassets.androidplatform.net/assets/";
+    // D-09: as BACKGROUND_LOCK_MS in src/web/background-lock.ts. Kept here too, because the WebView
+    // does not always report the page hidden and its timers sleep with the app.
+    private static final long BACKGROUND_LOCK_MS = 60_000;
+    private long backgroundSince = -1;
     private FrameLayout rootView;
     private WebView webView;
     private WebViewAssetLoader assetLoader;
@@ -109,6 +114,35 @@ public final class MainActivity extends FragmentActivity {
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        backgroundSince = SystemClock.elapsedRealtime();
+        super.onStop();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // elapsedRealtime counts deep sleep too. The page decides: it reloads (and so asks for
+        // the password) only when a vault is unlocked.
+        if (webView != null && backgroundSince >= 0 && SystemClock.elapsedRealtime() - backgroundSince >= BACKGROUND_LOCK_MS) {
+            webView.evaluateJavascript("window.mfcoinBackgroundLock && window.mfcoinBackgroundLock()", null);
+        }
+        backgroundSince = -1;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
     }
 
     @Override
