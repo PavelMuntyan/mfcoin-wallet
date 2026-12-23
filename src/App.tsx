@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sendWalletRequest } from './ui/api';
 import Onboarding from './ui/Onboarding';
 import AccountDashboard from './ui/AccountDashboard';
@@ -12,8 +12,18 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign|prove|signature)\/([a-z0-9-]+)$/)?.[1];
 
+  // Only the popup or side panel may take a dApp confirmation: the background refuses signing
+  // requests from a wallet page open in a normal tab, so a tab must not claim one (it would hang
+  // until the 2-minute timeout and block new requests).
+  const canConfirm = useRef(typeof chrome.tabs?.getCurrent !== 'function');
+  useEffect(() => {
+    if (typeof chrome.tabs?.getCurrent !== 'function') return;
+    chrome.tabs.getCurrent((tab) => { canConfirm.current = tab === undefined; });
+  }, []);
+
   useEffect(() => {
     const openDapp = (message: { type?: string; path?: string }, _sender: chrome.runtime.MessageSender, sendResponse: (response: { navigated: boolean }) => void) => {
+      if (!canConfirm.current) return false;
       if (message.type !== 'wallet.openDapp' || !/^sidepanel\.html#\/dapp\/(connect|sign|prove|signature)\/[a-z0-9-]+$/.test(message.path || '')) return false;
       const hash = message.path!.slice('sidepanel.html'.length);
       if (window.location.hash !== hash) {

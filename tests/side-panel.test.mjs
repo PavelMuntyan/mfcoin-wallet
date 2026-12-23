@@ -61,3 +61,10 @@ test('an open side panel navigates to every kind of dApp confirmation', () => {
   assert.ok(app.includes(`window.location.hash.match(/^#\\/dapp\\/(?:${alternatives})\\/`), 'panel route');
   assert.ok(app.includes(`!/^sidepanel\\.html#\\/dapp\\/(${alternatives})\\/[a-z0-9-]+$/.test(message.path`), 'panel navigation');
 });
+
+test('a wallet page open in a normal tab does not take dApp confirmations', () => {
+  assert.ok(app.includes("chrome.tabs.getCurrent((tab) => { canConfirm.current = tab === undefined; })"));
+  assert.match(app, /const openDapp = [\s\S]*?if \(!canConfirm\.current\) return false;[\s\S]*?message\.type !== 'wallet\.openDapp'/);
+  // Web and Android builds have no chrome.tabs: they keep taking confirmations as before.
+  assert.ok(app.includes("useRef(typeof chrome.tabs?.getCurrent !== 'function')"));
+});
