@@ -1,4 +1,5 @@
 import { encodeAddress } from '../lib/mfc-address';
+import type { ProvenAssetView } from '../shared/chain';
 import { ADDRESS_HRP } from '../shared/network';
 
 const UNIT = 1_000_000_000_000n;
@@ -42,6 +43,16 @@ export function formatAsset(value: string, decimals: number, symbol: string): st
   const whole = (units / base).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const fraction = decimals ? (units % base).toString().padStart(decimals, '0').replace(/0+$/, '') : '';
   return `${whole.toString()}${fraction ? `.${fraction}` : ''}${symbol ? ` ${symbol}` : ''}`;
+}
+
+/** `shown` is the amount beside it, from the Explorer. Decimals and symbol are compared as well. */
+export function assetProofText(proof: ProvenAssetView | undefined, shown: string): string {
+  if (!proof) return 'Checking the balance…';
+  if (proof.status === 'unavailable') return '';
+  if (proof.status !== 'proven') return 'Not proven: this is only what the Explorer says';
+  // The proven symbol is chosen by the token's creator: the same filter as everywhere else.
+  const proven = formatAsset(proof.balance, proof.decimals, tokenText(proof.symbol));
+  return `Proven by the validators at block ${proof.block}${proven === shown ? '' : `: ${proven}`}`;
 }
 
 export function shortHash(hash: string): string {

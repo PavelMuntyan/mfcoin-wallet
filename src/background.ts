@@ -4,6 +4,7 @@ import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, transfer } from './background/chain';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
+import { getProvenAsset, getProvenBalance, clearProvenAlarm } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 
@@ -74,6 +75,17 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
     switch (request.type) {
       case 'chain.balance':
         data = await getBalance(request.request.accountId);
+        break;
+      case 'chain.provenBalance':
+        data = await getProvenBalance(request.request.accountId);
+        break;
+      case 'chain.provenAsset':
+        data = await getProvenAsset(request.request.accountId, request.request.assetId);
+        break;
+      case 'chain.clearProvenAlarm':
+        await confirmPassword(request.request.password);
+        await clearProvenAlarm();
+        data = true;
         break;
       case 'chain.preview':
         data = await previewTransfer(request.request.sender, request.request.recipient, request.request.amount);

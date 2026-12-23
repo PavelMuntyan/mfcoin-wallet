@@ -1,0 +1,90 @@
+export type Kind = "request" | "rpc" | "malformed" | "finality" | "proof" | "runtime" | "stale" | "fork";
+
+/** The message may repeat words of the node: show it as text, not as HTML. */
+export class LightError extends Error {
+  kind: Kind;
+}
+
+export interface Options {
+  /** Default: from the address, otherwise mainnet. */
+  network?: "mainnet" | "testnet";
+  /** Node addresses (https, http, wss or ws), tried in order. Default: NODES. */
+  nodes?: string[];
+  /** Start from `0xHASH:SET` instead of the built-in block, such as `next.checkpoint` of an earlier answer. */
+  checkpoint?: string;
+  /** Also prove a checkpoint for the next request. */
+  next?: boolean;
+  /**
+   * Event layouts of runtimes this version does not know, for `payment`: contents of the files made by
+   * tools/event-layout. They need the same trust as this module. Never take them from a node.
+   */
+  layouts?: object[];
+  /** Refuse a latest block older than this many seconds. Default 600. */
+  maxAge?: number;
+  /** Milliseconds for all requests to one node. Default 60000. */
+  timeout?: number;
+  signal?: AbortSignal;
+  /** Own transport: sends a JSON-RPC body and resolves to the text of the reply. */
+  send?: (url: string, body: string, signal: AbortSignal) => Promise<string>;
+}
+
+/** Amounts are whole numbers of base units as text: 1 MFC is "1000000000000". */
+export interface Answer<Result> {
+  node: string;
+  block: number;
+  hash: string;
+  stateRoot: string;
+  timeMs: number;
+  setId: number;
+  validators: number;
+  signedWeight: number;
+  neededWeight: number;
+  next?: { checkpoint: string } | { problem: string };
+  result: Result;
+}
+
+/** Chosen by the creator of the token: prove nothing, and must be escaped before showing. */
+export interface About {
+  name: string;
+  symbol: string;
+  decimals: number;
+}
+
+export interface Balance {
+  address: string;
+  nonce: number;
+  free: string;
+  reserved: string;
+  frozen: string;
+}
+
+export interface TokenBalance {
+  address: string;
+  token: number;
+  about: About | null;
+  balance: string;
+  /** null: no account. Frozen: cannot send. Blocked: cannot send or receive. */
+  status: "liquid" | "frozen" | "blocked" | null;
+}
+
+export interface Payment {
+  block: number;
+  hash: string;
+  timeMs: number;
+  transfers: {
+    from: string;
+    amount: string;
+    /** null: MFC. */
+    token: number | null;
+    about: About | null;
+    extrinsic: number | null;
+  }[];
+}
+
+export const NODES: { mainnet: string[]; testnet: string[] };
+export function load(source?: URL | string | BufferSource): Promise<WebAssembly.Module>;
+export function head(options?: Options): Promise<Answer<null>>;
+export function balance(addresses: string | string[], options: Options & { token: number }): Promise<Answer<TokenBalance[]>>;
+export function balance(addresses: string | string[], options?: Options): Promise<Answer<Balance[]>>;
+export function payment(address: string, block: number, options?: Options): Promise<Answer<Payment>>;
+export function storage(key: string, options?: Options): Promise<Answer<string | null>>;

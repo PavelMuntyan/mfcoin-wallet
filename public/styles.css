@@ -216,6 +216,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .asset-balances > button:hover { border-color: var(--accent); }
 .asset-balances > button > span { display: grid; gap: 4px; min-width: 0; }
 .asset-balances small { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-balances .asset-proof { white-space: normal; }
+.asset-balances .asset-proof:empty { display: none; }
 .asset-balances b { flex-shrink: 0; color: var(--accent); font-size: 13px; }
 .asset-operations { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .asset-operations .form-stack, .asset-operations .preview-card { padding: 0; }
@@ -290,3 +292,11 @@ html.side-panel { --side-panel-scale: 1; }
 .history-row small { color: var(--muted); font-size: 10px; white-space: nowrap; }
 .history-copy { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-soft); color: var(--accent); cursor: pointer; }
 .history-copy-feedback { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 7px); padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--text); color: var(--bg); box-shadow: 0 5px 14px rgba(0,0,0,.25); font-size: 10px; font-weight: 700; white-space: nowrap; }
+/* mfc-light alarm: clear with the wallet password after support confirms (owner 2026-12-24) */
+.proven-alarm { display: grid; gap: 8px; margin-top: 8px; }
+.proven-alarm { --alarm: #ff9b86; }
+.wallet-shell[data-theme="light"] .proven-alarm { --alarm: #b43824; }
+.proven-alarm > .form-error { margin: 0; padding: 10px 12px; border: 1px solid var(--alarm); border-radius: 12px; color: var(--alarm); font-weight: 700; }
+.proven-alarm form .form-error { margin: 0; color: var(--alarm); }
+.proven-alarm details .watch-note { margin: 0 16px 10px; }
+.proven-alarm details .form-stack { padding: 0 16px 16px; }

@@ -7,6 +7,7 @@ import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
+import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
@@ -274,6 +275,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
 
+  await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);

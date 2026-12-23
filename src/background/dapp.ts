@@ -5,6 +5,7 @@ import type { AssetOperationInput } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
 import { isUnlocked, readSecret } from './vault';
 import { previewSignature, signatureAccount, submitSignature } from './signature';
+import { assertNoAlarm } from './proven';
 import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
 import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
@@ -175,6 +176,7 @@ async function signingAccounts() {
 /** Signs the fixed proof text with every account the user approved; never an arbitrary message. */
 async function proveAccounts(origin: string, proof: AccountProofRequest, ids: string[]): Promise<AccountProof[]> {
   assertOrigin(origin);
+  await assertNoAlarm();
   const result: AccountProof[] = [];
   for (const id of ids) {
     const account = await getAccountById(id);

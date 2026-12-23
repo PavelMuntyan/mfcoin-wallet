@@ -1,0 +1,198 @@
+// Checks MFCoin 2.0 balances and payments in the browser, without trusting the node.
+//
+// All checks are in mfc_light_web.wasm. This file only carries text between it and a node.
+
+/**
+ * Tried in order. Replace or extend: any archive node, by https or wss. A page of another site can use https only if the
+ * node sends CORS headers. wss works without them.
+ */
+export const NODES = {
+  mainnet: ["https://mf.life/mainnet-ws"],
+  testnet: ["https://mf.life/ws"],
+};
+
+const MAX_REPLY = 16 << 20;
+/** For all replies of one node together: the module refuses more. */
+const MAX_REPLIES = 64 << 20;
+
+/** `kind`: request, rpc, malformed, finality, proof, runtime, stale or fork. */
+export class LightError extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.name = "LightError";
+    this.kind = kind;
+  }
+}
+
+/** Latest final block. */
+export const head = (options) => ask({ command: "head" }, options);
+
+/** Balances of one address or a list, in MFC or, with `options.token`, in a token. */
+export const balance = (addresses, options = {}) =>
+  ask({ command: "balance", items: [addresses].flat(), token: options.token }, options);
+
+/** Transfers of MFC and tokens to an address in a block. An empty list is proven too. */
+export const payment = (address, block, options) => ask({ command: "payment", items: [address], block }, options);
+
+/** A raw storage value. */
+export const storage = (key, options) => ask({ command: "storage", items: [key] }, options);
+
+let compiled;
+
+/** Loads the module early, or from another place: a URL or the bytes. */
+export function load(source = new URL("mfc_light_web.wasm", import.meta.url)) {
+  const bytes = async () => {
+    if (!(source instanceof URL || typeof source === "string")) return source;
+    const response = await fetch(source);
+    if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
+    return response.arrayBuffer();
+  };
+  const loading = bytes().then((it) => WebAssembly.compile(it));
+  compiled = loading;
+  // A failed download must not stay for ever.
+  loading.catch(() => compiled === loading && (compiled = undefined));
+  return loading;
+}
+
+async function ask(request, options = {}) {
+  const { network, checkpoint, maxAge, next, layouts, nodes, timeout = 60_000, signal, send } = options;
+  const module = await (compiled ?? load());
+  const input = { request: { ...request, network, checkpoint, maxAge, next, layouts } };
+  let failure = new LightError("rpc", "no node to ask");
+  for (let index = 0, count = 1; index < count; index++) {
+    signal?.throwIfAborted();
+    const step = open(module);
+    let output = step(input);
+    const urls = nodes ?? NODES[output.network] ?? [];
+    count = urls.length;
+    if (output.send && !count) break;
+
+    // One limit for all requests to one node, so that it cannot keep the caller for ever.
+    const stop = new AbortController();
+    const abort = () => stop.abort();
+    const timer = setTimeout(abort, timeout);
+    signal?.addEventListener("abort", abort);
+    let room = MAX_REPLIES;
+    const carry = send ?? (/^wss?:/i.test(urls[index]) ? dial(urls[index], stop.signal) : post);
+    const reply = async (body) => {
+      if (room < 0) return null;
+      const text = await carry(urls[index], body, stop.signal);
+      room -= text.length;
+      return room < 0 ? null : text;
+    };
+    try {
+      while (output.send) {
+        const replies = output.send.map((body) => reply(body).catch(() => null));
+        const received = await Promise.race([Promise.all(replies), aborted(stop.signal)]);
+        if (!received) {
+          signal?.throwIfAborted();
+          output = { error: { kind: "rpc", message: "time limit reached" } };
+          break;
+        }
+        output = step({ replies: received });
+      }
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      stop.abort();
+    }
+    if (output.answer) return { ...output.answer, node: urls[index] };
+    const { kind, message } = output.error;
+    failure = new LightError(kind, kind !== "request" ? `${urls[index]}: ${message}` : message);
+    // Another node cannot repair a wrong request, and must not hide a second history.
+    if (kind === "request" || kind === "fork") break;
+  }
+  throw failure;
+}
+
+const aborted = (signal) =>
+  new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", () => resolve())));
+
+/** A new instance of the module, as a function from JSON to JSON. */
+function open(module) {
+  const { memory, input, output, step } = new WebAssembly.Instance(module, {}).exports;
+  return (message) => {
+    // The clock of this moment, so that a slow node cannot make an old block look recent.
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...message, nowMs: Date.now() }));
+    let length;
+    try {
+      const place = input(bytes.length);
+      new Uint8Array(memory.buffer, place, bytes.length).set(bytes);
+      length = step();
+    } catch (error) {
+      // The module stopped, for example for lack of memory. This instance is not used again.
+      return { error: { kind: "malformed", message: `the reply could not be processed (${error.message})` } };
+    }
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, output(), length)));
+  };
+}
+
+async function post(url, body, signal) {
+  const headers = { "content-type": "application/json" };
+  // A node must not send the page to another address.
+  const response = await fetch(url, { method: "POST", headers, body, signal, credentials: "omit", redirect: "error" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+    if (text.length > MAX_REPLY) {
+      await reader.cancel();
+      throw new Error("reply is too long");
+    }
+  }
+}
+
+/** More than the module puts into one body. */
+const IDS = 1000;
+
+/** One WebSocket for all requests to one node, closed together with the signal. */
+function dial(url, signal) {
+  const waiting = new Map();
+  let count = 0;
+  let opened;
+
+  const open = () =>
+    new Promise((resolve, reject) => {
+      const socket = new WebSocket(url);
+      signal.addEventListener("abort", () => socket.close());
+      socket.onopen = () => resolve(socket);
+      socket.onclose = () => {
+        const error = new Error("the connection was closed");
+        reject(error);
+        for (const one of waiting.values()) one.reject(error);
+        waiting.clear();
+      };
+      socket.onmessage = ({ data }) => {
+        try {
+          if (data.length > MAX_REPLY) throw new Error("reply is too long");
+          const reply = JSON.parse(data);
+          const answers = [reply].flat();
+          // Replies come in any order. A refusal may be without a number: then it is for the oldest request.
+          let number = Math.floor(answers.find((it) => Number.isInteger(it?.id))?.id / IDS);
+          if (!waiting.has(number)) [number] = waiting.keys();
+          for (const it of answers) if (Number.isInteger(it?.id)) it.id -= number * IDS;
+          waiting.get(number)?.resolve(JSON.stringify(reply));
+          waiting.delete(number);
+        } catch {
+          socket.close();
+        }
+      };
+    });
+
+  return async (_, body) => {
+    const socket = await (opened ??= open());
+    if (socket.readyState !== WebSocket.OPEN) throw new Error("the connection was closed");
+    const number = ++count;
+    const calls = JSON.parse(body);
+    // Every body counts its calls from 0 or 1, but here they share one connection.
+    for (const call of [calls].flat()) call.id += number * IDS;
+    return new Promise((resolve, reject) => {
+      waiting.set(number, { resolve, reject });
+      socket.send(JSON.stringify(calls));
+    });
+  };
+}

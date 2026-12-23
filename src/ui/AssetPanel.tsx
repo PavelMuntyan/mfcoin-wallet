@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, recipientDisplay, shortHash, tokenText } from './format';
+import { assetProofText, formatAsset, formatMfc, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
-import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection } from '../shared/chain';
+import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection, ProvenAssetView } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
 import { assetHistoryDirection } from '../background/asset-history';
 
@@ -20,6 +20,8 @@ const NO_AMOUNT = new Set<AssetOperation>(['freeze', 'thaw']);
 export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [operation, setOperation] = useState<AssetOperation>('create');
   const [balances, setBalances] = useState<AssetBalances>({ assets: [], supported: true, truncated: false });
+  const [open, setOpen] = useState(false);
+  const [proofs, setProofs] = useState<Record<number, ProvenAssetView>>({});
   const [historyPage, setHistoryPage] = useState<AssetHistoryPage>();
   const [assetId, setAssetId] = useState('');
   const [amount, setAmount] = useState('');
@@ -47,6 +49,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     setResult(undefined);
     setError('');
     setNotice('');
+    setBalances({ assets: [], supported: true, truncated: false });
+    setProofs({});
     setHistoryPage(undefined);
     void refresh(generation);
     return () => { requestGeneration.current += 1; };
@@ -57,6 +61,25 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     const timer = setInterval(() => void refresh(), 15_000);
     return () => clearInterval(timer);
   }, [hasPending, account.id]);
+
+  // One after another, and only while somebody looks: each one is a question to the node.
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false;
+    void (async () => {
+      for (const { assetId: id } of balances.assets) {
+        let proof: ProvenAssetView;
+        try {
+          proof = (await sendChainRequest<ProvenAssetView>({ type: 'chain.provenAsset', request: { accountId: account.accountId, assetId: id } })).data;
+        } catch (caught) {
+          proof = { status: 'unproven', reason: caught instanceof Error ? caught.message : 'No reply' };
+        }
+        if (stopped) return;
+        setProofs((known) => ({ ...known, [id]: proof }));
+      }
+    })();
+    return () => { stopped = true; };
+  }, [open, balances]);
 
   function input(): AssetOperationInput {
     return operation === 'create'
@@ -198,7 +221,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   }
 
   return (
-    <details className="assets-panel">
+    <details className="assets-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Community assets</summary>
       <div className="assets-content">
         {!balances.supported ? (
@@ -206,10 +229,11 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         ) : (
           <>
             {balances.truncated && <p className="watch-note">Only the first 200 indexed asset balances were loaded.</p>}
+            {Object.values(proofs).some((proof) => proof.status === 'alarm') && <p className="form-error" role="alert">Two histories of the network were found. Do not send or accept payments. The alarm is cleared under the MFC balance.</p>}
             <div className="asset-balances">
               {balances.assets.length ? balances.assets.map((asset) => (
                 <button key={asset.assetId} type="button" title={`Unverified community asset. Owner: ${asset.ownerAddress}`} onClick={() => { setAssetId(String(asset.assetId)); changeOperation('transfer'); }}>
-                  <span><strong>ID {asset.assetId} · {tokenText(asset.symbol) || `#${asset.assetId}`}</strong><small>UNVERIFIED · {tokenText(asset.name) || `Asset ${asset.assetId}`}</small></span>
+                  <span><strong>ID {asset.assetId} · {tokenText(asset.symbol) || `#${asset.assetId}`}</strong><small>UNVERIFIED · {tokenText(asset.name) || `Asset ${asset.assetId}`}</small><small className="asset-proof">{assetProofText(proofs[asset.assetId], formatAsset(asset.balance || '0', asset.decimals, tokenText(asset.symbol)))}</small></span>
                   <b>{formatAsset(asset.balance || '0', asset.decimals, asset.symbol)}</b>
                 </button>
               )) : <p className="watch-note">No community asset balances on this account.</p>}

@@ -9,6 +9,7 @@ import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
 import { getApi, getBalance, signingOptions } from './chain';
+import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
@@ -272,6 +273,7 @@ async function signingPair(accountId: string) {
   if (!account) throw new Error('Account not found');
   if (account.kind === 'watchOnly') throw new Error('Watch-only accounts cannot sign');
   assertWalletNetwork(account.network);
+  await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);

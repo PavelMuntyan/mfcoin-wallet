@@ -7,6 +7,7 @@ import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type Si
 import { assertWalletNetwork, TREASURY_ACCOUNT } from '../shared/network';
 import { getAccountById, getState } from './accounts';
 import { getApi, getBalance, signingOptions } from './chain';
+import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 
@@ -73,6 +74,7 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
   const { remark, extrinsic, treasury } = await buildExtrinsic(api, request);
   if (remark !== preview.remark) throw new Error('The signed text changed after preview');
   if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
+  await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);

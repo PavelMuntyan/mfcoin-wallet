@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const production = process.env.NODE_ENV === 'production';
@@ -25,6 +26,12 @@ const define = {
   'process.env.MFCOIN_EXPLORER_WEB_URL': JSON.stringify(explorerWebUrl),
   'process.env.MFCOIN_TREASURY_ACCOUNT': JSON.stringify(process.env.MFCOIN_TREASURY_ACCOUNT || '')
 };
+
+// mfc-light 0.3.0. Its README tells how to build the same file from source.
+const LIGHT_CLIENT_SHA256 = '430eb716ecda0fc09f822cf986d1bbfa03ac1675545ce41930489ead353be1c6';
+if (createHash('sha256').update(readFileSync('public/mfc_light_web.wasm')).digest('hex') !== LIGHT_CLIENT_SHA256) {
+  throw new Error('public/mfc_light_web.wasm is not the pinned light client');
+}
 
 rmSync('build', { force: true, recursive: true });
 mkdirSync('build', { recursive: true });
@@ -114,5 +121,6 @@ await build({
   define,
   minify: production,
   sourcemap: !production,
+  logOverride: { 'empty-import-meta': 'silent' }, // src/background/proven.ts gives the address there
   logLevel: 'info'
 });

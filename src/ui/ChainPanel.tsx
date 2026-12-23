@@ -1,12 +1,13 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
+import { ProvenAlarm } from './ProvenAlarm';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
 import { formatMfc, formatMfcBalance, shortHash } from './format';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import type { PublicAccount, WalletState } from '../shared/accounts';
-import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult } from '../shared/chain';
+import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
 interface Props {
@@ -34,6 +35,7 @@ function historyHref(entry: HistoryEntry): string {
 export default function ChainPanel({ account, onChange, onDeleted }: Props) {
   const [qr, setQr] = useState('');
   const [balance, setBalance] = useState('');
+  const [proven, setProven] = useState<ProvenBalanceView>();
   const [historyPage, setHistoryPage] = useState<HistoryPage>();
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
@@ -60,6 +62,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setError('');
     setNotice('');
     setBalance('');
+    setProven(undefined);
     setHistoryPage(undefined);
     toDataURL(account.address, { errorCorrectionLevel: 'M', margin: 2, width: 220, color: { dark: '#0b0d0a', light: '#d9ff63' } })
       .then((value) => generation === requestGeneration.current && setQr(value))
@@ -78,7 +81,18 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     return () => clearInterval(timer);
   }, [hasPending, account.id]);
 
+  async function loadProven(generation: number) {
+    setProven(undefined);
+    try {
+      const response = await sendChainRequest<ProvenBalanceView>({ type: 'chain.provenBalance', request: { accountId: account.accountId } });
+      if (generation === requestGeneration.current) setProven(response.data);
+    } catch (caught) {
+      if (generation === requestGeneration.current) setProven({ status: 'unproven', reason: caught instanceof Error ? caught.message : 'No reply' });
+    }
+  }
+
   async function loadBalance(generation = requestGeneration.current) {
+    void loadProven(generation);
     try {
       const response = await sendChainRequest<BalanceView>({ type: 'chain.balance', request: { accountId: account.accountId } });
       if (generation === requestGeneration.current) setBalance(response.data.free);
@@ -168,6 +182,10 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
         <div className="balance-line">
           <div className="balance-topline"><span>Available</span><button className="text-button" type="button" onClick={() => loadBalance()}>Refresh</button></div>
           <strong className="balance-value" title={balance ? formatMfc(balance) : ''}>{balance ? <>{formatMfcBalance(balance).whole}<small>.{formatMfcBalance(balance).fraction} MFC</small></> : 'Loading…'}</strong>
+          {!proven && <span>Checking the balance…</span>}
+          {proven?.status === 'proven' && <span>Proven by the validators at block {proven.block}{balance && proven.free !== balance ? `: ${formatMfc(proven.free)}` : ''}</span>}
+          {proven?.status === 'unproven' && <span title={proven.reason}>Not proven: this is only what the node says</span>}
+          {proven?.status === 'alarm' && <ProvenAlarm onCleared={() => loadBalance()} />}
         </div>
       )}
 
