@@ -10,6 +10,9 @@ import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkS
 
 const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
+// D-13: only the MF Life pages that use the wallet get the provider (the manifest injects it only there too),
+// so a script injected into any other section of the site cannot ask the wallet for anything.
+const DAPP_PATH_PREFIXES = ['/account/', '/tokens/'];
 const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts', 'mfc_requestSignatureCertificate', 'mfc_signDocument']);
 const pending = new Map<string, PendingDappRequest>();
 const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
@@ -190,6 +193,7 @@ async function proveAccounts(origin: string, proof: AccountProofRequest, ids: st
 export async function handleDappRequest(request: DappRequest, senderUrl?: string): Promise<unknown> {
   assertOrigin(request.origin);
   if (!senderUrl || new URL(senderUrl).origin !== request.origin) throw new Error('Provider origin mismatch');
+  if (!DAPP_PATH_PREFIXES.some(prefix => new URL(senderUrl).pathname.startsWith(prefix))) throw new Error('This page is not allowed to use the MFC wallet provider');
   if (!METHODS.has(request.method)) throw new Error('Unsupported provider method');
   if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: [...METHODS], assetOperations: ['create', 'transfer', 'mint', 'burn', 'destroy', 'lockMint', 'freeze', 'thaw'], createSignsMetadata: true };
   if (request.method === 'mfc_getAccounts') {

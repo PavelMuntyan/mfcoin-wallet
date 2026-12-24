@@ -30,13 +30,13 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://mf.life/*"],
+      "matches": ["https://mf.life/account/*", "https://mf.life/tokens/*"],
       "js": ["content-inject.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://mf.life/*"],
+      "matches": ["https://mf.life/account/*", "https://mf.life/tokens/*"],
       "js": ["content-bridge.js"],
       "run_at": "document_start",
       "world": "ISOLATED"

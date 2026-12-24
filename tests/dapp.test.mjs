@@ -66,6 +66,11 @@ test('account sharing requires explicit approval and can be revoked', async () =
 
 test('provider rejects origin spoofing and unapproved sites', async () => {
   await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, 'https://example.com'), /origin mismatch/);
+  // D-13: other sections of mf.life get no provider, even with the right origin.
+  for (const url of ['https://mf.life/', 'https://mf.life/mainnet-explorer/', 'https://mf.life/passport/x', 'https://mf.life/accounts/', 'https://mf.life/account']) {
+    await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, url), /page is not allowed/);
+  }
+  await api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, 'https://mf.life/account/?tab=wallets');
   await assert.rejects(api.handleDappRequest({ origin: 'https://example.com', method: 'mfc_getNetwork' }, 'https://example.com'), /not allowed/);
 });
 
