@@ -14,7 +14,7 @@ test('wallet provider is limited to MF Life and structured token methods', () =>
   assert.equal(manifest.version, version);
   assert.equal(manifest.content_scripts.length, 2);
   for (const script of manifest.content_scripts) {
-    assert.deepEqual(script.matches, ['https://mf.life/*']);
+    assert.deepEqual(script.matches, ['https://mf.life/account/*', 'https://mf.life/tokens/*']);
     assert.ok(['MAIN', 'ISOLATED'].includes(script.world));
   }
   assert.ok(!manifest.host_permissions);
