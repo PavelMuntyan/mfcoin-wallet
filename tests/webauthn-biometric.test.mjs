@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
+// Since Node.js 21 navigator is a getter, which a plain assignment does not replace.
+Object.defineProperty(globalThis, 'navigator', { value: undefined, writable: true, configurable: true });
+
 const require = createRequire(import.meta.url);
 const values = new Map();
 globalThis.localStorage = {
