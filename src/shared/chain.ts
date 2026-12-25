@@ -36,6 +36,12 @@ export interface HistoryEntry {
   error?: string;
   expiresAfter?: number;
   lastCheckedNumber?: number;
+  /** Batch sends (kind 'multisend'): number of recipients and the token, if not MFC. */
+  recipients?: number;
+  assetId?: number;
+  assetAmount?: string;
+  assetSymbol?: string;
+  assetDecimals?: number;
 }
 
 export interface HistoryPage {
@@ -157,6 +163,51 @@ export interface AssetHistoryPage {
   source: 'explorer' | 'local';
 }
 
+export interface MultisendPreviewRow {
+  address: string;
+  accountId: string;
+  amount: string;
+  /** Recipient has no MFC account yet (MFC batches: it is opened by this payment). */
+  newAccount?: boolean;
+}
+
+export interface MultisendPreview {
+  /** null = MFC. */
+  assetId: number | null;
+  symbol: string;
+  decimals: number;
+  count: number;
+  /** Sum of all rows in the batch asset's base units. */
+  total: string;
+  fee: string;
+  /** MFC leaving the account: total + fee for MFC batches, fee for token batches. */
+  nativeTotal: string;
+  free: string;
+  remaining: string;
+  tokenBalance?: string;
+  tokenRemaining?: string;
+  encodedLength: number;
+  weight: string;
+  rows: MultisendPreviewRow[];
+  warnings: string[];
+}
+
+export type MultisendRowStatus = 'paid' | 'notPaid' | 'unknown';
+
+export interface MultisendResult extends MultisendPreview {
+  hash: string;
+  blockHash: string | null;
+  status: TransferStatus;
+  error?: string;
+  itemsCompleted: number;
+  rowStatus: MultisendRowStatus[];
+}
+
+export interface MultisendRequestInput {
+  assetId: number | null;
+  rows: Array<{ address: string; amount: string; asset?: string; line?: number }>;
+}
+
 export type ChainRequest =
   | { type: 'chain.balance'; request: { accountId: string } }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
@@ -167,6 +218,8 @@ export type ChainRequest =
   | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview; password: string } }
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
   | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; password: string } }
-  | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } };
+  | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
+  | { type: 'chain.multisendPreview'; request: { sender: string; input: MultisendRequestInput } }
+  | { type: 'chain.multisendSubmit'; request: { accountId: string; input: MultisendRequestInput; maxFee: string; confirmedPreview: MultisendPreview; password: string } };
 
 export type ChainResponse<T> = { ok: true; data: T } | { ok: false; error: string };

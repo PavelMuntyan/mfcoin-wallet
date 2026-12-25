@@ -4,6 +4,7 @@ import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, transfer } from './background/chain';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
+import { multisend, previewMultisend } from './background/multisend';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 
@@ -94,6 +95,13 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
       case 'chain.assetSubmit':
         await confirmPassword(request.request.password);
         data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
+        break;
+      case 'chain.multisendPreview':
+        data = await previewMultisend(request.request.sender, request.request.input);
+        break;
+      case 'chain.multisendSubmit':
+        await confirmPassword(request.request.password);
+        data = await multisend(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
         break;
       case 'chain.assetMetadataPreview':
         data = await previewPendingMetadata(request.request.accountId, request.request.historyId);

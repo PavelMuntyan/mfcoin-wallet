@@ -1,0 +1,241 @@
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmSigning } from './ConfirmSigning';
+import { sendChainRequest } from './api';
+import { formatAsset, formatMfc, shortHash, tokenText } from './format';
+import type { PublicAccount } from '../shared/accounts';
+import type { AssetBalances, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult } from '../shared/chain';
+import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
+import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
+
+interface Row { key: number; address: string; amount: string; asset?: string; line?: number }
+
+interface Props {
+  account: PublicAccount;
+  /** Another transaction of this account is still pending. */
+  hasPending: boolean;
+  onSent(): Promise<void> | void;
+}
+
+/** Roadmap item 14: one batch transaction (utility.batchAll) that pays up to 100 recipients in MFC or one token. */
+export default function MultisendPanel({ account, hasPending, onSent }: Props) {
+  const [assets, setAssets] = useState<CommunityAsset[]>([]);
+  const [assetId, setAssetId] = useState<number | null>(null);
+  const [mode, setMode] = useState<'rows' | 'csv'>('rows');
+  const [rows, setRows] = useState<Row[]>([{ key: 1, address: '', amount: '' }]);
+  const [csv, setCsv] = useState('');
+  const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [preview, setPreview] = useState<MultisendPreview>();
+  const [result, setResult] = useState<MultisendResult>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const nextKey = useRef(2);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    generation.current += 1;
+    setPreview(undefined);
+    setResult(undefined);
+    setError('');
+    setAssetId(null);
+    const current = generation.current;
+    void sendChainRequest<AssetBalances>({ type: 'chain.assets', request: { accountId: account.accountId } })
+      .then((response) => { if (current === generation.current) setAssets(response.data.assets.filter((asset) => !asset.destroyed && BigInt(asset.balance || '0') > 0n)); })
+      .catch(() => undefined);
+  }, [account.id]);
+
+  const selected = assetId === null ? null : assets.find((asset) => asset.assetId === assetId);
+  const decimals = selected ? selected.decimals : MFC_DECIMALS;
+  const symbol = selected ? (tokenText(selected.symbol) || `#${selected.assetId}`) : 'MFC';
+  const filled = rows.filter((row) => row.address.trim() || row.amount.trim());
+  const check = useMemo(() => validateMultisendRows(filled, { network: WALLET_NETWORK, sender: account.accountId, assetId, decimals }), [rows, assetId, decimals, account.accountId]);
+  const rowError = (index: number) => check.rows[filled.indexOf(rows[index]!)]?.error;
+
+  function reset() {
+    setPreview(undefined);
+    setResult(undefined);
+    setError('');
+  }
+
+  function updateRow(key: number, field: 'address' | 'amount', value: string) {
+    setRows((current) => current.map((row) => row.key === key ? { ...row, [field]: value } : row));
+    reset();
+  }
+
+  function addRow() {
+    if (rows.length >= MULTISEND_MAX_RECIPIENTS) return;
+    setRows((current) => [...current, { key: nextKey.current++, address: '', amount: '' }]);
+    reset();
+  }
+
+  function removeRow(key: number) {
+    setRows((current) => current.length > 1 ? current.filter((row) => row.key !== key) : [{ key: nextKey.current++, address: '', amount: '' }]);
+    reset();
+  }
+
+  function loadCsv() {
+    const parsed = parseMultisendCsv(csv);
+    setCsvErrors(parsed.errors);
+    if (parsed.errors.length || !parsed.rows.length) {
+      if (!parsed.errors.length) setCsvErrors(['No recipients found']);
+      return;
+    }
+    // A list that names one token for every row selects that token.
+    const named = [...new Set(parsed.rows.map((row) => row.asset?.toUpperCase()).filter(Boolean))];
+    if (named.length === 1) {
+      const value = named[0]!;
+      if (value === 'MFC') setAssetId(null);
+      else if (/^\d+$/.test(value) && assets.some((asset) => asset.assetId === Number(value))) setAssetId(Number(value));
+    }
+    setRows(parsed.rows.map((row) => ({ ...row, key: nextKey.current++ })));
+    setMode('rows');
+    reset();
+  }
+
+  function requestInput(): MultisendRequestInput {
+    return { assetId, rows: filled.map(({ address, amount, asset, line }) => ({ address: address.trim(), amount: amount.trim(), ...(asset ? { asset } : {}), ...(line ? { line } : {}) })) };
+  }
+
+  async function review(event: FormEvent) {
+    event.preventDefault();
+    if (!check.valid) return;
+    const current = generation.current;
+    setBusy(true);
+    reset();
+    try {
+      const response = await sendChainRequest<MultisendPreview>({ type: 'chain.multisendPreview', request: { sender: account.accountId, input: requestInput() } });
+      if (current === generation.current) setPreview(response.data);
+    } catch (caught) {
+      if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Unable to calculate the batch fee');
+    } finally {
+      if (current === generation.current) setBusy(false);
+    }
+  }
+
+  async function confirm(password: string) {
+    if (!preview || hasPending) return;
+    const current = generation.current;
+    setBusy(true);
+    setSubmitting(true);
+    setError('');
+    try {
+      const response = await sendChainRequest<MultisendResult>({ type: 'chain.multisendSubmit', request: { accountId: account.id, input: requestInput(), maxFee: preview.fee, confirmedPreview: preview, password } });
+      if (current !== generation.current) return;
+      setResult(response.data);
+      setPreview(undefined);
+      if (response.data.status === 'finalized') setRows([{ key: nextKey.current++, address: '', amount: '' }]);
+      await onSent();
+    } catch (caught) {
+      if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Batch send failed');
+    } finally {
+      if (current === generation.current) {
+        setBusy(false);
+        setSubmitting(false);
+      }
+    }
+  }
+
+  const amountText = (value: string, units = decimals, unit = symbol) => formatAsset(value, units, unit);
+
+  return (
+    <details className="send-panel multisend-panel">
+      <summary>Send to many</summary>
+      <div className="multisend-content">
+        <p className="multisend-intro">One transaction pays up to {MULTISEND_MAX_RECIPIENTS} recipients. It is all or nothing: if one payment cannot be made, nobody is paid and only the fee is charged.</p>
+
+        <div className="account-tabs multisend-assets" role="tablist" aria-label="Batch asset">
+          <button type="button" role="tab" aria-selected={assetId === null} onClick={() => { setAssetId(null); reset(); }}>MFC</button>
+          {assets.map((asset) => (
+            <button key={asset.assetId} type="button" role="tab" aria-selected={assetId === asset.assetId} title={`Unverified community asset #${asset.assetId}`} onClick={() => { setAssetId(asset.assetId); reset(); }}>
+              {tokenText(asset.symbol) || `#${asset.assetId}`}
+            </button>
+          ))}
+        </div>
+        {selected && <p className="watch-note">Token ID {selected.assetId} · balance {formatAsset(selected.balance || '0', selected.decimals, selected.symbol)} · fee is paid in MFC</p>}
+
+        <div className="account-tabs multisend-mode" role="tablist" aria-label="Recipient input">
+          <button type="button" role="tab" aria-selected={mode === 'rows'} onClick={() => setMode('rows')}>Recipients ({filled.length})</button>
+          <button type="button" role="tab" aria-selected={mode === 'csv'} onClick={() => setMode('csv')}>Paste CSV</button>
+        </div>
+
+        {mode === 'csv' ? (
+          <div className="form-stack multisend-csv">
+            <label>One recipient per line<textarea value={csv} onChange={(event) => { setCsv(event.target.value); setCsvErrors([]); }} rows={6} spellCheck={false} autoComplete="off" placeholder={`address,amount[,asset]\n${ADDRESS_HRP}1…,12.5\n${ADDRESS_HRP}1…,0.75`} /></label>
+            <p className="multisend-hint">Columns: address, amount, optional asset (MFC or token ID). Comma, semicolon or tab. Amounts use a dot, no thousands separators. A header line and # comments are skipped.</p>
+            {csvErrors.map((item) => <p className="form-error" role="alert" key={item}>{item}</p>)}
+            <button className="secondary-button" type="button" onClick={loadCsv} disabled={!csv.trim()}>Load list (replaces rows)</button>
+          </div>
+        ) : (
+          <form className="form-stack multisend-rows" onSubmit={review}>
+            <ol className="multisend-row-list">
+              {rows.map((row, index) => (
+                <li key={row.key} className={rowError(index) ? 'has-error' : undefined}>
+                  <span className="multisend-row-number">{index + 1}</span>
+                  <input aria-label={`Recipient ${index + 1} address`} value={row.address} onChange={(event) => updateRow(row.key, 'address', event.target.value)} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" spellCheck={false} />
+                  <input aria-label={`Recipient ${index + 1} amount`} value={row.amount} onChange={(event) => updateRow(row.key, 'amount', event.target.value)} placeholder="0.00" inputMode="decimal" autoComplete="off" />
+                  <button className="multisend-remove" type="button" aria-label={`Remove recipient ${index + 1}`} onClick={() => removeRow(row.key)}>×</button>
+                  {rowError(index) && <small className="multisend-row-error">{rowError(index)!.replace(/^(Line|Row) \d+: /, '')}</small>}
+                </li>
+              ))}
+            </ol>
+            <button className="secondary-button" type="button" onClick={addRow} disabled={rows.length >= MULTISEND_MAX_RECIPIENTS}>+ Add recipient</button>
+            <div className="multisend-summary">
+              <span>{filled.length} / {MULTISEND_MAX_RECIPIENTS} recipients</span>
+              <strong>{amountText(check.total)}</strong>
+            </div>
+            {filled.length > 0 && check.errors.filter((item) => !/^(Line|Row) /.test(item)).map((item) => <p className="form-error" role="alert" key={item}>{item}</p>)}
+            {check.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
+            {hasPending && !submitting && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
+            <button className="primary-button" type="submit" disabled={busy || hasPending || !check.valid}>{busy && !submitting ? 'Calculating…' : 'Review batch'}</button>
+          </form>
+        )}
+
+        {preview && (
+          <div className="preview-card multisend-review">
+            <div className="confirmation-address"><span>Batch · {NETWORK_LABEL} · {preview.symbol}</span><code>{preview.count} recipients in one transaction</code></div>
+            <ol className="multisend-review-list">
+              {preview.rows.map((row, index) => (
+                <li key={`${row.accountId}-${index}`}><code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code><strong>{formatUnits(row.amount, preview.decimals)}</strong>{row.newAccount && <small>new</small>}</li>
+              ))}
+            </ol>
+            <p>Recipients <strong>{preview.count}</strong></p>
+            <p>Total <strong>{amountText(preview.total, preview.decimals, preview.symbol)}</strong></p>
+            <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
+            {preview.assetId === null
+              ? <p>Total with fee <strong>{formatMfc(preview.nativeTotal)}</strong></p>
+              : <p>{preview.symbol} remaining <strong>{formatUnits(preview.tokenRemaining || '0', preview.decimals)}</strong></p>}
+            <p>MFC remaining <strong>{formatMfc(preview.remaining)}</strong></p>
+            {preview.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
+            <ConfirmSigning busy={busy} disabled={hasPending} label={`Sign and send to ${preview.count}`} busyLabel="Signing and sending…" onConfirm={confirm} />
+          </div>
+        )}
+
+        {submitting && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Batch is on its way. Waiting for finalization…</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+
+        {result && (
+          <div className="multisend-result">
+            <p className="transaction-result">
+              <span>{result.status === 'finalized' ? `Batch finalized: ${result.rowStatus.filter((item) => item === 'paid').length} of ${result.count} paid`
+                : result.status === 'failed' ? 'Batch included but failed: nobody was paid, only the fee was charged'
+                : result.status === 'pending' ? 'Batch submitted. Waiting for finalization; do not submit it again.'
+                : 'Batch expired or was dropped. Nobody was paid.'}</span>
+              <a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a>
+            </p>
+            {result.error && <p className="form-error" role="alert">{result.error}</p>}
+            <ol className="multisend-review-list multisend-status-list">
+              {result.rows.map((row, index) => (
+                <li key={`${row.accountId}-${index}`} data-status={result.rowStatus[index]}>
+                  <code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code>
+                  <strong>{formatUnits(row.amount, result.decimals)}</strong>
+                  <small>{result.rowStatus[index] === 'paid' ? 'Paid' : result.rowStatus[index] === 'notPaid' ? 'Not paid' : 'Check'}</small>
+                </li>
+              ))}
+            </ol>
+            <p className="multisend-hint">Fee {formatMfc(result.fee)} · tx {shortHash(result.hash)}</p>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}

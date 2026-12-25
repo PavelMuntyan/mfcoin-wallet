@@ -23,7 +23,8 @@ try {
       'src/web/biometric.ts',
       'src/web/background-lock.ts',
       'src/web/webauthn.ts',
-      'tests/dapp-test-api.ts'
+      'tests/dapp-test-api.ts',
+      'tests/multisend-test-api.ts'
     ],
     outdir: output,
     entryNames: '[name]',
