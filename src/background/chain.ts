@@ -13,7 +13,25 @@ import { validateHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
-const RPC_URL = process.env.MFCOIN_RPC_URL || 'wss://mf.life/ws';
+// Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
+// order, starting from the last one that worked; every endpoint must report the genesis pinned in
+// this build, otherwise it is skipped and never used for reading or signing.
+export function parseRpcEndpoints(raw: string): string[] {
+  const endpoints = [...new Set(raw.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean))];
+  if (!endpoints.length) throw new Error('No RPC endpoint configured');
+  for (const endpoint of endpoints) {
+    if (!/^wss?:\/\/[^\s/]+/.test(endpoint)) throw new Error(`Invalid RPC endpoint: ${endpoint}`);
+  }
+  return endpoints;
+}
+const RPC_ENDPOINTS = parseRpcEndpoints(process.env.MFCOIN_RPC_URL || 'wss://mf.life/ws');
+let preferredEndpoint = 0;
+let activeEndpoint: string | undefined;
+
+/** The endpoint the wallet is connected to now (undefined while disconnected). */
+export function currentRpcEndpoint(): string | undefined {
+  return activeEndpoint;
+}
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
 const GENESIS_HASH = process.env.MFCOIN_GENESIS_HASH || '0xdb6842ad250eddde81a55be24cd1ef203bce74515ecca97eaac70fed44039092';
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
@@ -55,6 +73,8 @@ export const SIGNED_EXTENSIONS = {
 /** Mirrors pallet_pqc_keys::PqcSignature: enum { MlDsa65(BoundedVec<u8, 3309>) }. */
 export const CHAIN_TYPES = { PqcSignatureEnc: { _enum: { MlDsa65: 'Bytes' } } };
 const CONNECT_TIMEOUT_MS = 30_000;
+// With several endpoints a dead one must not hold the wallet for the full 30 seconds.
+const ENDPOINT_TIMEOUT_MS = RPC_ENDPOINTS.length > 1 ? 10_000 : CONNECT_TIMEOUT_MS;
 
 function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,14 +84,14 @@ function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: stri
   ]).finally(() => clearTimeout(timer));
 }
 
-async function connectApi(): Promise<ApiPromise> {
-  const provider = new WsProvider(RPC_URL, 2_500, {}, 10_000);
+async function connectEndpoint(endpoint: string): Promise<ApiPromise> {
+  const provider = new WsProvider(endpoint, 2_500, {}, 10_000);
   // Without throwOnConnect, ApiPromise.create stays pending forever when the RPC does not answer
   // during initialization, and every later chain request would wait on that promise.
   const creation = ApiPromise.create({ provider, types: CHAIN_TYPES, signedExtensions: SIGNED_EXTENSIONS, throwOnConnect: true });
   creation.catch(() => undefined); // a late failure after the timeout must not become an unhandled rejection
   try {
-    const api = await withTimeout(creation, CONNECT_TIMEOUT_MS, `${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);
+    const api = await withTimeout(creation, ENDPOINT_TIMEOUT_MS, `${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);
     // Later RPC failures (for example after a reconnect) are reported here instead of as uncaught errors.
     api.on('error', (error: unknown) => console.warn('MFCoin RPC error', error instanceof Error ? error.message : error));
     await assertGenesis(api);
@@ -80,6 +100,25 @@ async function connectApi(): Promise<ApiPromise> {
     await provider.disconnect().catch(() => undefined);
     throw error;
   }
+}
+
+async function connectApi(): Promise<ApiPromise> {
+  let lastError: unknown;
+  for (let step = 0; step < RPC_ENDPOINTS.length; step += 1) {
+    const index = (preferredEndpoint + step) % RPC_ENDPOINTS.length;
+    const endpoint = RPC_ENDPOINTS[index]!;
+    try {
+      const api = await connectEndpoint(endpoint);
+      preferredEndpoint = index;
+      activeEndpoint = endpoint;
+      return api;
+    } catch (error) {
+      lastError = error;
+      if (RPC_ENDPOINTS.length > 1) console.warn('MFCoin RPC endpoint skipped', endpoint, String((error as { message?: unknown } | undefined)?.message ?? error));
+    }
+  }
+  activeEndpoint = undefined;
+  throw lastError instanceof Error ? lastError : new Error(`${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);
 }
 
 export async function getApi(retry = true): Promise<ApiPromise> {
@@ -97,7 +136,12 @@ export async function getApi(retry = true): Promise<ApiPromise> {
     return api;
   } catch (error) {
     // A dropped or unresponsive connection: forget it so the next request reconnects.
-    if (apiPromise === pending) apiPromise = undefined;
+    if (apiPromise === pending) {
+      apiPromise = undefined;
+      activeEndpoint = undefined;
+      // Start the next attempt from the following endpoint, so a dead one is not retried first.
+      if (RPC_ENDPOINTS.length > 1) preferredEndpoint = (preferredEndpoint + 1) % RPC_ENDPOINTS.length;
+    }
     await api.disconnect().catch(() => undefined);
     // 2026-12-22: after the Android app sleeps for minutes the old socket is dead and every
     // refresh failed with "WebSocket is not connected". One fresh connection before giving up.

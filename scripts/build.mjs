@@ -5,6 +5,12 @@ const production = process.env.NODE_ENV === 'production';
 const network = process.env.MFCOIN_NETWORK || 'testnet';
 if (!['testnet', 'mainnet'].includes(network)) throw new Error('MFCOIN_NETWORK must be testnet or mainnet');
 const rpcUrl = process.env.MFCOIN_RPC_URL || 'wss://mf.life/ws';
+// Roadmap 27: MFCOIN_RPC_URL may list several endpoints, comma-separated; all of them go into connect-src.
+const rpcUrls = [...new Set(rpcUrl.split(/[\s,]+/).filter(Boolean))];
+for (const url of rpcUrls) {
+  if (!/^wss?:\/\//.test(url)) throw new Error(`MFCOIN_RPC_URL entry is not a WebSocket URL: ${url}`);
+  if (network === 'mainnet' && !url.startsWith('wss://')) throw new Error(`Main Net RPC endpoints must use wss://: ${url}`);
+}
 const explorerUrl = process.env.MFCOIN_EXPLORER_URL || '';
 const explorerWebUrl = process.env.MFCOIN_EXPLORER_WEB_URL || '';
 if (network === 'mainnet') {
@@ -30,10 +36,10 @@ rmSync('build', { force: true, recursive: true });
 mkdirSync('build', { recursive: true });
 cpSync('public', 'build', { recursive: true });
 
-const localOrigins = [rpcUrl, explorerUrl]
+const localOrigins = [...rpcUrls, explorerUrl]
   .filter((url) => /^(?:wss?|https?):\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/.test(url))
   .map((url) => new URL(url).origin);
-const connectOrigins = [...new Set([rpcUrl, explorerUrl || 'https://mf.life/api/explorer'].map((url) => new URL(url).origin))];
+const connectOrigins = [...new Set([...rpcUrls, explorerUrl || 'https://mf.life/api/explorer'].map((url) => new URL(url).origin))];
 const manifestPath = 'build/manifest.json';
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 if (network === 'mainnet') manifest.name = 'MFCoin Wallet Main Net';
