@@ -11,7 +11,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Secret export and account deletion require the wallet password. Revealed secrets disappear after 10 seconds.
 - Watch-only accounts cannot sign or export a private key, including direct background calls.
 - Public-key verification before signing, pinned genesis checks on every new chain operation, and recipient-network validation.
-- Two content scripts run only on `https://mf.life`. Account sharing requires explicit approval, and every asset operation requires separate wallet confirmation in the existing side panel. No arbitrary signing, seed phrase, private key or automatic transaction is exposed.
+- Two content scripts run only on `https://mf.life/account/` and `https://mf.life/tokens/`; the background refuses requests from any other page of the site. Account sharing requires explicit approval, and every asset operation requires separate wallet confirmation in the existing side panel. No arbitrary signing, seed phrase, private key or automatic transaction is exposed.
 - Optional biometric unlock on supported devices: Android Keystore on Android and WebAuthn PRF on desktop. Password and derived keys are not persisted, and password unlock remains available.
 - No `tabs` permission, telemetry or remote configuration.
 
@@ -22,6 +22,8 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Native MFC spendable balance and canonical Receive QR codes.
 - Runtime gas preview with full recipient/network confirmation and a fee cap rechecked immediately before signing.
 - Mortal transfers with a 64-block lifetime, `pending`, `finalized`, `failed` and `dropped` states.
+- Send to many: one all-or-nothing transaction (`utility.batchAll`) pays up to 100 recipients in MFC or one community asset, entered row by row or pasted as CSV (`address,amount[,asset]`). Every recipient is checked before signing, repeated addresses are flagged, and the total fee is capped at 1 MFC.
+- Several RPC endpoints per build (`MFCOIN_RPC_URL` takes a comma-separated list) with automatic fallback when one stops answering; an endpoint that reports another genesis is never used.
 - Pending history is stored before broadcast and reconciled only through the mortal expiry block after timeout or service-worker restart. Native and asset operations share an account lock and cross-history pending checks.
 - Explorer-backed incoming and outgoing history with rewards, fees, 30-event pages and links to finalized blocks and transactions. Responses are schema-validated; Explorer outages fall back to a clearly marked local-only view.
 - Native community-asset balances and 30-event account history. Assets are always marked unverified and identified by ID. Create and metadata are reviewed and signed separately, with an explicit retry after failed or expired metadata.
