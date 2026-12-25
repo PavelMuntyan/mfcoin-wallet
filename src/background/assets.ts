@@ -15,6 +15,7 @@ import { validateAssetBalances, validateAssetHistoryPage } from './explorer-vali
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { normalizeAssetHistory } from './asset-history';
 import { assertPreviewMatches } from './asset-confirmation';
+import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
@@ -181,9 +182,7 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     const xHandle = input.xHandle || '';
     if (logoMime !== 'image/png' && logoMime !== 'image/jpeg') throw new Error('Logo must be PNG or JPEG');
     if (!logoData.length || logoData.length > 65_536) throw new Error('Logo must contain between 1 and 65536 bytes');
-    if (website && !website.startsWith('https://')) throw new Error('Project website must start with https://');
-    if (xHandle && (xHandle.length < 2 || !xHandle.startsWith('@'))) throw new Error('X handle must start with @');
-    if (new TextEncoder().encode(website).length > 256 || new TextEncoder().encode(xHandle).length > 64) throw new Error('Project link is too long');
+    assertProjectLinks(website, xHandle);
     if (metadata.issuer !== sender) throw new Error('Only the asset issuer can set project metadata');
     const extrinsic = setProjectMetadata(assetId, new TextEncoder().encode(logoMime), logoData, new TextEncoder().encode(website), new TextEncoder().encode(xHandle));
     const fee = await paymentFee(extrinsic, sender);

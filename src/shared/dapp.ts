@@ -1,5 +1,6 @@
 import type { AssetOperationInput, AssetPreview } from './chain';
 import type { PublicAccount } from './accounts';
+import { cleanText } from './text';
 
 export type DappMethod = 'mfc_getNetwork' | 'mfc_requestAccounts' | 'mfc_getAccounts' | 'mfc_disconnect' | 'mfc_previewTokenOperation' | 'mfc_submitTokenOperation' | 'mfc_submitTokenMetadata' | 'mfc_proveAccounts' | 'mfc_requestSignatureCertificate' | 'mfc_signDocument';
 
@@ -94,7 +95,7 @@ export function parseSignatureRequest(kind: SignatureKind, params: unknown): Sig
   if (typeof value.certificate !== 'string' || !SIGNATURE_UUID_PATTERN.test(value.certificate)) throw new Error('Invalid certificate identifier');
   if (kind === 'certificate') return { kind, address: value.address, certificate: value.certificate };
   if (typeof value.sha256 !== 'string' || !SIGNATURE_SHA256_PATTERN.test(value.sha256)) throw new Error('Invalid document hash');
-  const fileName = typeof value.fileName === 'string' ? value.fileName.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 160) : '';
+  const fileName = typeof value.fileName === 'string' ? cleanText(value.fileName).slice(0, 160).trim() : '';
   return { kind, address: value.address, certificate: value.certificate, sha256: value.sha256, fileName: fileName || 'Unnamed file' };
 }
 

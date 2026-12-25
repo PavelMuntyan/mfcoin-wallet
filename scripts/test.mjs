@@ -9,6 +9,7 @@ try {
   await build({
     entryPoints: [
       'src/shared/network.ts',
+      'src/shared/text.ts',
       'src/background/reconcile.ts',
       'src/background/transaction-lock.ts',
       'src/background/explorer-validation.ts',

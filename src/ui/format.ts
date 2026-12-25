@@ -1,5 +1,6 @@
 import { encodeAddress } from '../lib/mfc-address';
 import { ADDRESS_HRP } from '../shared/network';
+import { cleanText } from '../shared/text';
 
 const UNIT = 1_000_000_000_000n;
 
@@ -31,7 +32,7 @@ export function formatMfcBalance(value: string): { whole: string; fraction: stri
 // characters, bidirectional overrides and zero-width characters are removed so a name
 // cannot reorder or hide text in a confirmation, and runs of spaces are collapsed.
 export function tokenText(value: string | undefined): string {
-  return (value || '').replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return cleanText(value);
 }
 
 export function formatAsset(value: string, decimals: number, symbol: string): string {
