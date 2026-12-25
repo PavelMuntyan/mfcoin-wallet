@@ -2,9 +2,10 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
-import { formatMfc, formatMfcBalance, shortHash } from './format';
+import { formatAsset, formatMfc, formatMfcBalance, shortHash } from './format';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
+import MultisendPanel from './MultisendPanel';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
@@ -22,6 +23,7 @@ function historyTitle(entry: HistoryEntry, accountId: string): string {
   if (entry.kind === 'unreserved') return 'Unreserved';
   if (entry.kind === 'dustLost') return 'Dust lost';
   if (entry.kind === 'slashed') return 'Slashed';
+  if (entry.kind === 'multisend') return `Batch to ${entry.recipients ?? 'many'}`;
   return entry.sender === accountId ? 'Sent' : 'Received';
 }
 
@@ -197,6 +199,10 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
         <p className="watch-note">{account.kind === 'watchOnly' ? 'Watch-only accounts cannot sign transactions.' : 'Account network does not match this wallet build.'}</p>
       )}
 
+      {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK && (
+        <MultisendPanel account={account} hasPending={hasPending} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
+      )}
+
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
 
@@ -210,8 +216,8 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
             <div className="history-list">
               {history.map((entry) => (
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
-                  <div><strong>{historyTitle(entry, account.accountId)} {formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
-                  {entry.kind && entry.kind !== 'transfer' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
+                  <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
+                  {entry.kind && entry.kind !== 'transfer' && entry.kind !== 'multisend' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
                   {entry.error && <p>{entry.error}</p>}
                   <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
                 </a>

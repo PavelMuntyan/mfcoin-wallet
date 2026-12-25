@@ -123,7 +123,7 @@ export function parseMfcAmount(value: string): bigint {
   return amount;
 }
 
-function spendableBalance(account: AccountInfo): bigint {
+export function spendableBalance(account: AccountInfo): bigint {
   const data = account.data as AccountInfo['data'] & { frozen?: { toString(): string } };
   const free = BigInt(data.free.toString());
   const frozen = data.frozen
@@ -198,7 +198,7 @@ async function readHistory(): Promise<HistoryEntry[]> {
   return (await storageGet<HistoryEntry[]>(HISTORY_KEY)) || [];
 }
 
-async function upsertHistory(entry: HistoryEntry): Promise<void> {
+export async function upsertHistory(entry: HistoryEntry): Promise<void> {
   const history = await readHistory();
   const index = history.findIndex((candidate) => candidate.hash === entry.hash);
   if (index >= 0 && history[index]!.status !== 'pending' && entry.status === 'pending') return;
@@ -208,7 +208,7 @@ async function upsertHistory(entry: HistoryEntry): Promise<void> {
   await storageSet({ [HISTORY_KEY]: history.slice(0, 100) });
 }
 
-function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule: unknown; toString(): string }): string {
+export function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule: unknown; toString(): string }): string {
   if (error.isModule) {
     const meta = api.registry.findMetaError(error.asModule as Parameters<ApiPromise['registry']['findMetaError']>[0]);
     return `${meta.section}.${meta.name}`;
