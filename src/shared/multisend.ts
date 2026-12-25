@@ -160,6 +160,20 @@ export function validateMultisendRows(input: MultisendRowInput[], options: Multi
   return { rows, total: total.toString(), errors, warnings, valid: errors.length === 0 };
 }
 
+/**
+ * A recipient with no balance yet is "new" only for its first payment in the batch: the calls run
+ * in order, so a repeated address already holds the first payment when its later rows execute.
+ * Only the first payment then has to reach the existential deposit (or the token minimum).
+ */
+export function markNewAccounts(accountIds: string[], emptyBefore: boolean[]): boolean[] {
+  const seen = new Set<string>();
+  return accountIds.map((accountId, index) => {
+    const first = !seen.has(accountId);
+    seen.add(accountId);
+    return first && Boolean(emptyBefore[index]);
+  });
+}
+
 export interface MultisendTransfer {
   accountId: string;
   amount: bigint;

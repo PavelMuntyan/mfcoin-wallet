@@ -196,3 +196,12 @@ test('UI and background: password or biometrics on every batch, reviewed fee as 
   assert.match(background2, /hasPendingTransaction\(/);
   assert.match(background2, /signingOptions\(api, signingHash\)/);
 });
+
+test('a repeated new address is new only on its first row (Testnet 2 check 2026-12-25)', () => {
+  // Row 3 pays the same empty account as row 1: by then row 1 has landed, so only row 1 must reach the deposit.
+  assert.deepEqual(api.markNewAccounts([id('11'), id('22'), id('11'), id('33')], [true, true, true, false]), [true, true, false, false]);
+  assert.deepEqual(api.markNewAccounts([id('11'), id('11')], [false, false]), [false, false]);
+  const background = readFileSync(new URL('../src/background/multisend.ts', import.meta.url), 'utf8');
+  assert.match(background, /const isNew = markNewAccounts\(accountIds, emptyBefore\);/);
+  assert.match(background, /if \(firstRow\.get\(row\.accountId\) !== index\) return;/);
+});

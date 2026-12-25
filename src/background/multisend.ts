@@ -4,7 +4,7 @@ import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interface
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
 import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequestInput, MultisendResult, MultisendRowStatus, TransferStatus } from '../shared/chain';
-import { assertMultisendFee, buildMultisendCall, formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
+import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
 import { dispatchErrorText, getApi, signingOptions, spendableBalance, upsertHistory } from './chain';
@@ -68,15 +68,19 @@ async function planBatch(api: ApiPromise, sender: string, input: MultisendReques
   const free = spendableBalance(senderAccount);
   const rowErrors: string[] = [];
   const label = (index: number) => input.rows[index]?.line ? `Line ${input.rows[index]!.line}` : `Row ${index + 1}`;
-  const rows: MultisendPreviewRow[] = checked.rows.map((row, index) => {
+  // MFC: no MFC balance yet, so the first payment must reach the existential deposit.
+  // Tokens: no provider reference (same rule as the single token send).
+  // A repeated address is new only for its first row: the earlier payment has landed by then.
+  const emptyBefore = checked.rows.map((_row, index) => {
     const account = recipientAccounts[index]!;
-    // MFC: no MFC balance yet, so this payment must reach the existential deposit.
-    // Tokens: no provider reference (same rule as the single token send).
-    const newAccount = assetId === null
+    return assetId === null
       ? BigInt(account.data.free.toString()) + BigInt(account.data.reserved.toString()) === 0n
       : Number(account.providers.toString()) === 0;
-    return { address: row.address, accountId: row.accountId!, amount: row.amount!, ...(newAccount ? { newAccount: true } : {}) };
   });
+  const isNew = markNewAccounts(accountIds, emptyBefore);
+  const rows: MultisendPreviewRow[] = checked.rows.map((row, index) => (
+    { address: row.address, accountId: row.accountId!, amount: row.amount!, ...(isNew[index] ? { newAccount: true } : {}) }
+  ));
 
   let tokenBalance: bigint | undefined;
   if (assetId === null) {
@@ -94,8 +98,12 @@ async function planBatch(api: ApiPromise, sender: string, input: MultisendReques
     const own = senderAsset.unwrap();
     if (own.status && own.status.toString() !== 'Liquid') throw new Error('Your balance of this token is frozen');
     tokenBalance = BigInt(own.balance.toString());
+    const firstRow = new Map<string, number>();
+    rows.forEach((row, index) => { if (!firstRow.has(row.accountId)) firstRow.set(row.accountId, index); });
     rows.forEach((row, index) => {
       const holding = recipientAssets[index];
+      // A repeated address is checked once, on its first row; later rows add to that holding.
+      if (firstRow.get(row.accountId) !== index) return;
       if (holding.isSome) {
         if (holding.unwrap().status?.toString() === 'Blocked') rowErrors.push(`${label(index)}: this recipient is blocked for the token`);
         return;
