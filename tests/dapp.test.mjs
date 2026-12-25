@@ -175,3 +175,10 @@ test('MFSIG-1: the remark reaches the chain as its exact text (real polkadot.js 
     assert.throws(() => registry.createType('Bytes', new TextEncoder().encode(remark)));
   }
 });
+
+test('D-09: dApp requests that sign a transaction need the password; connect and account proof do not', async () => {
+  assert.equal(api.needsSigningConfirmation('sign'), true);
+  assert.equal(api.needsSigningConfirmation('signature'), true);
+  assert.equal(api.needsSigningConfirmation('connect'), false);
+  assert.equal(api.needsSigningConfirmation('prove'), false);
+});

@@ -58,3 +58,17 @@ test('D-09: the background checks the password before every in-wallet transfer a
   const assets = readFileSync('src/ui/AssetPanel.tsx', 'utf8');
   assert.match(assets, /<ConfirmSigning busy=\{busy\} disabled=\{hasPending\}/);
 });
+
+test('D-09: signing through the dApp path (mf.life) also needs the password or biometrics', () => {
+  const dapp = readFileSync('src/background/dapp.ts', 'utf8');
+  assert.match(dapp, /export function needsSigningConfirmation\(kind[^)]*\): boolean \{\n\s+return kind === 'sign' \|\| kind === 'signature';/);
+  const resolve = dapp.slice(dapp.indexOf('export async function resolveDappRequest'));
+  const check = resolve.indexOf('if (approved && needsSigningConfirmation(request.kind)) await confirmPassword(password);');
+  assert.ok(check > 0, 'resolveDappRequest checks the password');
+  assert.ok(check < resolve.indexOf('clearPending(id);'), 'before the request is taken, so a wrong password can be retried');
+  const background = readFileSync('src/background.ts', 'utf8');
+  assert.match(background, /resolveDappRequest\([^)]*request\.request\.password\)/);
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.equal((panel.match(/<ConfirmSigning /g) || []).length, 2, 'document/certificate signature and token operation');
+  assert.ok(!/onClick=\{\(\) => resolve\(true\)\}>Sign and send/.test(panel), 'no one-click Sign and send left');
+});

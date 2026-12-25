@@ -3,7 +3,7 @@ import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
 import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
-import { isUnlocked, readSecret } from './vault';
+import { confirmPassword, isUnlocked, readSecret } from './vault';
 import { previewSignature, signatureAccount, submitSignature } from './signature';
 import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
 import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
@@ -120,9 +120,17 @@ export async function getPendingDappRequest(id: string): Promise<PendingDappRequ
   return publicRequest;
 }
 
-export async function resolveDappRequest(id: string, approved: boolean, accountId?: string, accountIds?: string[]): Promise<unknown> {
+/** D-09 on the dApp path: a request that signs a transaction (token operation, metadata, document signature, certificate fee)
+ * needs the password or biometrics, as in the wallet itself. Connecting and the account proof move nothing and stay one click. */
+export function needsSigningConfirmation(kind: PendingDappRequest['kind']): boolean {
+  return kind === 'sign' || kind === 'signature';
+}
+
+export async function resolveDappRequest(id: string, approved: boolean, accountId?: string, accountIds?: string[], password?: string): Promise<unknown> {
   const request = pending.get(id);
   if (!request) throw new Error('Confirmation request expired or was already handled');
+  // Checked before the request is taken: a wrong password leaves it open, so the user can try again (attempts are throttled, D-12).
+  if (approved && needsSigningConfirmation(request.kind)) await confirmPassword(password);
   clearPending(id);
   try {
     if (!approved) throw new Error('User rejected the request');

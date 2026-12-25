@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
+import { ConfirmSigning } from './ConfirmSigning';
 import { formatAsset, formatMfcExact, recipientDisplay, tokenText } from './format';
 
 interface Props {
@@ -34,12 +35,12 @@ export default function DappRequestPanel({ id, state }: Props) {
     window.location.reload();
   }
 
-  async function resolve(approved: boolean) {
+  async function resolve(approved: boolean, password?: string) {
     setBusy(true);
     setError('');
     if (approved) setPhase('signing');
     try {
-      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId, ...(pending?.kind === 'prove' ? { accountIds: proofIds } : {}) });
+      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId, ...(pending?.kind === 'prove' ? { accountIds: proofIds } : {}), ...(password ? { password } : {}) });
       if (!approved) {
         backToWallet();
         return;
@@ -140,9 +141,10 @@ export default function DappRequestPanel({ id, state }: Props) {
         </div>
         <p className="intro">This is an electronic signature inside MF Life and MFCoin. It is not a qualified electronic signature under eIDAS or national law.</p>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {/* D-09: the password or biometrics for every signature, as in the wallet itself */}
+        <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />
         <div className="delete-actions">
           <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
-          <button className="primary-button" type="button" disabled={!confirmReady || busy} onClick={() => resolve(true)}>Sign and send</button>
         </div>
       </section>
     );
@@ -221,9 +223,10 @@ export default function DappRequestPanel({ id, state }: Props) {
         </>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
+      {pending.kind !== 'connect' && <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />}
       <div className="delete-actions">
         <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
-        <button className="primary-button" type="button" disabled={!confirmReady || busy || (pending.kind === 'connect' && !accountId)} onClick={() => resolve(true)}>{pending.kind === 'connect' ? 'Approve connection' : 'Sign and send'}</button>
+        {pending.kind === 'connect' && <button className="primary-button" type="button" disabled={!confirmReady || busy || !accountId} onClick={() => resolve(true)}>Approve connection</button>}
       </div>
     </section>
   );
