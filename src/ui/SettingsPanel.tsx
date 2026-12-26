@@ -133,14 +133,16 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
                   </div>
                 )}
                 <label>Wallet password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
-                <button className="secondary-button" type="submit" disabled={busy}>Reveal secret for 10 seconds</button>
+                <button className={`secondary-button reveal-secret-button${secret ? '' : ' glow'}`} type="submit" disabled={busy}>Reveal secret for 10 seconds</button>
               </form>
               <div className="secret-export">
                 <code>{secret || '••••••••••••••••••••••••••••••••'}</code>
-                <div className="secret-actions">
-                  {secret && <button className="text-button" type="button" onClick={() => setSecret('')}>Hide now</button>}
-                  <button className="text-button copy-secret-button" type="button" disabled={!secret} onClick={copySecret}><CopyIcon /> Copy secret</button>
-                </div>
+                {secret && (
+                  <div className="secret-actions">
+                    <button className="text-button" type="button" onClick={() => setSecret('')}>Hide now</button>
+                    <button className="text-button copy-secret-button" type="button" onClick={copySecret}><CopyIcon /> Copy secret</button>
+                  </div>
+                )}
               </div>
             </>
           ) : (

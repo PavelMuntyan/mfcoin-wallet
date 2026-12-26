@@ -205,6 +205,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 
 .copy-secret-button { display: inline-flex; align-items: center; gap: 6px; }
 .copy-secret-button svg { flex-shrink: 0; }
+/* Copy secret appears only after Reveal; until then the Reveal button glows to show the first step. */
+.reveal-secret-button.glow { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 14px color-mix(in srgb, var(--accent) 40%, transparent); animation: reveal-glow 2.4s ease-in-out infinite; }
+@keyframes reveal-glow { 50% { box-shadow: 0 0 0 1px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 65%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .reveal-secret-button.glow { animation: none; } }
 
 .export-format { display: grid; gap: 8px; }
 .export-format-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
