@@ -46,7 +46,14 @@ cpSync('public', 'build', { recursive: true });
 const localOrigins = [...rpcUrls, explorerUrl]
   .filter((url) => /^(?:wss?|https?):\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/.test(url))
   .map((url) => new URL(url).origin);
-const connectOrigins = [...new Set([...rpcUrls, explorerUrl || 'https://mf.life/api/explorer'].map((url) => new URL(url).origin))];
+// Multi-chain view (read-only native balances): the public endpoints listed in one file. They answer with
+// CORS headers, so no host_permissions are needed; connect-src is the only place that names them.
+const multichainEndpoints = JSON.parse(readFileSync('src/background/multichain/endpoints.json', 'utf8'));
+const multichainOrigins = Object.values(multichainEndpoints.chains).flat().map((endpoint) => {
+  if (!endpoint.url.startsWith('https://')) throw new Error(`Multi-chain endpoint must use https://: ${endpoint.url}`);
+  return new URL(endpoint.url).origin;
+});
+const connectOrigins = [...new Set([...rpcUrls, explorerUrl || 'https://mf.life/api/explorer'].map((url) => new URL(url).origin).concat(multichainOrigins))];
 const manifestPath = 'build/manifest.json';
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 if (network === 'mainnet') manifest.name = 'MFCoin Wallet Main Net';

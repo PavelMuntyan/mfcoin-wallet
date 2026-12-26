@@ -27,8 +27,11 @@ try {
       'src/web/webauthn.ts',
       'src/web/service-worker.ts',
       'src/web/android-shell.ts',
+      'src/background/multichain/derive.ts',
+      'src/background/multichain/balances.ts',
       'tests/dapp-test-api.ts',
-      'tests/multisend-test-api.ts'
+      'tests/multisend-test-api.ts',
+      'tests/multichain-test-api.ts'
     ],
     outdir: output,
     entryNames: '[name]',

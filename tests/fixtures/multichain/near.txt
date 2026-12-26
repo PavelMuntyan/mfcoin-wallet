@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","result":{"amount":"69275457582523329944268221650","block_hash":"JDB2GiFdMAgq2K9JadzRcoYT3mWkfDuR6PHem7oD5JNU","block_height":230835054,"code_hash":"Hkw81aBejadjY5VZ6qxTyJcPJfeXaMDMrjDrz6HpJwNo","locked":"0","storage_paid_at":0,"storage_usage":2244596},"id":1}

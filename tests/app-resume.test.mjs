@@ -8,7 +8,7 @@ const activity = readFileSync('android/app/src/main/java/life/mf/wallet/MainActi
 const web = readFileSync('src/web.ts', 'utf8');
 const chain = readFileSync('src/background/chain.ts', 'utf8');
 
-test('D-09: the Android app locks after a minute in the background on its own', () => {
+test('The Android app locks after a minute in the background on its own', () => {
   assert.match(activity, /BACKGROUND_LOCK_MS = 60_000/);
   assert.match(activity, /void onStop\(\)[\s\S]*?backgroundSince = SystemClock\.elapsedRealtime\(\)/);
   assert.match(activity, /void onStart\(\)[\s\S]*?>= BACKGROUND_LOCK_MS\)[\s\S]*?evaluateJavascript\("window\.mfcoinBackgroundLock && window\.mfcoinBackgroundLock\(\)"/);

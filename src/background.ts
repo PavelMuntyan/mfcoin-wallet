@@ -1,6 +1,7 @@
 import type { AccountRequest, AccountResponse, WalletState } from './shared/accounts';
 import type { ChainRequest, ChainResponse } from './shared/chain';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
+import type { MultichainRequest, MultichainResponse } from './shared/multichain';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getBalances, getHistory, previewTransfer, transfer } from './background/chain';
 import { WALLET_NETWORK } from './shared/network';
@@ -9,6 +10,7 @@ import { multisend, previewMultisend } from './background/multisend';
 import { allowOnePayment, getProvenAssets, getProvenBalance } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
+import { forgetMultichainAddresses, getMultichainAddresses, getMultichainSettings, getNativeBalance, setBalancesOptIn } from './background/multichain';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
   try {
@@ -60,6 +62,7 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
         state = await removeAccount(request.request.id, request.request.password);
         await deleteHistoryForAccount(account.accountId);
         await deleteAssetHistoryForAccount(account.accountId);
+        await forgetMultichainAddresses(request.request.id);
         break;
       }
       default:
@@ -138,6 +141,25 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
   }
 }
 
+async function handleMultichain(request: MultichainRequest): Promise<MultichainResponse<unknown>> {
+  try {
+    switch (request.type) {
+      case 'multichain.settings':
+        return { ok: true, data: await getMultichainSettings() };
+      case 'multichain.setBalancesOptIn':
+        return { ok: true, data: await setBalancesOptIn(request.request.enabled) };
+      case 'multichain.addresses':
+        return { ok: true, data: await getMultichainAddresses(request.request.id) };
+      case 'multichain.balance':
+        return { ok: true, data: await getNativeBalance(request.request.chain, request.request.address) };
+      default:
+        throw new Error('Unsupported multichain request');
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Multichain request failed' };
+  }
+}
+
 async function handleDapp(request: DappRequest, senderUrl?: string): Promise<DappResponse<unknown>> {
   try {
     return { ok: true, data: await handleDappRequest(request, senderUrl) };
@@ -155,7 +177,7 @@ async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknow
   }
 }
 
-chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | DappUiRequest | MultichainRequest | { type: 'dapp.request'; request: DappRequest }, sender, sendResponse) => {
   const extensionOrigin = chrome.runtime.getURL('');
   const isPrivilegedUi = sender.id === chrome.runtime.id
     && sender.tab === undefined
@@ -177,6 +199,8 @@ chrome.runtime.onMessage.addListener((request: AccountRequest | ChainRequest | D
   }
   if (request.type.startsWith('dapp.')) {
     void handleDappUi(request as DappUiRequest).then(sendResponse);
+  } else if (request.type.startsWith('multichain.')) {
+    void handleMultichain(request as MultichainRequest).then(sendResponse);
   } else if (request.type.startsWith('chain.')) {
     void handleChain(request as ChainRequest).then(sendResponse);
   } else {

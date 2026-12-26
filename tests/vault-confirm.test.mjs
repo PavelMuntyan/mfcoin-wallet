@@ -50,7 +50,7 @@ test('D-09: signing needs the password again, and wrong confirmations count as f
   await assert.rejects(vault.confirmPassword('correct horse battery'), /Wallet is locked/);
 });
 
-test('D-09: the background checks the password before every in-wallet transfer and token operation', () => {
+test('The background checks the password before every in-wallet transfer and token operation', () => {
   const background = readFileSync('src/background.ts', 'utf8');
   for (const type of ['chain.transfer', 'chain.assetSubmit', 'chain.assetMetadataSubmit']) {
     assert.match(background, new RegExp(`case '${type.replace('.', '\\.')}':\\n\\s+await confirmPassword\\(request\\.request\\.password\\);`), type);

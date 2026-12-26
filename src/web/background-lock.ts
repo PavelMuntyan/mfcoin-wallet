@@ -1,4 +1,4 @@
-// D-09: the Android (and web) wallet runs the vault in the page itself. When the app is
+// The Android (and web) wallet runs the vault in the page itself. When the app is
 // in the background for longer than the grace period, the page reloads on return, which
 // drops the in-memory vault key and shows the unlock screen. A timer also locks while
 // hidden, in case the WebView keeps running scripts in the background.

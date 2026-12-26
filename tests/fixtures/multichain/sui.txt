@@ -1,0 +1,1 @@
+{"data":{"chainIdentifier":"4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S","address":{"balance":{"totalBalance":"32018584912"}}}}

@@ -1,0 +1,83 @@
+{
+  "_comment": "Public, key-free endpoints for the multi-chain view (read-only native balances). First = primary, then fallbacks in order. scripts/build.mjs adds every origin here to connect-src. Checked live 2026-12-26 (npm run test:multichain-live): each answers with Access-Control-Allow-Origin for an extension origin. Solana and Sui have one key-free endpoint only (api.mainnet-beta.solana.com refuses browser origins; Sui JSON-RPC is retired, GraphQL is used).",
+  "timeoutMs": 8000,
+  "minIntervalMs": {
+    "default": 250,
+    "toncenter.com": 1100,
+    "api.blockcypher.com": 400,
+    "mainnet-public.mirrornode.hedera.com": 300
+  },
+  "chains": {
+    "bitcoin": [
+      { "kind": "esplora", "url": "https://mempool.space/api" },
+      { "kind": "esplora", "url": "https://blockstream.info/api" }
+    ],
+    "litecoin": [
+      { "kind": "esplora", "url": "https://litecoinspace.org/api" },
+      { "kind": "blockcypher", "url": "https://api.blockcypher.com/v1/ltc/main" }
+    ],
+    "dogecoin": [
+      { "kind": "blockcypher", "url": "https://api.blockcypher.com/v1/doge/main" },
+      { "kind": "bitcore", "url": "https://api.bitcore.io/api/DOGE/mainnet" }
+    ],
+    "ethereum": [
+      { "kind": "evm", "url": "https://ethereum-rpc.publicnode.com", "chainId": "0x1" },
+      { "kind": "evm", "url": "https://eth.drpc.org", "chainId": "0x1" },
+      { "kind": "evm", "url": "https://1rpc.io/eth", "chainId": "0x1" }
+    ],
+    "bsc": [
+      { "kind": "evm", "url": "https://bsc-rpc.publicnode.com", "chainId": "0x38" },
+      { "kind": "evm", "url": "https://bsc-dataseed.bnbchain.org", "chainId": "0x38" }
+    ],
+    "polygon": [
+      { "kind": "evm", "url": "https://polygon-bor-rpc.publicnode.com", "chainId": "0x89" },
+      { "kind": "evm", "url": "https://polygon.drpc.org", "chainId": "0x89" }
+    ],
+    "arbitrum": [
+      { "kind": "evm", "url": "https://arbitrum-one-rpc.publicnode.com", "chainId": "0xa4b1" },
+      { "kind": "evm", "url": "https://arb1.arbitrum.io/rpc", "chainId": "0xa4b1" }
+    ],
+    "base": [
+      { "kind": "evm", "url": "https://base-rpc.publicnode.com", "chainId": "0x2105" },
+      { "kind": "evm", "url": "https://mainnet.base.org", "chainId": "0x2105" }
+    ],
+    "avalanche": [
+      { "kind": "evm", "url": "https://avalanche-c-chain-rpc.publicnode.com", "chainId": "0xa86a" },
+      { "kind": "evm", "url": "https://api.avax.network/ext/bc/C/rpc", "chainId": "0xa86a" }
+    ],
+    "solana": [
+      { "kind": "solana", "url": "https://solana-rpc.publicnode.com", "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }
+    ],
+    "cosmos": [
+      { "kind": "cosmos", "url": "https://cosmos-rest.publicnode.com", "denom": "uatom" },
+      { "kind": "cosmos", "url": "https://rest.cosmos.directory/cosmoshub", "denom": "uatom" }
+    ],
+    "tron": [
+      { "kind": "tron", "url": "https://api.trongrid.io" },
+      { "kind": "tron", "url": "https://tron-rpc.publicnode.com" }
+    ],
+    "ton": [
+      { "kind": "toncenter", "url": "https://toncenter.com/api/v2" },
+      { "kind": "tonapi", "url": "https://tonapi.io/v2" }
+    ],
+    "near": [
+      { "kind": "near", "url": "https://free.rpc.fastnear.com" },
+      { "kind": "near", "url": "https://rpc.mainnet.near.org" }
+    ],
+    "aptos": [
+      { "kind": "aptos", "url": "https://fullnode.mainnet.aptoslabs.com/v1" },
+      { "kind": "aptos", "url": "https://aptos-rest.publicnode.com/v1" }
+    ],
+    "sui": [
+      { "kind": "suiGraphql", "url": "https://graphql.mainnet.sui.io/graphql", "chainIdentifier": "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S" }
+    ],
+    "hedera": [
+      { "kind": "hederaMirror", "url": "https://mainnet-public.mirrornode.hedera.com/api/v1" },
+      { "kind": "hederaMirror", "url": "https://mainnet.mirrornode.hedera.com/api/v1" }
+    ],
+    "polkadot": [
+      { "kind": "substrate", "url": "https://polkadot-asset-hub-rpc.polkadot.io", "genesis": "0x68d56f15f85d3136970ec16946040bc1752654e906147f7e43e9d539d7c3de2f" },
+      { "kind": "substrate", "url": "https://asset-hub-polkadot-rpc.n.dwellir.com", "genesis": "0x68d56f15f85d3136970ec16946040bc1752654e906147f7e43e9d539d7c3de2f" }
+    ]
+  }
+}
