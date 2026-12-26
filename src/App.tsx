@@ -4,6 +4,7 @@ import Onboarding from './ui/Onboarding';
 import AccountDashboard from './ui/AccountDashboard';
 import DappRequestPanel from './ui/DappRequestPanel';
 import type { WalletState } from './shared/accounts';
+import { syncSystemBars } from './web/android-shell';
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('mfcoin.theme') === 'light' ? 'light' : 'dark');
@@ -26,6 +27,8 @@ export default function App() {
     chrome.runtime.onMessage.addListener(openDapp);
     return () => chrome.runtime.onMessage.removeListener(openDapp);
   }, []);
+
+  useEffect(() => { syncSystemBars(theme); }, [theme]);
 
   useEffect(() => {
     sendWalletRequest({ type: 'wallet.getState' })

@@ -64,6 +64,15 @@ public final class AndroidShell {
         mainHandler.post(() -> clearSecret(true));
     }
 
+    /** The wallet page reports its theme ("light" or "dark"); the system bars follow it. */
+    @JavascriptInterface
+    public void setTheme(String theme) {
+        if (!"light".equals(theme) && !"dark".equals(theme)) return;
+        mainHandler.post(() -> {
+            if (fromWallet()) activity.applyTheme("light".equals(theme));
+        });
+    }
+
     /** Called on the main thread when the app returns to the foreground. */
     void clearExpiredSecret() {
         clearSecret(false);

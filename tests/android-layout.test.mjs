@@ -48,3 +48,14 @@ test('Android keeps the wallet activity across dark mode, font size, language an
   assert.ok(activity.includes('public void onConfigurationChanged(Configuration newConfig)'));
   assert.ok(activity.includes('setTextZoom(Math.round(baseTextZoom * newConfig.fontScale / baseFontScale))'));
 });
+
+test('Android system bars follow the wallet theme with light/dark appearance flags', () => {
+  const shell = readFileSync('android/app/src/main/java/life/mf/wallet/AndroidShell.java', 'utf8');
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.ok(app.includes('useEffect(() => { syncSystemBars(theme); }, [theme]);'));
+  assert.ok(shell.includes('public void setTheme(String theme)'));
+  assert.ok(activity.includes('WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS'));
+  assert.ok(activity.includes('View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR'));
+  assert.ok(activity.includes('LIGHT_BACKGROUND = Color.rgb(243, 245, 237)'));
+  assert.ok(activity.includes('if (rootView != null) rootView.setBackgroundColor(color);'));
+});

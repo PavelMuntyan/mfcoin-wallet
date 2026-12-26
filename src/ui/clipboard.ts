@@ -10,10 +10,6 @@ interface ClipboardLike { writeText(text: string): Promise<void>; readText?(): P
 // when it comes back from sleep. See AndroidShell.java.
 export interface NativeClipboard { copySensitive(text: string): void; clearSensitive(): void }
 
-declare global {
-  var MFCoinAndroid: (NativeClipboard & { setTheme?(theme: string): void }) | undefined;
-}
-
 export async function clearIfStillSecret(clipboard: ClipboardLike, secret: string): Promise<void> {
   let current: string | undefined;
   try { current = await clipboard.readText?.(); } catch { current = undefined; }

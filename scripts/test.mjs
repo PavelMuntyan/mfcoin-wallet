@@ -25,6 +25,7 @@ try {
       'src/web/background-lock.ts',
       'src/web/webauthn.ts',
       'src/web/service-worker.ts',
+      'src/web/android-shell.ts',
       'tests/dapp-test-api.ts',
       'tests/multisend-test-api.ts'
     ],

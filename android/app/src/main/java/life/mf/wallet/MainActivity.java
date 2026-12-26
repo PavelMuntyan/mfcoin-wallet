@@ -7,16 +7,19 @@ import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -28,6 +31,12 @@ public final class MainActivity extends FragmentActivity {
     // D-09: as BACKGROUND_LOCK_MS in src/web/background-lock.ts. Kept here too, because the WebView
     // does not always report the page hidden and its timers sleep with the app.
     private static final long BACKGROUND_LOCK_MS = 60_000;
+    // The wallet theme colours (--bg in public/styles.css).
+    private static final int DARK_BACKGROUND = Color.rgb(11, 13, 10);
+    private static final int LIGHT_BACKGROUND = Color.rgb(243, 245, 237);
+    private static final String SHELL_PREFERENCES = "mfcoin.shell.v1";
+    private static final String LIGHT_THEME = "lightTheme";
+    private boolean lightTheme;
     private long backgroundSince = -1;
     private FrameLayout rootView;
     private WebView webView;
@@ -40,16 +49,13 @@ public final class MainActivity extends FragmentActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
-        getWindow().setStatusBarColor(Color.rgb(11, 13, 10));
-        getWindow().setNavigationBarColor(Color.rgb(11, 13, 10));
+        lightTheme = getSharedPreferences(SHELL_PREFERENCES, Context.MODE_PRIVATE).getBoolean(LIGHT_THEME, false);
 
         rootView = new FrameLayout(this);
-        rootView.setBackgroundColor(Color.rgb(11, 13, 10));
         webView = new WebView(this);
         webView.addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric");
         shell = new AndroidShell(this, webView);
         webView.addJavascriptInterface(shell, "MFCoinAndroid");
-        webView.setBackgroundColor(Color.rgb(11, 13, 10));
         // The wallet password must not end up in Google Password Manager or another autofill
         // service: the WebView and everything in it is excluded from Android autofill.
         webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -105,6 +111,7 @@ public final class MainActivity extends FragmentActivity {
             rootView.setFitsSystemWindows(true);
         }
         setContentView(rootView);
+        applyTheme(lightTheme);
         rootView.requestApplyInsets();
         rootView.post(this::applySystemBarInsets);
 
@@ -112,6 +119,35 @@ public final class MainActivity extends FragmentActivity {
             webView.loadUrl(WALLET_ORIGIN + "index.html");
         } else {
             webView.restoreState(savedInstanceState);
+        }
+    }
+
+    // Called with the wallet theme from the page (AndroidShell.setTheme) and remembered, so the
+    // next start opens with the same colours. On Android 15+ the app is drawn edge to edge and
+    // the bar colours are ignored: the root view behind the bars carries the colour there.
+    void applyTheme(boolean light) {
+        if (light != lightTheme) {
+            lightTheme = light;
+            getSharedPreferences(SHELL_PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(LIGHT_THEME, light).apply();
+        }
+        int color = light ? LIGHT_BACKGROUND : DARK_BACKGROUND;
+        getWindow().setBackgroundDrawable(new ColorDrawable(color));
+        if (rootView != null) rootView.setBackgroundColor(color);
+        if (webView != null) webView.setBackgroundColor(color);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(light ? bars : 0, bars);
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(light ? decor.getSystemUiVisibility() | flags : decor.getSystemUiVisibility() & ~flags);
         }
     }
 
@@ -132,6 +168,7 @@ public final class MainActivity extends FragmentActivity {
         if (webView != null && baseFontScale > 0) {
             webView.getSettings().setTextZoom(Math.round(baseTextZoom * newConfig.fontScale / baseFontScale));
         }
+        applyTheme(lightTheme);
         if (rootView != null) {
             rootView.requestApplyInsets();
             rootView.post(this::applySystemBarInsets);
