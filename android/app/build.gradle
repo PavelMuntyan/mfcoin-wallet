@@ -26,9 +26,17 @@ android {
         targetSdk 36
         versionCode 731
         versionName '0.7.29'
+        manifestPlaceholders = [appLabel: 'MFCoin Wallet']
     }
 
     buildTypes {
+        // Test builds (e.g. Testnet 2, see ANDROID.md) can take their own app ID and name, so they
+        // install next to the Main Net app instead of clashing with its signature.
+        debug {
+            applicationIdSuffix System.getenv('MFC_ANDROID_DEBUG_APPLICATION_ID_SUFFIX') ?: ''
+            versionNameSuffix System.getenv('MFC_ANDROID_DEBUG_VERSION_SUFFIX') ?: ''
+            manifestPlaceholders = [appLabel: System.getenv('MFC_ANDROID_DEBUG_APP_LABEL') ?: 'MFCoin Wallet']
+        }
         release {
             minifyEnabled false
             applicationIdSuffix System.getenv('MFC_ANDROID_APPLICATION_ID_SUFFIX') ?: ''

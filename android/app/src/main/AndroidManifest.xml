@@ -8,7 +8,7 @@
         android:fullBackupContent="false"
         android:hardwareAccelerated="true"
         android:icon="@drawable/mfcoin"
-        android:label="MFCoin Wallet"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">

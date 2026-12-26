@@ -6,6 +6,8 @@
   "description": "A minimal, security-first browser wallet for MFCoin.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:testnet2": "MFCOIN_NETWORK=testnet MFCOIN_RPC_URL=wss://mf.life/ws MFCOIN_GENESIS_HASH=0xfb9eb1e056d815df2090d33f049d1e823430eb7d700cc12eb6949acac470382a MFCOIN_EXPLORER_URL=https://mf.life/api/explorer MFCOIN_EXPLORER_WEB_URL=https://mf.life/testnet-explorer/ NODE_ENV=production node scripts/build.mjs",
+    "android:testnet2": "npm run build:testnet2 && cd android && MFC_ANDROID_DEBUG_APPLICATION_ID_SUFFIX=.testnet2 MFC_ANDROID_DEBUG_VERSION_SUFFIX=-testnet2 MFC_ANDROID_DEBUG_APP_LABEL='MFCoin Wallet Testnet 2' ./gradlew --no-daemon assembleDebug",
     "package": "node scripts/package-release.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs"

@@ -11,7 +11,7 @@ import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
-import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
+import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
 // order, starting from the last one that worked; every endpoint must report the genesis pinned in
@@ -33,7 +33,6 @@ export function currentRpcEndpoint(): string | undefined {
   return activeEndpoint;
 }
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
-const GENESIS_HASH = process.env.MFCOIN_GENESIS_HASH || '0xdb6842ad250eddde81a55be24cd1ef203bce74515ecca97eaac70fed44039092';
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
 const UNIT = 1_000_000_000_000n;
 const HISTORY_KEY = networkStorageKey('mfcoin.history.v1');

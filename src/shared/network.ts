@@ -4,10 +4,26 @@ const configuredNetwork = process.env.MFCOIN_NETWORK || 'testnet';
 if (configuredNetwork !== 'testnet' && configuredNetwork !== 'mainnet') throw new Error('Unsupported wallet network');
 
 export const WALLET_NETWORK: MfcNetwork = configuredNetwork;
-export const NETWORK_LABEL = WALLET_NETWORK === 'mainnet' ? 'Main Net' : 'Testnet 115';
+// Testnet 2 (live since 2026-12-09, wss://mf.life/ws) is the default test network; Testnet 115
+// is stopped. A Main Net build always names its genesis (scripts/build.mjs refuses otherwise).
+export const TESTNET_2_GENESIS = '0xfb9eb1e056d815df2090d33f049d1e823430eb7d700cc12eb6949acac470382a';
+export const TESTNET_115_GENESIS = '0xdb6842ad250eddde81a55be24cd1ef203bce74515ecca97eaac70fed44039092';
+export const GENESIS_HASH = process.env.MFCOIN_GENESIS_HASH || TESTNET_2_GENESIS;
+
+/** The name shown in the wallet: test builds are named after the genesis they are pinned to. */
+export function networkLabel(network: MfcNetwork, genesis: string): string {
+  if (network === 'mainnet') return 'Main Net';
+  switch (genesis.toLowerCase()) {
+    case TESTNET_2_GENESIS: return 'Testnet 2';
+    case TESTNET_115_GENESIS: return 'Testnet 115';
+    default: return 'Testnet';
+  }
+}
+
+export const NETWORK_LABEL = networkLabel(WALLET_NETWORK, GENESIS_HASH);
 export const ADDRESS_HRP = WALLET_NETWORK === 'mainnet' ? 'mfcx' : 'tmfcx';
-export const GENESIS_HASH = process.env.MFCOIN_GENESIS_HASH || '0xdb6842ad250eddde81a55be24cd1ef203bce74515ecca97eaac70fed44039092';
-export const EXPLORER_WEB_URL = (process.env.MFCOIN_EXPLORER_WEB_URL || 'https://mf.life/explorer').replace(/\/$/, '');
+export const EXPLORER_WEB_URL = (process.env.MFCOIN_EXPLORER_WEB_URL
+  || (GENESIS_HASH.toLowerCase() === TESTNET_2_GENESIS ? 'https://mf.life/testnet-explorer' : 'https://mf.life/explorer')).replace(/\/$/, '');
 export const EXPLORER_API_URL = (process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer').replace(/\/$/, '');
 
 export function networkStorageKey(key: string): string {

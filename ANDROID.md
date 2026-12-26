@@ -22,7 +22,7 @@ The APK is generated as `android/app/build/outputs/apk/debug/app-debug.apk`. Ins
 
 ## Network and signing
 
-The default build connects only to Testnet 115 at `wss://mf.life/ws` and its pinned genesis. The Main Net package must be built explicitly with the production endpoints and genesis:
+The default build connects only to Testnet 2 at `wss://mf.life/ws` and its pinned genesis `0xfb9eb1e0…470382a`; the wallet shows the network as "Testnet 2" (a test build pinned to another genesis is shown as "Testnet 115" or just "Testnet"). The Main Net package must be built explicitly with the production endpoints and genesis:
 
 ```sh
 MFCOIN_NETWORK=mainnet \
@@ -34,6 +34,16 @@ NODE_ENV=production npm run build
 ```
 
 Then run the Gradle build shown above. The legacy Main Net debug package was distributed as `mfcoin-wallet-android-mainnet-0.7.14-test.apk` with a separate SHA-256 file. It remains a debug-signed test build, not a Play Store release. Device-level biometric enrollment, unlock, fallback, invalidation, account, receive, transfer and persistence checks are still required before treating the Android package as a production release.
+
+## Testnet 2 debug APK
+
+For device tests with transactions, build a debug APK for Testnet 2. It is signed with the local Android debug key, is never published, and gets its own app ID `life.mf.wallet.mainnet.testnet2` and the name "MFCoin Wallet Testnet 2", so it installs next to the Main Net app:
+
+```sh
+JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk npm run android:testnet2
+```
+
+This runs `npm run build:testnet2` (network `testnet`, RPC `wss://mf.life/ws`, genesis `0xfb9eb1e056d815df2090d33f049d1e823430eb7d700cc12eb6949acac470382a`, Explorer API `https://mf.life/api/explorer`, Explorer `https://mf.life/testnet-explorer/`) and then `./gradlew assembleDebug`. The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (version name `<version>-testnet2`). Addresses start with `tmfcx1`; the Treasury account is not pinned in test builds. To exercise RPC failover, run the two steps by hand with a list such as `MFCOIN_RPC_URL='wss://mf.life/mainnet-ws,wss://mf.life/no-such-ws,wss://mf.life/ws'`: the Main Net endpoint reports another genesis and must be skipped.
 
 ## Signed release candidates
 
