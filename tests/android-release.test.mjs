@@ -34,3 +34,12 @@ test('release key generation uses RSA-4096, random passwords and encrypted recov
 test('APK assets leave out source maps and the web service worker', () => {
   assert.ok(gradle.includes("exclude '**/*.map', 'service-worker.js'"));
 });
+
+test('release file and artifact names follow the package version, which must match the Android versionName', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.ok(gradle.includes(`versionName '${version}'`));
+  assert.doesNotMatch(workflow, /mainnet-\d+\.\d+\.\d+/);
+  assert.ok(workflow.includes(`VERSION="$(node -p "require('./package.json').version")"`));
+  assert.ok(workflow.includes('"mfcoin-wallet-android-mainnet-${VERSION}${PACKAGE_SUFFIX}.apk"'));
+  assert.ok(workflow.includes('name: mfcoin-wallet-android-mainnet-${{ steps.package.outputs.version }}-${{ inputs.channel }}'));
+});

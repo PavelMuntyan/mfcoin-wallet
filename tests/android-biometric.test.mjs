@@ -13,8 +13,8 @@ test('Android wallet uses strong biometric authentication with password fallback
   assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'));
   assert.ok(manifest.includes('android.permission.INTERNET'));
   assert.ok(gradle.includes("androidx.biometric:biometric:1.1.0"));
-  assert.ok(gradle.includes("versionName '0.7.29'"));
-  assert.ok(gradle.includes('versionCode 731'));
+  assert.ok(gradle.includes("versionName '0.7.30'"));
+  assert.ok(gradle.includes('versionCode 732'));
   assert.ok(activity.includes('extends FragmentActivity'));
   assert.ok(activity.includes('biometric = new BiometricUnlock(this, webView);'));
   assert.ok(activity.includes('addJavascriptInterface(biometric, "MFCoinBiometric")'));

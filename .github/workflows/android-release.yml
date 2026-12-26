@@ -43,6 +43,7 @@ jobs:
           MFCOIN_GENESIS_HASH=0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e \
           NODE_ENV=production npm run build
       - name: Build and verify the signed Android package
+        id: package
         env:
           MFC_ANDROID_KEYSTORE: ${{ runner.temp }}/mfcoin-wallet-release.jks
           MFC_ANDROID_STORE_PASSWORD: ${{ secrets.MFC_ANDROID_STORE_PASSWORD }}
@@ -59,6 +60,11 @@ jobs:
             candidate) PACKAGE_SUFFIX="-rc" APP_ID_SUFFIX=".rc" ;;
             *) echo "Unsupported Android release channel: $CHANNEL" >&2; exit 1 ;;
           esac
+          # File and artifact names follow package.json; the Android versionName must match it.
+          VERSION="$(node -p "require('./package.json').version")"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected package version: $VERSION" >&2; exit 1; }
+          grep -qx "        versionName '$VERSION'" android/app/build.gradle || { echo "android/app/build.gradle versionName is not $VERSION" >&2; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           export MFC_ANDROID_APPLICATION_ID_SUFFIX="$APP_ID_SUFFIX"
           export MFC_ANDROID_VERSION_SUFFIX="$PACKAGE_SUFFIX"
           umask 077
@@ -73,12 +79,12 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | perl -ne 'print if /^package:|^uses-permission:|^application-label:|^sdkVersion:|^targetSdkVersion:/'
-          sha256sum "$APK" > "mfcoin-wallet-android-mainnet-0.7.29${PACKAGE_SUFFIX}.apk.sha256"
-          cp "$APK" "mfcoin-wallet-android-mainnet-0.7.29${PACKAGE_SUFFIX}.apk"
+          sha256sum "$APK" > "mfcoin-wallet-android-mainnet-${VERSION}${PACKAGE_SUFFIX}.apk.sha256"
+          cp "$APK" "mfcoin-wallet-android-mainnet-${VERSION}${PACKAGE_SUFFIX}.apk"
       - name: Publish the signed package without deploying it to the website
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mfcoin-wallet-android-mainnet-0.7.29-${{ inputs.channel }}
+          name: mfcoin-wallet-android-mainnet-${{ steps.package.outputs.version }}-${{ inputs.channel }}
           path: |
             android/*.apk
             android/*.apk.sha256
