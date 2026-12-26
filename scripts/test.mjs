@@ -24,6 +24,7 @@ try {
       'src/web/biometric.ts',
       'src/web/background-lock.ts',
       'src/web/webauthn.ts',
+      'src/web/service-worker.ts',
       'tests/dapp-test-api.ts',
       'tests/multisend-test-api.ts'
     ],

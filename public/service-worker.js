@@ -1,4 +1,5 @@
-const CACHE = 'mfcoin-wallet-0.6.7';
+// The build puts the package version here, so every release gets a fresh cache.
+const CACHE = 'mfcoin-wallet-__MFCOIN_WALLET_VERSION__';
 const SHELL = ['./', './index.html', './index.js', './styles.css', './images/mfcoin-original.svg', './images/mfcoin-128.png'];
 
 self.addEventListener('install', (event) => {

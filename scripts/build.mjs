@@ -103,7 +103,12 @@ rmSync('dist-web', { force: true, recursive: true });
 mkdirSync('dist-web', { recursive: true });
 cpSync('public', 'dist-web', { recursive: true });
 rmSync('dist-web/manifest.json', { force: true });
-writeFileSync('dist-web/service-worker.js', readFileSync('dist-web/service-worker.js', 'utf8').replace(/mfcoin-wallet-[\d.]+/, `mfcoin-wallet-${packageVersion}`));
+// The web shell cache is named after the release, so an update never serves the old files.
+for (const workerPath of ['build/service-worker.js', 'dist-web/service-worker.js']) {
+  const worker = readFileSync(workerPath, 'utf8');
+  if (!worker.includes('__MFCOIN_WALLET_VERSION__')) throw new Error(`${workerPath} has no version placeholder`);
+  writeFileSync(workerPath, worker.replaceAll('__MFCOIN_WALLET_VERSION__', packageVersion));
+}
 
 for (const documentPath of ['build/index.html', 'build/sidepanel.html', 'dist-web/index.html']) {
   const document = readFileSync(documentPath, 'utf8').replace(/connect-src [^;]+/, `connect-src 'self' ${connectOrigins.join(' ')}`);
