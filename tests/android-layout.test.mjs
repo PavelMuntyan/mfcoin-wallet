@@ -38,3 +38,13 @@ test('transaction preview groups native MFC and preserves all twelve decimals', 
   assert.equal(formatMfcExact('10885867668308999'), '10,885.867668308999 MFC');
   assert.equal(formatMfcExact('2846801597'), '0.002846801597 MFC');
 });
+
+test('Android keeps the wallet activity across dark mode, font size, language and window changes', () => {
+  const manifest = readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+  const changes = manifest.match(/android:configChanges="([^"]+)"/)[1].split('|');
+  for (const change of ['uiMode', 'fontScale', 'locale', 'layoutDirection', 'screenLayout', 'smallestScreenSize', 'screenSize', 'orientation', 'density', 'keyboardHidden']) {
+    assert.ok(changes.includes(change), change);
+  }
+  assert.ok(activity.includes('public void onConfigurationChanged(Configuration newConfig)'));
+  assert.ok(activity.includes('setTextZoom(Math.round(baseTextZoom * newConfig.fontScale / baseFontScale))'));
+});

@@ -8,6 +8,7 @@ import androidx.webkit.WebViewClientCompat;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -31,6 +32,8 @@ public final class MainActivity extends FragmentActivity {
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private AndroidShell shell;
+    private float baseFontScale = 1f;
+    private int baseTextZoom = 100;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,6 +65,8 @@ public final class MainActivity extends FragmentActivity {
         settings.setSupportMultipleWindows(false);
         settings.setSafeBrowsingEnabled(true);
         WebView.setWebContentsDebuggingEnabled(false);
+        baseFontScale = getResources().getConfiguration().fontScale;
+        baseTextZoom = settings.getTextZoom();
 
         assetLoader = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -111,6 +116,21 @@ public final class MainActivity extends FragmentActivity {
         if (insets == null) return;
         Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         rootView.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+    }
+
+    // The manifest keeps the activity (and so the unlocked wallet and any filled form) across
+    // rotation, window resizing, dark mode, font size, language and display size changes. The
+    // wallet theme is the app's own, so only the font size and the system bars need updating.
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (webView != null && baseFontScale > 0) {
+            webView.getSettings().setTextZoom(Math.round(baseTextZoom * newConfig.fontScale / baseFontScale));
+        }
+        if (rootView != null) {
+            rootView.requestApplyInsets();
+            rootView.post(this::applySystemBarInsets);
+        }
     }
 
     @Override
