@@ -30,6 +30,7 @@ public final class MainActivity extends FragmentActivity {
     private FrameLayout rootView;
     private WebView webView;
     private WebViewAssetLoader assetLoader;
+    private AndroidShell shell;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +43,8 @@ public final class MainActivity extends FragmentActivity {
         rootView.setBackgroundColor(Color.rgb(11, 13, 10));
         webView = new WebView(this);
         webView.addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric");
+        shell = new AndroidShell(this, webView);
+        webView.addJavascriptInterface(shell, "MFCoinAndroid");
         webView.setBackgroundColor(Color.rgb(11, 13, 10));
         rootView.addView(webView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -137,6 +140,8 @@ public final class MainActivity extends FragmentActivity {
             webView.evaluateJavascript("window.mfcoinBackgroundLock && window.mfcoinBackgroundLock()", null);
         }
         backgroundSince = -1;
+        // D-08: the 30 s clipboard timer does not run while the phone sleeps.
+        if (shell != null) shell.clearExpiredSecret();
     }
 
     @Override
