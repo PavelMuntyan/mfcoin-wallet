@@ -63,6 +63,18 @@ test('account proof list uses wallet-styled rows, not native checkboxes or bulle
   assert.ok(styles.includes('.proof-account[aria-checked="true"] .proof-check::after'));
 });
 
+test('dApp connect request picks the account with a wallet-styled listbox, not a native select', () => {
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.ok(!/<select|<option/.test(panel));
+  assert.ok(panel.includes('<DappAccountPicker accounts={state.accounts.filter(account => account.kind !== \'watchOnly\')} value={accountId} onChange={setAccountId} />'));
+  assert.ok(panel.includes('className="dapp-account-switch" type="button" aria-haspopup="listbox" aria-expanded={open}'));
+  assert.ok(panel.includes('className="account-options dapp-account-options" role="listbox"'));
+  assert.ok(panel.includes('role="option" aria-selected={account.id === selected.id}'));
+  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape']) assert.ok(panel.includes(`event.key === '${key}'`), key);
+  assert.ok(styles.includes('.dapp-account-picker { position: relative;'));
+  assert.ok(styles.includes('.dapp-account-switch:focus-visible { outline: 2px solid var(--accent);'));
+});
+
 test('an open side panel navigates to every kind of dApp confirmation', () => {
   const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
   assert.deepEqual(kinds, ['connect', 'sign', 'prove', 'signature']);

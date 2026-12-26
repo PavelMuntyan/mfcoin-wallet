@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
-import type { WalletState } from '../shared/accounts';
+import type { PublicAccount, WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
 import { ConfirmSigning } from './ConfirmSigning';
 import { formatAsset, formatMfcExact, recipientDisplay, tokenText } from './format';
@@ -8,6 +8,71 @@ import { formatAsset, formatMfcExact, recipientDisplay, tokenText } from './form
 interface Props {
   id: string;
   state: WalletState;
+}
+
+function shortAddress(address: string): string {
+  return address.length > 24 ? `${address.slice(0, 12)}…${address.slice(-8)}` : address;
+}
+
+/** Account picker for the connect request: wallet-styled listbox instead of a native select (owner 26.12). */
+function DappAccountPicker({ accounts, value, onChange }: { accounts: PublicAccount[]; value: string; onChange: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const selected = accounts.find(account => account.id === value) || accounts[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  useEffect(() => { if (open) optionRefs.current[active]?.focus(); }, [open, active]);
+
+  function openMenu() {
+    setActive(Math.max(0, accounts.findIndex(account => account.id === selected?.id)));
+    setOpen(true);
+  }
+
+  function choose(id: string) {
+    onChange(id);
+    setOpen(false);
+    rootRef.current?.querySelector<HTMLButtonElement>('.dapp-account-switch')?.focus();
+  }
+
+  function onMenuKey(event: KeyboardEvent) {
+    if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => Math.min(accounts.length - 1, index + 1)); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(0, index - 1)); }
+    else if (event.key === 'Home') { event.preventDefault(); setActive(0); }
+    else if (event.key === 'End') { event.preventDefault(); setActive(accounts.length - 1); }
+    else if (event.key === 'Escape') { event.preventDefault(); setOpen(false); rootRef.current?.querySelector<HTMLButtonElement>('.dapp-account-switch')?.focus(); }
+    else if (event.key === 'Tab') setOpen(false);
+  }
+
+  if (!selected) return <p className="form-error" role="alert">No account with keys in this wallet.</p>;
+  return (
+    <div className="dapp-account-picker" ref={rootRef}>
+      <span className="dapp-account-label" id="dapp-account-label">Account</span>
+      <button className="dapp-account-switch" type="button" aria-haspopup="listbox" aria-expanded={open} aria-labelledby="dapp-account-label dapp-account-current"
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); openMenu(); } }}>
+        <span className="account-option-copy" id="dapp-account-current"><strong>{selected.name}</strong><small>{shortAddress(selected.address)}</small></span>
+        <svg className="account-chevron" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open && (
+        <div className="account-options dapp-account-options" role="listbox" aria-labelledby="dapp-account-label" onKeyDown={onMenuKey}>
+          {accounts.map((account, index) => (
+            <button key={account.id} ref={element => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={account.id === selected.id} tabIndex={index === active ? 0 : -1} onClick={() => choose(account.id)}>
+              <span className="account-option-copy"><strong>{account.name}</strong><small title={account.address}>{shortAddress(account.address)}</small></span>
+              <span className="account-selected" aria-hidden="true">{account.id === selected.id ? '✓' : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function DappRequestPanel({ id, state }: Props) {
@@ -191,11 +256,7 @@ export default function DappRequestPanel({ id, state }: Props) {
       {pending.kind === 'connect' ? (
         <>
           <p className="intro">Share only the selected public address with this site. No seed phrase, private key, password or automatic signing permission is shared.</p>
-          <label>Account
-            <select value={accountId} onChange={event => setAccountId(event.target.value)}>
-              {state.accounts.filter(account => account.kind !== 'watchOnly').map(account => <option key={account.id} value={account.id}>{account.name} · {account.address}</option>)}
-            </select>
-          </label>
+          <DappAccountPicker accounts={state.accounts.filter(account => account.kind !== 'watchOnly')} value={accountId} onChange={setAccountId} />
         </>
       ) : (
         <>

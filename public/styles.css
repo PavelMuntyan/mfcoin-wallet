@@ -135,6 +135,16 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .account-selected { flex: 0 0 16px; color: var(--accent); font-weight: 800; text-align: center; }
 .account-options .account-option-copy { flex: 1 1 auto; }
 .account-option-balance { flex: 0 0 auto; color: var(--accent); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dapp-account-picker { position: relative; display: grid; gap: 7px; margin: 4px 0 18px; }
+.dapp-account-label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.dapp-account-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); cursor: pointer; text-align: left; }
+.dapp-account-switch:hover { border-color: var(--accent); }
+.dapp-account-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.dapp-account-switch[aria-expanded="true"] { border-color: var(--accent); }
+.dapp-account-switch[aria-expanded="true"] .account-chevron { transform: rotate(180deg); }
+.dapp-account-switch .account-option-copy small, .dapp-account-options .account-option-copy small { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.dapp-account-options { top: calc(100% + 6px); grid-template-columns: minmax(0, 1fr); }
+.dapp-account-switch .account-option-copy, .dapp-account-options button { min-width: 0; }
 .asset-empty-toggle { display: block; margin: 10px auto 0; }
 .import-forms { display: grid; gap: 24px; }
 .import-forms .form-stack + .form-stack { padding-top: 24px; border-top: 1px solid var(--line); }
