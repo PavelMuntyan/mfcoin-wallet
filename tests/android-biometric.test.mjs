@@ -16,7 +16,8 @@ test('Android wallet uses strong biometric authentication with password fallback
   assert.ok(gradle.includes("versionName '0.7.29'"));
   assert.ok(gradle.includes('versionCode 731'));
   assert.ok(activity.includes('extends FragmentActivity'));
-  assert.ok(activity.includes('addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric")'));
+  assert.ok(activity.includes('biometric = new BiometricUnlock(this, webView);'));
+  assert.ok(activity.includes('addJavascriptInterface(biometric, "MFCoinBiometric")'));
   assert.ok(bridge.includes('BiometricManager.Authenticators.BIOMETRIC_STRONG'));
   assert.ok(bridge.includes('setNegativeButtonText("Use password")'));
   assert.ok(onboarding.includes('Unlock with password'));
@@ -79,4 +80,12 @@ test('biometric opt-in is a project-styled, accessible switch, not a native chec
   assert.ok(styles.includes('.biometric-option[aria-checked="true"] .switch-thumb'));
   assert.ok(styles.includes('.biometric-option:focus-visible'));
   assert.doesNotMatch(styles, /accent-color/);
+});
+
+test('an interrupted prompt is answered as cancelled; a null password is refused without a crash', () => {
+  assert.ok(bridge.includes('password == null || password.length() < 10'));
+  assert.ok(bridge.includes('void cancelActive()'));
+  assert.ok(bridge.includes('prompt.cancelAuthentication()'));
+  assert.equal((bridge.match(/if \(!finish\(callbackId\)\) return;/g) || []).length, 2);
+  assert.ok(activity.includes('if (biometric != null) biometric.cancelActive();'));
 });

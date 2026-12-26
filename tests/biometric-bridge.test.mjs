@@ -57,3 +57,31 @@ test('Android bridge surfaces authentication failures', async () => {
   };
   await assert.rejects(biometric.requestBiometricUnlock(), /cancelled/);
 });
+
+test('a prompt that never answers times out, asks the app to close it, and ignores a late answer', async () => {
+  let callback;
+  let cancelled = 0;
+  globalThis.MFCoinBiometric = {
+    getStatus() { return JSON.stringify({ available: true, enabled: true }); },
+    enable() {},
+    unlock(callbackId) { callback = callbackId; },
+    disable() {},
+    cancel() { cancelled += 1; }
+  };
+  await assert.rejects(biometric.requestBiometricUnlock(20), /timed out/);
+  assert.equal(cancelled, 1);
+  assert.doesNotThrow(() => globalThis.MFCoinBiometricCallback(callback, JSON.stringify({ ok: true, password: 'late' })));
+  assert.equal(biometric.BIOMETRIC_PROMPT_TIMEOUT_MS, 120_000);
+});
+
+test('a cancellation from the app (prompt closed in the background) rejects the request', async () => {
+  globalThis.MFCoinBiometric = {
+    getStatus() { return JSON.stringify({ available: true, enabled: true }); },
+    enable() {},
+    unlock(callbackId) {
+      setTimeout(() => globalThis.MFCoinBiometricCallback(callbackId, JSON.stringify({ ok: false, error: 'Biometric authentication was cancelled. Use your wallet password' })), 5);
+    },
+    disable() {}
+  };
+  await assert.rejects(biometric.requestBiometricUnlock(), /cancelled/);
+});

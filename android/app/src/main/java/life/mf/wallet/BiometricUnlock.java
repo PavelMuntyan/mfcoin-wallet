@@ -39,6 +39,10 @@ public final class BiometricUnlock {
     private final SharedPreferences preferences;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Executor mainExecutor = command -> mainHandler.post(command);
+    // The one prompt on screen. If it goes away without an answer, the page is told it was
+    // cancelled, so it does not wait for a callback that never comes.
+    private BiometricPrompt activePrompt;
+    private String activeCallbackId;
 
     public BiometricUnlock(FragmentActivity activity, WebView webView) {
         this.activity = activity;
@@ -57,7 +61,7 @@ public final class BiometricUnlock {
 
     @JavascriptInterface
     public void enable(String password, String callbackId) {
-        if (!validCallback(callbackId) || password.length() < 10) {
+        if (!validCallback(callbackId) || password == null || password.length() < 10) {
             complete(callbackId, error("A verified wallet password is required"));
             return;
         }
@@ -97,10 +101,40 @@ public final class BiometricUnlock {
         mainHandler.post(this::clearCredential);
     }
 
+    @JavascriptInterface
+    public void cancel() {
+        mainHandler.post(this::cancelActive);
+    }
+
+    /** Main thread: closes the prompt on screen (if any) and answers its request as cancelled. */
+    void cancelActive() {
+        if (activeCallbackId == null) return;
+        String callbackId = activeCallbackId;
+        BiometricPrompt prompt = activePrompt;
+        activeCallbackId = null;
+        activePrompt = null;
+        if (prompt != null) {
+            try {
+                prompt.cancelAuthentication();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        complete(callbackId, error("Biometric authentication was cancelled. Use your wallet password"));
+    }
+
+    private boolean finish(String callbackId) {
+        if (!callbackId.equals(activeCallbackId)) return false;
+        activeCallbackId = null;
+        activePrompt = null;
+        return true;
+    }
+
     private void authenticate(String callbackId, Cipher cipher, String value, boolean enabling) {
+        cancelActive();
         BiometricPrompt prompt = new BiometricPrompt(activity, mainExecutor, new BiometricPrompt.AuthenticationCallback() {
             @Override
             public void onAuthenticationError(int errorCode, CharSequence errString) {
+                if (!finish(callbackId)) return;
                 String message = errorCode == BiometricPrompt.ERROR_LOCKOUT || errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
                     ? "Too many biometric attempts. Use your wallet password"
                     : "Biometric authentication was cancelled. Use your wallet password";
@@ -109,6 +143,7 @@ public final class BiometricUnlock {
 
             @Override
             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                if (!finish(callbackId)) return;
                 try {
                     byte[] output;
                     if (enabling) {
@@ -139,6 +174,8 @@ public final class BiometricUnlock {
             .setNegativeButtonText("Use password")
             .setConfirmationRequired(true)
             .build();
+        activeCallbackId = callbackId;
+        activePrompt = prompt;
         prompt.authenticate(info, new BiometricPrompt.CryptoObject(cipher));
     }
 

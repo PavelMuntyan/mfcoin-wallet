@@ -42,6 +42,7 @@ public final class MainActivity extends FragmentActivity {
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private AndroidShell shell;
+    private BiometricUnlock biometric;
     private float baseFontScale = 1f;
     private int baseTextZoom = 100;
 
@@ -53,7 +54,8 @@ public final class MainActivity extends FragmentActivity {
 
         rootView = new FrameLayout(this);
         webView = new WebView(this);
-        webView.addJavascriptInterface(new BiometricUnlock(this, webView), "MFCoinBiometric");
+        biometric = new BiometricUnlock(this, webView);
+        webView.addJavascriptInterface(biometric, "MFCoinBiometric");
         shell = new AndroidShell(this, webView);
         webView.addJavascriptInterface(shell, "MFCoinAndroid");
         // The wallet password must not end up in Google Password Manager or another autofill
@@ -190,6 +192,8 @@ public final class MainActivity extends FragmentActivity {
     @Override
     protected void onStop() {
         backgroundSince = SystemClock.elapsedRealtime();
+        // A prompt left open while the app is away may never answer; close it and tell the page.
+        if (biometric != null) biometric.cancelActive();
         super.onStop();
     }
 

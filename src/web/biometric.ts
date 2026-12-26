@@ -13,6 +13,7 @@ interface NativeBiometricBridge {
   enable(password: string, callbackId: string): void;
   unlock(callbackId: string): void;
   disable(): void;
+  cancel?(): void;
 }
 
 interface NativeResult {
@@ -24,7 +25,12 @@ interface NativeResult {
 interface PendingRequest {
   resolve: (password: string) => void;
   reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
+
+// If the system prompt goes away without an answer (the app was backgrounded, the activity
+// was replaced), the request must not wait forever: the buttons would stay disabled.
+export const BIOMETRIC_PROMPT_TIMEOUT_MS = 120_000;
 
 declare global {
   var MFCoinBiometric: NativeBiometricBridge | undefined;
@@ -38,6 +44,7 @@ globalThis.MFCoinBiometricCallback = (callbackId, payload) => {
   const request = pending.get(callbackId);
   if (!request) return;
   pending.delete(callbackId);
+  clearTimeout(request.timer);
   try {
     const result = JSON.parse(payload) as NativeResult;
     if (!result.ok) throw new Error(result.error || 'Biometric authentication failed');
@@ -52,15 +59,21 @@ function nativeBridge(): NativeBiometricBridge {
   return globalThis.MFCoinBiometric;
 }
 
-function invoke(start: (callbackId: string) => void): Promise<string> {
+function invoke(start: (callbackId: string) => void, timeoutMs = BIOMETRIC_PROMPT_TIMEOUT_MS): Promise<string> {
   return new Promise((resolve, reject) => {
     nextRequestId += 1;
     const callbackId = `bio-${Date.now().toString(36)}-${nextRequestId.toString(36)}`;
-    pending.set(callbackId, { resolve, reject });
+    const timer = setTimeout(() => {
+      if (!pending.delete(callbackId)) return;
+      try { globalThis.MFCoinBiometric?.cancel?.(); } catch { /* the prompt is already gone */ }
+      reject(new Error('Biometric authentication timed out. Use your wallet password'));
+    }, timeoutMs);
+    pending.set(callbackId, { resolve, reject, timer });
     try {
       start(callbackId);
     } catch (error) {
       pending.delete(callbackId);
+      clearTimeout(timer);
       reject(error instanceof Error ? error : new Error('Biometric authentication failed'));
     }
   });
@@ -76,17 +89,17 @@ export async function getBiometricStatus(): Promise<BiometricStatus> {
   }
 }
 
-export async function enableBiometric(password: string): Promise<void> {
+export async function enableBiometric(password: string, timeoutMs = BIOMETRIC_PROMPT_TIMEOUT_MS): Promise<void> {
   if (globalThis.MFCoinBiometric) {
-    await invoke((callbackId) => nativeBridge().enable(password, callbackId));
+    await invoke((callbackId) => nativeBridge().enable(password, callbackId), timeoutMs);
     return;
   }
   await enableWebAuthn(password);
 }
 
-export async function requestBiometricUnlock(): Promise<string> {
+export async function requestBiometricUnlock(timeoutMs = BIOMETRIC_PROMPT_TIMEOUT_MS): Promise<string> {
   if (globalThis.MFCoinBiometric) {
-    const password = await invoke((callbackId) => nativeBridge().unlock(callbackId));
+    const password = await invoke((callbackId) => nativeBridge().unlock(callbackId), timeoutMs);
     if (!password) throw new Error('Biometric unlock did not return a credential');
     return password;
   }
