@@ -132,7 +132,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
                     {format === 'privateKey' && <small>32-byte Sr25519 secret seed</small>}
                   </div>
                 )}
-                <label>Wallet password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
+                <label>Wallet password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
                 <button className="secondary-button" type="submit" disabled={busy}>Reveal secret for 10 seconds</button>
               </form>
               <div className="secret-export">
@@ -156,7 +156,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
             <form className="form-stack" onSubmit={remove}>
               <p>This removes the account and its local history. Without a seed phrase or private key backup, funds cannot be recovered.</p>
               <label>Type DELETE to confirm<input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required pattern="DELETE" /></label>
-              <label>Wallet password<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="current-password" required /></label>
+              <label>Wallet password<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="off" required /></label>
               <div className="delete-actions">
                 <button className="secondary-button" type="button" onClick={() => { setShowDelete(false); setConfirmation(''); setDeletePassword(''); }}>Cancel</button>
                 <button className="danger-button" type="submit" disabled={busy || confirmation !== 'DELETE'}>Delete account</button>

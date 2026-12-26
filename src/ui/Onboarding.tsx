@@ -111,7 +111,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            autoComplete={initialized ? 'current-password' : 'new-password'}
+            autoComplete="off"
             minLength={10}
             required
           />
@@ -123,7 +123,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
               type="password"
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
-              autoComplete="new-password"
+              autoComplete="off"
               minLength={10}
               required
             />
