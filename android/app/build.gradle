@@ -44,7 +44,10 @@ android {
 }
 
 tasks.register('syncWebAssets', Sync) {
-    from(rootProject.file('../dist-web'))
+    from(rootProject.file('../dist-web')) {
+        // Source maps and the web service worker are not used by the app (no worker on Android).
+        exclude '**/*.map', 'service-worker.js'
+    }
     into('src/main/assets')
     doLast {
         def bundle = file('src/main/assets/index.js')

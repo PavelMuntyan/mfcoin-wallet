@@ -30,3 +30,7 @@ test('release key generation uses RSA-4096, random passwords and encrypted recov
   assert.ok(createKey.includes('gh secret set MFC_ANDROID_KEYSTORE_BASE64'));
   assert.ok(!createKey.includes('androiddebugkey'));
 });
+
+test('APK assets leave out source maps and the web service worker', () => {
+  assert.ok(gradle.includes("exclude '**/*.map', 'service-worker.js'"));
+});
