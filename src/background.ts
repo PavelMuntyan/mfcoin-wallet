@@ -6,6 +6,7 @@ import { deleteHistoryForAccount, getBalance, getBalances, getHistory, previewTr
 import { WALLET_NETWORK } from './shared/network';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
 import { multisend, previewMultisend } from './background/multisend';
+import { allowOnePayment, getProvenAssets, getProvenBalance } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 
@@ -82,6 +83,15 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await getBalances(state.accounts.filter((account) => account.network === WALLET_NETWORK).map((account) => account.accountId));
         break;
       }
+      case 'chain.provenBalance':
+        data = await getProvenBalance(request.request.accountId);
+        break;
+      case 'chain.provenAssets':
+        data = await getProvenAssets(request.request.accountId, request.request.assetIds);
+        break;
+      case 'chain.allowOnePayment':
+        data = await allowOnePayment();
+        break;
       case 'chain.preview':
         data = await previewTransfer(request.request.sender, request.request.recipient, request.request.amount);
         break;

@@ -3,6 +3,18 @@ export interface BalanceView {
   existentialDeposit: string;
 }
 
+export type ProvenBalanceView =
+  | { status: 'proven'; free: string; block: number }
+  /** `update`: the validators changed in a way this release cannot follow; a newer wallet is needed. */
+  | { status: 'unproven'; reason: string; update?: boolean }
+  | { status: 'alarm' }
+  | { status: 'unavailable' };
+
+/** Decimals and symbol come from the chain too: with other decimals the same balance is another amount. */
+export type ProvenAssetView =
+  | { status: 'proven'; balance: string; decimals: number; symbol: string; block: number }
+  | Exclude<ProvenBalanceView, { status: 'proven' }>;
+
 export interface TransferPreview {
   amount: string;
   fee: string;
@@ -211,6 +223,9 @@ export interface MultisendRequestInput {
 export type ChainRequest =
   | { type: 'chain.balance'; request: { accountId: string } }
   | { type: 'chain.accountBalances'; request: Record<string, never> }
+  | { type: 'chain.provenBalance'; request: { accountId: string } }
+  | { type: 'chain.provenAssets'; request: { accountId: string; assetIds: number[] } }
+  | { type: 'chain.allowOnePayment'; request: Record<string, never> }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
   | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }

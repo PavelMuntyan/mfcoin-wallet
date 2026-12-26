@@ -8,6 +8,7 @@ import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, M
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
 import { dispatchErrorText, getApi, signingOptions, spendableBalance, upsertHistory } from './chain';
+import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure } from './submission';
@@ -177,6 +178,7 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   assertMultisendMatches(confirmedPreview, preview);
   assertMultisendFee(BigInt(preview.fee), maxFee);
 
+  await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);

@@ -20,6 +20,8 @@ button { font: inherit; }
   --line: #303729;
   --accent: #d9ff63;
   --accent-contrast: #171b13;
+  --danger: #ff6b5e;
+  --danger-soft: rgba(255, 107, 94, .09);
   min-height: 100vh;
   padding: 24px;
   color: var(--text);
@@ -35,6 +37,8 @@ button { font: inherit; }
   --line: #c7d0b9;
   --accent: #597400;
   --accent-contrast: #fffef9;
+  --danger: #b3261e;
+  --danger-soft: rgba(179, 38, 30, .07);
 }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 20px; font-weight: 900; letter-spacing: -.055em; }
@@ -254,6 +258,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .asset-balances > button:hover { border-color: var(--accent); }
 .asset-balances > button > span { display: grid; gap: 4px; min-width: 0; }
 .asset-balances small { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-balances .asset-proof { white-space: normal; }
+.asset-balances .asset-proof:empty { display: none; }
 .asset-balances b { flex-shrink: 0; color: var(--accent); font-size: 13px; }
 .asset-operations { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .asset-operations .form-stack, .asset-operations .preview-card { padding: 0; }
@@ -360,3 +366,12 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-status-list li[data-status="paid"] small { border-color: var(--accent); color: var(--accent); }
 .multisend-result { display: grid; gap: 10px; }
 .multisend-result .transaction-result { margin: 0; }
+.proven-alarm { display: grid; gap: 10px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--danger); border-left-width: 3px; border-radius: 11px; background: var(--danger-soft); }
+.proven-alarm p { margin: 0; color: var(--danger); font-size: 13px; font-weight: 700; line-height: 1.5; }
+.proven-alarm .proven-alarm-allowed { color: var(--text); font-weight: 400; }
+.proven-alarm-button { justify-self: start; border-color: var(--danger); color: var(--danger); }
+.proven-alarm-button:focus-visible { outline: 3px solid var(--danger); outline-offset: 2px; }
+.update-notice { display: grid; gap: 4px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 11px; background: var(--panel-soft); font-size: 13px; line-height: 1.5; }
+.update-notice strong { color: var(--text); }
+.update-notice span { color: var(--muted); }
+.update-notice a { justify-self: start; color: var(--accent); font-weight: 750; }
