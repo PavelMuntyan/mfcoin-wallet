@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { sendWalletRequest } from './api';
+import { sendChainRequest, sendWalletRequest } from './api';
+import { formatMfcShort } from './format';
 import ChainPanel from './ChainPanel';
 import type { AccountResponse, BackupChallenge, PublicAccount, WalletState } from '../shared/accounts';
 import { ADDRESS_HRP, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
@@ -11,6 +12,9 @@ interface Props {
 }
 
 type AccountTab = 'new' | 'import' | 'watchOnly';
+
+// Balances in the account list: tMFC on test networks, MFC on Main Net.
+const BALANCE_SYMBOL = WALLET_NETWORK === 'mainnet' ? 'MFC' : 'tMFC';
 
 const ACCOUNT_TABS: { id: AccountTab; label: string }[] = [
   { id: 'new', label: 'New' },
@@ -39,6 +43,8 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   const [watchAddress, setWatchAddress] = useState('');
   const [activeTab, setActiveTab] = useState<AccountTab>('new');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // undefined = loading, null = failed; refreshed every time the list opens.
+  const [menuBalances, setMenuBalances] = useState<Record<string, string> | null | undefined>(undefined);
   const [backup, setBackup] = useState<BackupChallenge>();
   const [backupWords, setBackupWords] = useState<string[]>([]);
   const [backupHidden, setBackupHidden] = useState(false);
@@ -66,6 +72,22 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [accountMenuOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    let stopped = false;
+    setMenuBalances((previous) => previous || undefined);
+    void sendChainRequest<Record<string, string>>({ type: 'chain.accountBalances', request: {} })
+      .then((response) => { if (!stopped) setMenuBalances(response.data); })
+      .catch(() => { if (!stopped) setMenuBalances(null); });
+    return () => { stopped = true; };
+  }, [accountMenuOpen]);
+
+  function menuBalance(account: PublicAccount): string {
+    if (menuBalances === undefined) return '…';
+    const value = menuBalances?.[account.accountId];
+    return value === undefined ? '—' : formatMfcShort(value, BALANCE_SYMBOL);
+  }
 
   async function run(action: () => Promise<Extract<AccountResponse, { ok: true }>>): Promise<Extract<AccountResponse, { ok: true }> | undefined> {
     setBusy(true);
@@ -207,6 +229,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
               {state.accounts.map((account) => (
                 <button key={account.id} type="button" role="option" aria-selected={account.id === current.id} onClick={() => chooseAccount(account.id)}>
                   <span className="account-option-copy"><strong>{account.name}</strong><small>{accountType(account)} · {NETWORK_LABEL}</small></span>
+                  <span className="account-option-balance">{menuBalance(account)}</span>
                   <span className="account-selected" aria-hidden="true">{account.id === current.id ? '✓' : ''}</span>
                 </button>
               ))}

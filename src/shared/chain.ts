@@ -210,6 +210,7 @@ export interface MultisendRequestInput {
 
 export type ChainRequest =
   | { type: 'chain.balance'; request: { accountId: string } }
+  | { type: 'chain.accountBalances'; request: Record<string, never> }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
   | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }

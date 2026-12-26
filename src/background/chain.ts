@@ -187,6 +187,15 @@ export async function getBalance(accountId: string): Promise<BalanceView> {
   };
 }
 
+/** Spendable balances of the wallet's own accounts, one storage query for all of them. */
+export async function getBalances(accountIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(accountIds)].slice(0, 100);
+  if (!ids.length) return {};
+  const api = await getApi();
+  const accounts = await api.query.system!.account!.multi!(ids) as unknown as AccountInfo[];
+  return Object.fromEntries(ids.map((id, index) => [id, spendableBalance(accounts[index]!).toString()]));
+}
+
 async function createPreview(sender: string, recipient: string, amount: string): Promise<TransferPreview> {
   const decodedRecipient = decodeAddress(recipient);
   if (decodedRecipient.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);

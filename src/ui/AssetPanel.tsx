@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, recipientDisplay, shortHash, tokenText } from './format';
+import { formatAsset, formatMfc, isEmptyAssetBalance, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
@@ -20,6 +20,8 @@ const NO_AMOUNT = new Set<AssetOperation>(['freeze', 'thaw']);
 export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [operation, setOperation] = useState<AssetOperation>('create');
   const [balances, setBalances] = useState<AssetBalances>({ assets: [], supported: true, truncated: false });
+  // Empty balances (0) are hidden by default; the choice lasts for this session of the panel.
+  const [showEmpty, setShowEmpty] = useState(false);
   const [historyPage, setHistoryPage] = useState<AssetHistoryPage>();
   const [assetId, setAssetId] = useState('');
   const [amount, setAmount] = useState('');
@@ -38,6 +40,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const requestGeneration = useRef(0);
   const history = historyPage?.assetEvents || [];
+  const emptyCount = balances.assets.filter((asset) => isEmptyAssetBalance(asset.balance)).length;
+  const visibleAssets = showEmpty ? balances.assets : balances.assets.filter((asset) => !isEmptyAssetBalance(asset.balance));
   const hasPending = history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
 
   useEffect(() => {
@@ -207,13 +211,18 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
           <>
             {balances.truncated && <p className="watch-note">Only the first 200 indexed asset balances were loaded.</p>}
             <div className="asset-balances">
-              {balances.assets.length ? balances.assets.map((asset) => (
+              {visibleAssets.length ? visibleAssets.map((asset) => (
                 <button key={asset.assetId} type="button" title={`Unverified community asset. Owner: ${asset.ownerAddress}`} onClick={() => { setAssetId(String(asset.assetId)); changeOperation('transfer'); }}>
                   <span><strong>ID {asset.assetId} · {tokenText(asset.symbol) || `#${asset.assetId}`}</strong><small>UNVERIFIED · {tokenText(asset.name) || `Asset ${asset.assetId}`}</small></span>
                   <b>{formatAsset(asset.balance || '0', asset.decimals, asset.symbol)}</b>
                 </button>
               )) : <p className="watch-note">No community asset balances on this account.</p>}
             </div>
+            {emptyCount > 0 && (
+              <button className="text-button asset-empty-toggle" type="button" aria-pressed={showEmpty} onClick={() => setShowEmpty((shown) => !shown)}>
+                {showEmpty ? 'Hide empty' : `Show ${emptyCount} empty`}
+              </button>
+            )}
           </>
         )}
 

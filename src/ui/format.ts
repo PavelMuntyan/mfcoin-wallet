@@ -28,6 +28,21 @@ export function formatMfcBalance(value: string): { whole: string; fraction: stri
   return { whole, fraction, exact: formatMfc(value) };
 }
 
+/** Short balance for lists: thousands separators and exactly three decimals, cut (never rounded up). */
+export function formatMfcShort(value: string, symbol = 'MFC'): string {
+  if (!/^\d+$/.test(value)) return '—';
+  const units = BigInt(value);
+  const whole = (units / UNIT).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fraction = (units % UNIT).toString().padStart(12, '0').slice(0, 3);
+  return `${whole}.${fraction} ${symbol}`;
+}
+
+/** An asset balance counts as empty when it is missing or zero; an unreadable one stays visible. */
+export function isEmptyAssetBalance(value: string | undefined | null): boolean {
+  if (!value) return true;
+  return /^\d+$/.test(value) && BigInt(value) === 0n;
+}
+
 // D-06: token names and symbols are chosen by anyone who creates an asset. Control
 // characters, bidirectional overrides and zero-width characters are removed so a name
 // cannot reorder or hide text in a confirmation, and runs of spaces are collapsed.

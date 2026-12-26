@@ -2,7 +2,8 @@ import type { AccountRequest, AccountResponse, WalletState } from './shared/acco
 import type { ChainRequest, ChainResponse } from './shared/chain';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
-import { deleteHistoryForAccount, getBalance, getHistory, previewTransfer, transfer } from './background/chain';
+import { deleteHistoryForAccount, getBalance, getBalances, getHistory, previewTransfer, transfer } from './background/chain';
+import { WALLET_NETWORK } from './shared/network';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
 import { multisend, previewMultisend } from './background/multisend';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
@@ -76,6 +77,11 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
       case 'chain.balance':
         data = await getBalance(request.request.accountId);
         break;
+      case 'chain.accountBalances': {
+        const state = await getState();
+        data = await getBalances(state.accounts.filter((account) => account.network === WALLET_NETWORK).map((account) => account.accountId));
+        break;
+      }
       case 'chain.preview':
         data = await previewTransfer(request.request.sender, request.request.recipient, request.request.amount);
         break;

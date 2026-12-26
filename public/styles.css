@@ -133,6 +133,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .account-options button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 12px; border: 0; border-radius: 8px; color: var(--text); background: transparent; cursor: pointer; text-align: left; }
 .account-options button:hover, .account-options button:focus-visible, .account-options button[aria-selected="true"] { background: var(--panel-soft); outline: none; }
 .account-selected { flex: 0 0 16px; color: var(--accent); font-weight: 800; text-align: center; }
+.account-options .account-option-copy { flex: 1 1 auto; }
+.account-option-balance { flex: 0 0 auto; color: var(--accent); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.asset-empty-toggle { display: block; margin: 10px auto 0; }
 .import-forms { display: grid; gap: 24px; }
 .import-forms .form-stack + .form-stack { padding-top: 24px; border-top: 1px solid var(--line); }
 .backup-card { margin-top: 24px; padding: 20px; border: 1px solid var(--accent); border-radius: 18px; background: var(--panel); }
