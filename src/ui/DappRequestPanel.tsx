@@ -75,10 +75,10 @@ export default function DappRequestPanel({ id, state }: Props) {
         <ul className="proof-accounts">
           {(pending.accounts || []).map(account => (
             <li key={account.id}>
-              <label className="biometric-option">
-                <input type="checkbox" checked={proofIds?.includes(account.id) ?? false} onChange={(event) => setProofIds(current => event.target.checked ? [...(current || []), account.id] : (current || []).filter(candidate => candidate !== account.id))} />
-                <span><strong>{account.name}</strong> <code>{account.address}</code></span>
-              </label>
+              <button className="proof-account" type="button" role="checkbox" aria-checked={proofIds?.includes(account.id) ?? false} onClick={() => setProofIds(current => (current || []).includes(account.id) ? (current || []).filter(candidate => candidate !== account.id) : [...(current || []), account.id])}>
+                <span className="proof-check" aria-hidden="true"></span>
+                <span className="proof-account-text"><strong>{account.name}</strong><code>{account.address}</code></span>
+              </button>
             </li>
           ))}
         </ul>

@@ -205,6 +205,18 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .confirmation-address code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; user-select: all; }
 .confirmation-address.burn-recipient { border-width: 2px; }
 .confirmation-address.burn-recipient span { text-transform: uppercase; letter-spacing: 0.04em; }
+.proof-accounts { display: grid; gap: 8px; margin: 14px 0 18px; padding: 0; list-style: none; }
+.proof-accounts li { margin: 0; padding: 0; }
+.proof-account { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--panel-soft); text-align: left; cursor: pointer; transition: border-color .15s ease; }
+.proof-account:hover { border-color: var(--muted); }
+.proof-account:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.proof-account[aria-checked="true"] { border-color: var(--accent); }
+.proof-check { position: relative; flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); }
+.proof-account[aria-checked="true"] .proof-check { border-color: var(--accent); background: var(--accent); }
+.proof-account[aria-checked="true"] .proof-check::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid var(--accent-contrast); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.proof-account-text { display: grid; gap: 4px; min-width: 0; }
+.proof-account-text strong { font-size: 13px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.proof-account-text code { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-all; }
 
 .copy-secret-button { display: inline-flex; align-items: center; gap: 6px; }
 .copy-secret-button svg { flex-shrink: 0; }

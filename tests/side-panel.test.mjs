@@ -53,6 +53,16 @@ test('dApp signing shows finalization progress and keeps the wallet panel open',
   assert.ok(styles.includes('.dapp-confirmation .preview-card p { display: grid; grid-template-columns: 1fr;'));
 });
 
+test('account proof list uses wallet-styled rows, not native checkboxes or bullets', () => {
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.ok(!panel.includes('type="checkbox"'));
+  assert.ok(panel.includes('className="proof-account" type="button" role="checkbox" aria-checked='));
+  assert.ok(styles.includes('.proof-accounts { display: grid; gap: 8px; margin: 14px 0 18px; padding: 0; list-style: none; }'));
+  assert.ok(styles.includes('.proof-account-text { display: grid; gap: 4px; min-width: 0; }'));
+  assert.match(styles, /\.proof-account-text code \{[^}]*word-break: break-all;/);
+  assert.ok(styles.includes('.proof-account[aria-checked="true"] .proof-check::after'));
+});
+
 test('an open side panel navigates to every kind of dApp confirmation', () => {
   const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
   assert.deepEqual(kinds, ['connect', 'sign', 'prove', 'signature']);
