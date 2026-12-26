@@ -12,6 +12,7 @@ import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
+import { submissionFailure } from './submission';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
 // order, starting from the last one that worked; every endpoint must report the genesis pinned in
@@ -383,12 +384,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
     }).then((stop) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({
-      status: 'pending',
-      blockHash: null,
-      fee: preview.fee,
-      error: error instanceof Error ? error.message : 'Transaction status is temporarily unavailable'
-    }));
+    }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null, fee: preview.fee }));
   });
 
   const finalEntry = { ...entry, ...outcome };

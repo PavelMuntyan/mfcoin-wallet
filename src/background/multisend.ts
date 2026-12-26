@@ -10,6 +10,7 @@ import { getAccountById } from './accounts';
 import { dispatchErrorText, getApi, signingOptions, spendableBalance, upsertHistory } from './chain';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
+import { submissionFailure } from './submission';
 
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
 const MORTALITY_BLOCKS = 64;
@@ -239,10 +240,10 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({
-      status: 'pending', blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown(),
-      error: error instanceof Error ? error.message : 'Transaction status is temporarily unavailable'
-    }));
+    }).catch((error: unknown) => {
+      const failure = submissionFailure(error);
+      finish({ ...failure, blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: failure.status === 'dropped' ? transfers.map((): MultisendRowStatus => 'notPaid') : unknown() });
+    });
   });
 
   await upsertHistory({ ...entry, status: outcome.status, blockHash: outcome.blockHash, fee: outcome.fee, error: outcome.error });

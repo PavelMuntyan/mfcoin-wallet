@@ -9,6 +9,7 @@ import { getAccountById, getState } from './accounts';
 import { getApi, getBalance, signingOptions } from './chain';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
+import { submissionFailure } from './submission';
 
 // MF Life digital signature (MFSIG-1). The wallet builds the remark from validated identifiers; nothing else
 // can be signed through these requests.
@@ -101,7 +102,7 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({ status: 'pending', blockHash: null, error: error instanceof Error ? error.message : 'Transaction status is temporarily unavailable' }));
+    }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null }));
   });
   const blockNumber = outcome.blockHash ? (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber() : undefined;
   return { ...base, ...outcome, blockNumber };

@@ -17,6 +17,7 @@ import { normalizeAssetHistory } from './asset-history';
 import { assertPreviewMatches } from './asset-confirmation';
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
+import { submissionFailure } from './submission';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
 const HISTORY_KEY = networkStorageKey('mfcoin.assets.history.v1');
@@ -327,7 +328,7 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString(), error: error instanceof Error ? error.message : 'Transaction status is temporarily unavailable' }));
+    }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null, fee: estimatedFee.toString() }));
   });
   const fee = (previousFee + BigInt(outcome.fee)).toString();
   let blockNumber: number | undefined;
