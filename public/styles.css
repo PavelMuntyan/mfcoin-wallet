@@ -86,8 +86,12 @@ textarea { resize: vertical; min-height: 74px; }
 .secondary-button { border: 1px solid var(--line); color: var(--text); background: transparent; }
 .primary-button:hover, .secondary-button:hover { filter: brightness(1.05); }
 .biometric-unlock { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; margin-top: 22px; }
-.biometric-option { flex-direction: row; align-items: center; gap: 10px; color: var(--text); line-height: 1.45; cursor: pointer; }
-.biometric-option input { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.biometric-option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 0; border: 0; color: var(--text); background: transparent; font-size: 13px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer; }
+.biometric-option:focus-visible { border-radius: 8px; outline: 2px solid var(--accent); outline-offset: 4px; }
+.switch-track { position: relative; flex: 0 0 38px; width: 38px; height: 22px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-soft); transition: background-color .15s ease, border-color .15s ease; }
+.switch-thumb { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .15s ease, background-color .15s ease; }
+.biometric-option[aria-checked="true"] .switch-track { border-color: var(--accent); background: var(--accent); }
+.biometric-option[aria-checked="true"] .switch-thumb { background: var(--accent-contrast); transform: translateX(16px); }
 .biometric-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); }
 .biometric-setting h4 { margin: 0 0 5px; font-size: 14px; }
 .biometric-setting p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }

@@ -70,3 +70,13 @@ test('Google Play requirements: target API 36, WebView back navigation kept, pri
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.ok(app.includes('href="https://mf.life/wallet/privacy.html"'));
 });
+
+test('biometric opt-in is a project-styled, accessible switch, not a native checkbox', () => {
+  const styles = readFileSync('public/styles.css', 'utf8');
+  assert.doesNotMatch(onboarding, /type="checkbox"/);
+  assert.ok(onboarding.includes('role="switch" aria-checked={useBiometric}'));
+  assert.ok(onboarding.includes('type="button"'));
+  assert.ok(styles.includes('.biometric-option[aria-checked="true"] .switch-thumb'));
+  assert.ok(styles.includes('.biometric-option:focus-visible'));
+  assert.doesNotMatch(styles, /accent-color/);
+});

@@ -131,10 +131,10 @@ export default function Onboarding({ initialized, onComplete }: Props) {
         )}
         {initialized && biometric.enabled && biometric.sessionReady === false && <p className="form-notice" role="status">Your biometric session expired after restarting Chrome. Log in with your password and select the option below to restore biometric unlock.</p>}
         {initialized && biometric.available && (!biometric.enabled || biometric.sessionReady === false) && (
-          <label className="biometric-option">
-            <input type="checkbox" checked={useBiometric} onChange={(event) => setUseBiometric(event.target.checked)} />
+          <button className="biometric-option" type="button" role="switch" aria-checked={useBiometric} onClick={() => setUseBiometric(current => !current)}>
+            <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
             <span>Enable biometric unlock after this password login</span>
-          </label>
+          </button>
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button" type="submit" disabled={busy}>
