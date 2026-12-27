@@ -14,9 +14,9 @@ them (the same sender check as the other wallet messages).
 
 | Message | Returns | Notes |
 |---|---|---|
-| `{ type: 'multichain.settings' }` | `MultichainSettings` `{ balancesOptIn }` | Off by default. |
-| `{ type: 'multichain.setBalancesOptIn', request: { enabled } }` | `MultichainSettings` | Set only after the user agrees that third-party endpoints will learn the addresses. |
-| `{ type: 'multichain.addresses', request: { id } }` | `MultichainAddresses` | `id` is the wallet account id (`PublicAccount.id`). |
+| `{ type: 'multichain.settings' }` | `MultichainSettings` `{ balancesOptIn, oneAtATime, prompted }` | Balances off, one network at a time on, question not asked yet by default. |
+| `{ type: 'multichain.setBalancesOptIn', request: { enabled, oneAtATime? } }` | `MultichainSettings` | Set only after the user answered the privacy question (or in Settings → Networks). Any answer sets `prompted`. |
+| `{ type: 'multichain.addresses', request: { id, password? } }` | `MultichainAddresses` | `id` is the wallet account id (`PublicAccount.id`). The first derivation for an account needs the wallet password (or biometrics returning it), as a signature does (D-09); later calls are served from the cache of public addresses without it. |
 | `{ type: 'multichain.balance', request: { chain, address } }` | `NativeBalance` | Call it only while the screen is open, once per address shown. |
 
 The background functions are `getMultichainAddresses(id)`, `getNativeBalance(chain, address)`,
@@ -42,7 +42,7 @@ account removal).
   - `Wallet is locked`.
   - `<Chain>: no endpoint answered`.
 
-To derive the addresses, the vault must be unlocked once per account. After that, the public addresses
+To derive the addresses, the vault must be unlocked and the password confirmed once per account. After that, the public addresses
 come from the cache, which is versioned by `DERIVATION_VERSION`.
 
 ## Derivation paths
@@ -137,3 +137,17 @@ Live check (opt-in, public test-vector addresses only): `MFC_LIVE=1 npm run test
   Ledger Polkadot ed25519, and Trust Wallet's Hedera `m/44'/3030'/0'/0'/0` (non-hardened last step) and
   Polkadot `m/44'/354'/…` ed25519 are all not shown.
 - Testnets of other chains. A Testnet 2 build of the wallet still shows the main networks of other chains.
+
+## UI (0.7.33)
+
+`src/ui/multichain-view.ts` holds the rules as pure functions (tested in `tests/multichain-ui.test.mjs`),
+`src/ui/useMultichain.ts` the in-memory state, `src/ui/Networks.tsx` the network bar, the pop-over list, one
+screen per network, «All networks», the privacy question and Settings → Networks.
+
+- The network bar is shown only for seed accounts (`showsNetworkSwitcher`); any other account always shows MFC.
+- No balance request before the opt-in (`balancesToFetch`). With «one network at a time» (default) only the
+  opened network is asked; «All networks» asks all only on «Check all».
+- A balance is shown only when the last request for it succeeded. While asking and after a failure the
+  number is gone and the error names the network. The list drops answers older than 60 s.
+- Balances live in memory only and are dropped on account change and lock. There are no timers.
+- The switcher lists the MFC network of this build only (Main Net build or Testnet 2 build).

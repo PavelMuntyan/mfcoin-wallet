@@ -10,7 +10,7 @@ import type { ChainAddress, ExternalChain, MultichainAddresses, MultichainSettin
 import { EXTERNAL_CHAINS } from '../../shared/multichain';
 import { networkStorageKey } from '../../shared/network';
 import { getAccountById } from '../accounts';
-import { isUnlocked, readSecret } from '../vault';
+import { confirmPassword, isUnlocked, readSecret } from '../vault';
 import { DERIVATION_VERSION, deriveAddresses, isPlainBip39Phrase } from './derive';
 import { fetchNativeBalance } from './balances';
 
@@ -43,13 +43,18 @@ function storageSet(values: Record<string, unknown>): Promise<void> {
 
 export async function getMultichainSettings(): Promise<MultichainSettings> {
   const stored = await storageGet<Partial<MultichainSettings>>(SETTINGS_KEY);
-  return { balancesOptIn: stored?.balancesOptIn === true };
+  return { balancesOptIn: stored?.balancesOptIn === true, oneAtATime: stored?.oneAtATime !== false, prompted: stored?.prompted === true };
 }
 
-/** Set by the UI after the user agreed that public endpoints learn these addresses. Off by default. */
-export async function setBalancesOptIn(enabled: boolean): Promise<MultichainSettings> {
-  if (typeof enabled !== 'boolean') throw new Error('Bad setting');
-  await storageSet({ [SETTINGS_KEY]: { balancesOptIn: enabled } as MultichainSettings });
+/**
+ * Set by the UI after the user answered the privacy question (or changed it in Settings → Networks).
+ * Balances are off by default; «one network at a time» is on by default. Any answer marks the
+ * question as asked, so it is shown once.
+ */
+export async function setBalancesOptIn(enabled: boolean, oneAtATime?: boolean): Promise<MultichainSettings> {
+  if (typeof enabled !== 'boolean' || (oneAtATime !== undefined && typeof oneAtATime !== 'boolean')) throw new Error('Bad setting');
+  const current = await getMultichainSettings();
+  await storageSet({ [SETTINGS_KEY]: { balancesOptIn: enabled, oneAtATime: oneAtATime ?? current.oneAtATime, prompted: true } as MultichainSettings });
   return getMultichainSettings();
 }
 
@@ -62,7 +67,7 @@ async function readCache(): Promise<Record<string, CachedAddresses>> {
  * the stored phrase is a plain BIP-39 phrase whose sr25519 key is this MFC account (so an account
  * imported with a `//…` derivation suffix, which the wallet does not accept today, is excluded).
  */
-export async function getMultichainAddresses(id: string): Promise<MultichainAddresses> {
+export async function getMultichainAddresses(id: string, password?: string): Promise<MultichainAddresses> {
   const account = await getAccountById(id);
   if (!account) throw new Error('Account not found');
   if (account.kind !== 'seed') return { supported: false, accountId: account.accountId, reason: 'notSeedAccount' };
@@ -74,6 +79,9 @@ export async function getMultichainAddresses(id: string): Promise<MultichainAddr
   }
 
   if (!isUnlocked()) throw new Error('Wallet is locked');
+  // The phrase is read the way a signature reads it: the wallet password, or biometrics that
+  // return it, each time. Needed once per account; after that the public addresses come from the cache.
+  await confirmPassword(password);
   const phrase = await readSecret(account.id, account.accountId);
   if (!isPlainBip39Phrase(phrase)) return { supported: false, accountId: account.accountId, reason: 'unsupportedSeed' };
   await waitReady();

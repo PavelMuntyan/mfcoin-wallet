@@ -42,7 +42,7 @@ test('only seed accounts get addresses; they match the vectors and are cached as
   assert.deepEqual((await api.getMultichainAddresses(keyId)).supported, false);
   assert.equal((await api.getMultichainAddresses(keyId)).reason, 'notSeedAccount');
   assert.equal((await api.getMultichainAddresses(watchId)).reason, 'notSeedAccount');
-  const result = await api.getMultichainAddresses(seedId);
+  const result = await api.getMultichainAddresses(seedId, 'correct horse battery staple');
   assert.equal(result.supported, true);
   const ton = result.addresses.find((entry) => entry.chain === 'ton');
   assert.equal(ton.address, 'UQDgEMqToTacHic7SnvnPFmvceG5auFkCcAw0mSCvzvKUaT4');

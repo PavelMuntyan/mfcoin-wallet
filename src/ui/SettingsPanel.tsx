@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { PublicAccount, SecretFormat, WalletState } from '../shared/accounts';
 import { copySecret as copySecretToClipboard } from './clipboard';
+import { NetworksSettings } from './Networks';
 import { disableBiometric, getBiometricStatus, type BiometricStatus } from '../web/biometric';
 
 interface Props {
@@ -149,6 +150,8 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
             <p>This watch-only account contains a public address only. There is no private key to export.</p>
           )}
         </section>
+
+        {account.kind === 'seed' && <NetworksSettings />}
 
         <section className="delete-section">
           <h3>Delete account</h3>

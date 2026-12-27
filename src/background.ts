@@ -147,9 +147,9 @@ async function handleMultichain(request: MultichainRequest): Promise<MultichainR
       case 'multichain.settings':
         return { ok: true, data: await getMultichainSettings() };
       case 'multichain.setBalancesOptIn':
-        return { ok: true, data: await setBalancesOptIn(request.request.enabled) };
+        return { ok: true, data: await setBalancesOptIn(request.request.enabled, request.request.oneAtATime) };
       case 'multichain.addresses':
-        return { ok: true, data: await getMultichainAddresses(request.request.id) };
+        return { ok: true, data: await getMultichainAddresses(request.request.id, request.request.password) };
       case 'multichain.balance':
         return { ok: true, data: await getNativeBalance(request.request.chain, request.request.address) };
       default:

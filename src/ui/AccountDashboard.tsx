@@ -2,6 +2,9 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendChainRequest, sendWalletRequest } from './api';
 import { formatMfcShort } from './format';
 import ChainPanel from './ChainPanel';
+import { ChainView, NetworkSwitcher, PortfolioView, PrivacySheet } from './Networks';
+import { useMultichain } from './useMultichain';
+import { effectiveView, needsPrivacyPrompt, showsNetworkSwitcher, type NetworkView } from './multichain-view';
 import type { AccountResponse, BackupChallenge, PublicAccount, WalletState } from '../shared/accounts';
 import { ADDRESS_HRP, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
@@ -56,6 +59,18 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   const accountMenuRef = useRef<HTMLElement>(null);
 
   const current = state.accounts.find((account) => account.id === state.currentAccountId) || state.accounts[0];
+  const [selectedView, setSelectedView] = useState<NetworkView>('mfc');
+  const [networkMenuOpen, setNetworkMenuOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  // Owner rule: other networks only for an MFC seed account; any other account always shows MFC.
+  const view = effectiveView(current, selectedView);
+  const multichain = useMultichain(current, view, networkMenuOpen);
+  const chainEntry = view !== 'mfc' && view !== 'all' ? multichain.list?.find((entry) => entry.chain === view) : undefined;
+
+  useEffect(() => { setSelectedView('mfc'); setNetworkMenuOpen(false); setPrivacyOpen(false); }, [current?.id]);
+  useEffect(() => {
+    if (needsPrivacyPrompt(multichain.settings, view) && (view === 'all' || chainEntry)) setPrivacyOpen(true);
+  }, [multichain.settings, view, chainEntry]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -173,7 +188,36 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     setTimeout(() => setHexCopied(false), 1200);
   }
 
+  const networks = showsNetworkSwitcher(current) && current ? (
+    <>
+      <NetworkSwitcher view={view} open={networkMenuOpen} model={multichain} onOpenChange={setNetworkMenuOpen} onSelect={setSelectedView} />
+      {privacyOpen && (
+        <PrivacySheet
+          settings={multichain.settings}
+          onClose={() => setPrivacyOpen(false)}
+          onAnswer={async (optIn, oneAtATime) => { await multichain.saveSettings(optIn, oneAtATime); setPrivacyOpen(false); }}
+        />
+      )}
+    </>
+  ) : null;
+
+  if (current && view === 'all') {
+    return <>{networks}<PortfolioView account={current} model={multichain} onSelect={setSelectedView} onAskPrivacy={() => setPrivacyOpen(true)} onLock={onLock} /></>;
+  }
+  if (current && view !== 'mfc') {
+    return (
+      <>
+        {networks}
+        {chainEntry
+          ? <ChainView account={current} entry={chainEntry} model={multichain} onAskPrivacy={() => setPrivacyOpen(true)} />
+          : <section className="dashboard"><p className="watch-note chain-view-wait">{multichain.addresses.status === 'needsPassword' ? 'Open the network list above and confirm with your password to calculate this address.' : 'Calculating the address…'}</p></section>}
+      </>
+    );
+  }
+
   return (
+    <>
+    {networks}
     <section className="dashboard">
       <div className="section-heading">
         <div>
@@ -318,5 +362,6 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         </section>
       </div>
     </section>
+    </>
   );
 }

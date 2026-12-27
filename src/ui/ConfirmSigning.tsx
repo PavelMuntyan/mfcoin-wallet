@@ -6,11 +6,13 @@ interface Props {
   disabled?: boolean;
   label: string;
   busyLabel: string;
+  /** Default «Password to sign». */
+  passwordLabel?: string;
   onConfirm(password: string): Promise<void> | void;
 }
 
 /** D-09: a transaction signed in the wallet needs the password or biometrics each time. */
-export function ConfirmSigning({ busy, disabled, label, busyLabel, onConfirm }: Props) {
+export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel = 'Password to sign', onConfirm }: Props) {
   const [password, setPassword] = useState('');
   const [biometric, setBiometric] = useState(false);
   const [error, setError] = useState('');
@@ -43,7 +45,7 @@ export function ConfirmSigning({ busy, disabled, label, busyLabel, onConfirm }: 
 
   return (
     <form className="form-stack confirm-signing" onSubmit={submit}>
-      <label>Password to sign<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
+      <label>{passwordLabel}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
       <button className="primary-button" type="submit" disabled={busy || disabled || !password}>{busy ? busyLabel : label}</button>
       {biometric && <button className="secondary-button" type="button" disabled={busy || disabled} onClick={useBiometrics}>{busy ? busyLabel : `${label} with biometrics`}</button>}
       {error && <p className="form-error" role="alert">{error}</p>}

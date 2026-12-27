@@ -102,12 +102,16 @@ export interface NativeBalance {
 export interface MultichainSettings {
   /** The user allowed the wallet to ask third-party endpoints about these addresses. */
   balancesOptIn: boolean;
+  /** Ask one network at a time, only for the network the user opened (default on). */
+  oneAtATime: boolean;
+  /** The privacy question was answered once (Show balances or Not now). */
+  prompted: boolean;
 }
 
 export type MultichainRequest =
   | { type: 'multichain.settings' }
-  | { type: 'multichain.setBalancesOptIn'; request: { enabled: boolean } }
-  | { type: 'multichain.addresses'; request: { id: string } }
+  | { type: 'multichain.setBalancesOptIn'; request: { enabled: boolean; oneAtATime?: boolean } }
+  | { type: 'multichain.addresses'; request: { id: string; password?: string } }
   | { type: 'multichain.balance'; request: { chain: ExternalChain; address: string } };
 
 export type MultichainResponse<T> = { ok: true; data: T } | { ok: false; error: string };
