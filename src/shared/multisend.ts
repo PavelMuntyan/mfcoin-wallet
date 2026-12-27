@@ -1,5 +1,6 @@
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { MfcNetwork } from './accounts';
+import { normalizeAmountInput } from './amount';
 
 // Roadmap item 14: one utility.batchAll transaction that pays many recipients.
 //
@@ -81,7 +82,7 @@ export function parseMultisendCsv(text: string): CsvParseResult {
 
 /** Exact decimal to base units. No exponent notation, no thousands separators, no rounding. */
 export function parseUnits(value: string, decimals: number): bigint {
-  const normalized = value.trim();
+  const normalized = normalizeAmountInput(value);
   const pattern = decimals ? new RegExp(`^\\d+(?:\\.\\d{1,${decimals}})?$`) : /^\d+$/;
   if (!pattern.test(normalized)) {
     throw new Error(decimals ? `Amount must be a positive number with at most ${decimals} decimal places` : 'Amount must be a whole number');

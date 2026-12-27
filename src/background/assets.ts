@@ -19,6 +19,7 @@ import { assertPreviewMatches } from './asset-confirmation';
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
+import { normalizeAmountInput } from '../shared/amount';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
 const HISTORY_KEY = networkStorageKey('mfcoin.assets.history.v1');
@@ -69,7 +70,7 @@ function parseAssetId(value: string | undefined): number {
 }
 
 export function parseAssetAmount(value: string, decimals: number): bigint {
-  const normalized = value.trim();
+  const normalized = normalizeAmountInput(value);
   const pattern = decimals ? new RegExp(`^\\d+(?:\\.\\d{1,${decimals}})?$`) : /^\d+$/;
   if (!pattern.test(normalized)) throw new Error(`Amount must have at most ${decimals} decimal places`);
   const [whole = '0', fraction = ''] = normalized.split('.');

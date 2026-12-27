@@ -14,6 +14,7 @@ import { validateHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
+import { normalizeAmountInput } from '../shared/amount';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
 // order, starting from the last one that worked; every endpoint must report the genesis pinned in
@@ -158,7 +159,7 @@ export function formatMfc(value: bigint): string {
 }
 
 export function parseMfcAmount(value: string): bigint {
-  const normalized = value.trim();
+  const normalized = normalizeAmountInput(value);
   if (!/^\d+(?:\.\d{1,12})?$/.test(normalized)) {
     throw new Error('Amount must be a positive decimal with at most 12 decimal places');
   }
