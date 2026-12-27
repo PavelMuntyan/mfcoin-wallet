@@ -67,14 +67,10 @@ function dispatchErrorText(api: ApiPromise, error: any): string {
   return error.toString();
 }
 
-async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {
-  const account = await signatureAccount(request.address);
-  const preview = await previewSignature(request);
-  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
-  const api = await getApi();
-  const { remark, extrinsic, treasury } = await buildExtrinsic(api, request);
-  if (remark !== preview.remark) throw new Error('The signed text changed after preview');
-  if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
+type Outcome = Pick<SignatureResult, 'status' | 'blockHash' | 'error'>;
+
+/** Signs one reviewed transaction with the account's key and waits until it is final. Every check comes before this. */
+export async function signAndFinalize(api: ApiPromise, account: { id: string; accountId: string }, extrinsic: any): Promise<Outcome & { extrinsicHash: string }> {
   await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
@@ -82,11 +78,10 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
   const signingHash = await api.rpc.chain.getBlockHash();
   const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
-  const base = { kind: request.kind, certificate: request.certificate, remark, extrinsicHash: signed.hash.toHex() as string, fee: preview.fee };
-  const outcome = await new Promise<Omit<SignatureResult, keyof typeof base>>(resolve => {
+  const outcome = await new Promise<Outcome>(resolve => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
-    const finish = (value: Omit<SignatureResult, keyof typeof base>) => {
+    const finish = (value: Outcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
@@ -106,8 +101,20 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
       if (settled) stop();
     }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null }));
   });
+  return { ...outcome, extrinsicHash: signed.hash.toHex() as string };
+}
+
+async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {
+  const account = await signatureAccount(request.address);
+  const preview = await previewSignature(request);
+  if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
+  const api = await getApi();
+  const { remark, extrinsic, treasury } = await buildExtrinsic(api, request);
+  if (remark !== preview.remark) throw new Error('The signed text changed after preview');
+  if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
+  const outcome = await signAndFinalize(api, account, extrinsic);
   const blockNumber = outcome.blockHash ? (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber() : undefined;
-  return { ...base, ...outcome, blockNumber };
+  return { kind: request.kind, certificate: request.certificate, remark, fee: preview.fee, ...outcome, blockNumber };
 }
 
 export async function submitSignature(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {

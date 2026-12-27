@@ -2,8 +2,10 @@ import Keyring from '@polkadot/keyring';
 import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
 import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
+import { parseDigitalAssetsRequest } from '../shared/digital-assets';
 import { getAccountById, getState } from './accounts';
 import { confirmPassword, isUnlocked, readSecret } from './vault';
+import { assertDigitalAssetsNetwork, previewDigitalAssets, submitDigitalAssets } from './digital-assets';
 import { previewSignature, signatureAccount, submitSignature } from './signature';
 import { previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './assets';
 import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkStorageKey, WALLET_NETWORK } from '../shared/network';
@@ -13,7 +15,10 @@ const ALLOWED_ORIGINS = new Set(['https://mf.life']);
 // D-13: only the MF Life pages that use the wallet get the provider (the manifest injects it only there too),
 // so a script injected into any other section of the site cannot ask the wallet for anything.
 const DAPP_PATH_PREFIXES = ['/account/', '/tokens/'];
-const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts', 'mfc_requestSignatureCertificate', 'mfc_signDocument']);
+const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts', 'mfc_requestSignatureCertificate', 'mfc_signDocument', 'mfc_previewDigitalAssets', 'mfc_submitDigitalAssets']);
+// Digital Assets exist on the Main Net only: a test build does not offer these methods and refuses them.
+const DIGITAL_ASSET_METHODS = new Set<DappMethod>(['mfc_previewDigitalAssets', 'mfc_submitDigitalAssets']);
+const OFFERED_METHODS = [...METHODS].filter(method => WALLET_NETWORK === 'mainnet' || !DIGITAL_ASSET_METHODS.has(method));
 const pending = new Map<string, PendingDappRequest>();
 const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -86,10 +91,20 @@ function publicAccount(account: Awaited<ReturnType<typeof currentAccount>>) {
   return { id: account.id, accountId: account.accountId, address: account.address, name: account.name, kind: account.kind, network: account.network, createdAt: account.createdAt };
 }
 
+/** How long a confirmation waits. A batch of up to 20 Digital Assets takes longer to check */
+export function approvalTimeoutMs(kind: PendingDappRequest['kind']): number {
+  return kind === 'digital' ? 300_000 : 120_000;
+}
+
+/** Chrome stops an extension worker that looks idle, and the waiting request is lost with it (measured: no answer after
+ * 400 s without this, an answer with it). Any extension API call counts as activity. */
+const KEEP_ALIVE_MS = 20_000;
+
 function openPending(request: PendingDappRequest): Promise<unknown> {
   if (pending.size > 0) throw new Error('Another wallet confirmation is already pending');
   pending.set(request.id, request);
-  return new Promise((resolve, reject) => {
+  const keepAlive = setInterval(() => { void chrome.runtime.getPlatformInfo?.(); }, KEEP_ALIVE_MS);
+  return new Promise<unknown>((resolve, reject) => {
     const route = request.kind;
     const path = `sidepanel.html#/dapp/${route}/${request.id}`;
     const current = pending.get(request.id)!;
@@ -99,7 +114,7 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
       if (pending.get(request.id) !== current) return;
       clearPending(request.id);
       reject(new Error('Confirmation request expired'));
-    }, 120_000));
+    }, approvalTimeoutMs(request.kind)));
     const showConfirmation = async () => {
       const response = await chrome.runtime.sendMessage({ type: 'wallet.openDapp', path }).catch(() => undefined);
       if (response?.navigated === true) return;
@@ -113,7 +128,7 @@ function openPending(request: PendingDappRequest): Promise<unknown> {
       clearPending(request.id);
       reject(new Error('Open the MFCoin Wallet side panel and retry the request'));
     });
-  });
+  }).finally(() => clearInterval(keepAlive));
 }
 
 export async function getPendingDappRequest(id: string): Promise<PendingDappRequest> {
@@ -123,10 +138,11 @@ export async function getPendingDappRequest(id: string): Promise<PendingDappRequ
   return publicRequest;
 }
 
-/** D-09 on the dApp path: a request that signs a transaction (token operation, metadata, document signature, certificate fee)
+/** On the dApp path too: a request that signs a transaction (token operation, metadata, document signature, certificate fee,
+ * Digital Assets records)
  * needs the password or biometrics, as in the wallet itself. Connecting and the account proof move nothing and stay one click. */
 export function needsSigningConfirmation(kind: PendingDappRequest['kind']): boolean {
-  return kind === 'sign' || kind === 'signature';
+  return kind === 'sign' || kind === 'signature' || kind === 'digital';
 }
 
 export async function resolveDappRequest(id: string, approved: boolean, accountId?: string, accountIds?: string[], password?: string): Promise<unknown> {
@@ -148,6 +164,11 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
     }
     if (request.kind === 'signature') {
       const result = await submitSignature(request.signature!, request.signaturePreview!.fee, request.signaturePreview!.treasury);
+      request.resolve?.(result);
+      return result;
+    }
+    if (request.kind === 'digital') {
+      const result = await submitDigitalAssets(request.digitalAssets!, request.digitalAssetsPreview!.fee);
       request.resolve?.(result);
       return result;
     }
@@ -203,7 +224,7 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
   if (!senderUrl || new URL(senderUrl).origin !== request.origin) throw new Error('Provider origin mismatch');
   if (!DAPP_PATH_PREFIXES.some(prefix => new URL(senderUrl).pathname.startsWith(prefix))) throw new Error('This page is not allowed to use the MFC wallet provider');
   if (!METHODS.has(request.method)) throw new Error('Unsupported provider method');
-  if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: [...METHODS], assetOperations: ['create', 'transfer', 'mint', 'burn', 'destroy', 'lockMint', 'freeze', 'thaw'], createSignsMetadata: true };
+  if (request.method === 'mfc_getNetwork') return { network: WALLET_NETWORK, hrp: ADDRESS_HRP, genesisHash: GENESIS_HASH, explorerApiUrl: EXPLORER_API_URL, explorerWebUrl: EXPLORER_WEB_URL, methods: OFFERED_METHODS, assetOperations: ['create', 'transfer', 'mint', 'burn', 'destroy', 'lockMint', 'freeze', 'thaw'], createSignsMetadata: true };
   if (request.method === 'mfc_getAccounts') {
     if (!isUnlocked()) return [];
     const permission = (await readPermissions()).find(candidate => candidate.origin === request.origin);
@@ -232,6 +253,16 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
     if (await readPermissions().then(permissions => permissions.some(permission => permission.origin === request.origin))) return [publicAccount(await permittedAccount(request.origin))];
     const account = await currentAccount();
     return openPending({ id: crypto.randomUUID(), kind: 'connect', origin: request.origin, account });
+  }
+  if (DIGITAL_ASSET_METHODS.has(request.method)) {
+    assertDigitalAssetsNetwork();
+    const digitalAssets = parseDigitalAssetsRequest(request.params);
+    const connected = await permittedAccount(request.origin);
+    // Only the account the user connected to this site; the message does not tell which other addresses the wallet holds.
+    if (connected.address !== digitalAssets.address) throw new Error('This wallet cannot sign for that address');
+    const digitalAssetsPreview = await previewDigitalAssets(digitalAssets);
+    if (request.method === 'mfc_previewDigitalAssets') return digitalAssetsPreview;
+    return openPending({ id: crypto.randomUUID(), kind: 'digital', origin: request.origin, account: publicAccount(connected), digitalAssets, digitalAssetsPreview });
   }
   const account = await permittedAccount(request.origin);
   if (request.method === 'mfc_submitTokenMetadata') {

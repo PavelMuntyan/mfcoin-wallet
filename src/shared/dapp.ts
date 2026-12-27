@@ -1,8 +1,9 @@
 import type { AssetOperationInput, AssetPreview } from './chain';
 import type { PublicAccount } from './accounts';
+import type { DigitalAssetsPreview, DigitalAssetsRequest } from './digital-assets';
 import { cleanText } from './text';
 
-export type DappMethod = 'mfc_getNetwork' | 'mfc_requestAccounts' | 'mfc_getAccounts' | 'mfc_disconnect' | 'mfc_previewTokenOperation' | 'mfc_submitTokenOperation' | 'mfc_submitTokenMetadata' | 'mfc_proveAccounts' | 'mfc_requestSignatureCertificate' | 'mfc_signDocument';
+export type DappMethod = 'mfc_getNetwork' | 'mfc_requestAccounts' | 'mfc_getAccounts' | 'mfc_disconnect' | 'mfc_previewTokenOperation' | 'mfc_submitTokenOperation' | 'mfc_submitTokenMetadata' | 'mfc_proveAccounts' | 'mfc_requestSignatureCertificate' | 'mfc_signDocument' | 'mfc_previewDigitalAssets' | 'mfc_submitDigitalAssets';
 
 /** What `mfc_proveAccounts` takes from the site: only identifiers; the wallet writes the signed text itself. */
 export interface AccountProofRequest {
@@ -114,9 +115,11 @@ export interface DappPermission {
 
 export interface PendingDappRequest {
   id: string;
-  kind: 'connect' | 'sign' | 'prove' | 'signature';
+  kind: 'connect' | 'sign' | 'prove' | 'signature' | 'digital';
   signature?: SignatureRequest;
   signaturePreview?: SignaturePreview;
+  digitalAssets?: DigitalAssetsRequest;
+  digitalAssetsPreview?: DigitalAssetsPreview;
   proof?: AccountProofRequest;
   accounts?: PublicAccount[];
   origin: string;

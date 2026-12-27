@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
+import type { DigitalAsset, DigitalAssetsResult } from '../shared/digital-assets';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
 import { ConfirmSigning } from './ConfirmSigning';
-import { formatAsset, formatMfcExact, recipientDisplay, tokenText } from './format';
+import { formatAsset, formatMfcExact, recipientDisplay, shortHash, tokenText } from './format';
 
 interface Props {
   id: string;
@@ -75,6 +76,30 @@ function DappAccountPicker({ accounts, value, onChange }: { accounts: PublicAcco
   );
 }
 
+/** The assets of one Digital Assets request: short values, the full CID and hash of a row on demand. */
+function DigitalAssetList({ assets }: { assets: DigitalAsset[] }) {
+  const [open, setOpen] = useState<number[]>([]);
+  const toggle = (index: number) => setOpen(current => current.includes(index) ? current.filter(candidate => candidate !== index) : [...current, index]);
+  return (
+    <ol className="digital-assets" aria-label="Digital Assets to record">
+      {assets.map((asset, index) => {
+        const full = open.includes(index);
+        return (
+          <li key={`${asset.metadataCid}:${asset.contentSha256}`}>
+            <span className="digital-asset-label">{index + 1} · Name given by the site</span>
+            <strong>{asset.name}</strong>
+            <dl>
+              <dt>Metadata CID</dt><dd><code title={asset.metadataCid}>{full ? asset.metadataCid : shortHash(asset.metadataCid)}</code></dd>
+              <dt>Content SHA-256</dt><dd><code title={asset.contentSha256}>{full ? asset.contentSha256 : shortHash(asset.contentSha256)}</code></dd>
+            </dl>
+            <button type="button" aria-expanded={full} aria-label={`${full ? 'Hide' : 'Show'} full values of asset ${index + 1}`} onClick={() => toggle(index)}>{full ? 'Hide full values' : 'Show full values'}</button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function DappRequestPanel({ id, state }: Props) {
   const [pending, setPending] = useState<PendingDappRequest>();
   const [accountId, setAccountId] = useState(state.currentAccountId || state.accounts[0]?.id || '');
@@ -83,6 +108,7 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [phase, setPhase] = useState<'review' | 'signing' | 'complete'>('review');
   const [resultStatus, setResultStatus] = useState('');
   const [signatureResult, setSignatureResult] = useState<SignatureResult>();
+  const [digitalResult, setDigitalResult] = useState<DigitalAssetsResult>();
   const [confirmReady, setConfirmReady] = useState(false);
   const [proofIds, setProofIds] = useState<string[]>();
 
@@ -111,6 +137,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         return;
       }
       if (pending?.kind === 'signature') setSignatureResult(result as SignatureResult);
+      if (pending?.kind === 'digital') setDigitalResult(result as DigitalAssetsResult);
       setResultStatus(result.status || 'finalized');
       setPhase('complete');
     } catch (caught) {
@@ -206,7 +233,55 @@ export default function DappRequestPanel({ id, state }: Props) {
         </div>
         <p className="intro">This is an electronic signature inside MF Life and MFCoin. It is not a qualified electronic signature under eIDAS or national law.</p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {/* D-09: the password or biometrics for every signature, as in the wallet itself */}
+        {/* The password or biometrics for every signature, as in the wallet itself */}
+        <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />
+        <div className="delete-actions">
+          <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (pending?.kind === 'digital' && pending.digitalAssets && pending.digitalAssetsPreview) {
+    const { assets } = pending.digitalAssets;
+    const preview = pending.digitalAssetsPreview;
+    if (phase === 'signing') return (
+      <section className="onboarding dapp-confirmation transaction-state" aria-busy="true">
+        <p className="eyebrow">DIGITAL ASSETS</p>
+        <span className="transaction-spinner" aria-hidden="true"></span>
+        <h1>Signing and sending.</h1>
+        <p className="intro" role="status">Keep this panel open until the transaction is finalized.</p>
+      </section>
+    );
+    if (phase === 'complete') return (
+      <section className="onboarding dapp-confirmation transaction-state">
+        <p className="eyebrow">DIGITAL ASSETS</p>
+        {resultStatus === 'finalized' && <span className="transaction-success" aria-hidden="true">✓</span>}
+        <h1>{resultStatus === 'finalized' ? 'Transaction finalized.' : resultStatus === 'pending' ? 'Waiting for finalization.' : 'Transaction not completed.'}</h1>
+        <p className="intro" role="status">
+          {resultStatus === 'finalized'
+            ? `${assets.length === 1 ? 'The record is' : `All ${assets.length} records are`} on the Main Net. Return to ${pending.origin} to continue.`
+            : digitalResult?.error || 'Check the transaction in the Explorer before trying again.'}
+        </p>
+        {digitalResult?.extrinsicHash && <div className="confirmation-address"><span>Transaction</span><code>{digitalResult.extrinsicHash}</code></div>}
+        <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
+      </section>
+    );
+    return (
+      <section className="onboarding dapp-confirmation">
+        <p className="eyebrow">DIGITAL ASSETS</p>
+        <h1>Record Digital Assets</h1>
+        <div className="confirmation-address"><span>Site</span><code>{pending.origin}</code></div>
+        <div className="confirmation-address"><span>Account</span><code>{pending.account.address}</code></div>
+        <p className="digital-assets-count">Assets <strong>{assets.length}</strong></p>
+        <DigitalAssetList assets={assets} />
+        <p className="intro">This writes public records to the Main Net. They cannot be deleted. It does not move tokens.</p>
+        <div className="preview-card">
+          <p>Network fee <strong>{formatMfcExact(preview.fee)}</strong></p>
+          <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
+        </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {/* The password or biometrics for every signature, as in the wallet itself */}
         <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />
         <div className="delete-actions">
           <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>

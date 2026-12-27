@@ -9,7 +9,7 @@ const sidePanel = readFileSync('public/sidepanel.html', 'utf8');
 const entry = readFileSync('src/index.tsx', 'utf8');
 
 test('extension supports a right browser side panel and preserves the popup', () => {
-  assert.equal(manifest.version, '0.7.32');
+  assert.equal(manifest.version, '0.7.32.1');
   assert.equal(manifest.minimum_chrome_version, '116');
   assert.ok(manifest.permissions.includes('sidePanel'));
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
@@ -77,9 +77,36 @@ test('dApp connect request picks the account with a wallet-styled listbox, not a
 
 test('an open side panel navigates to every kind of dApp confirmation', () => {
   const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
-  assert.deepEqual(kinds, ['connect', 'sign', 'prove', 'signature']);
+  assert.deepEqual(kinds, ['connect', 'sign', 'prove', 'signature', 'digital']);
   const alternatives = kinds.join('|');
   // The hash route that renders the confirmation and the message that moves an open panel to it.
   assert.ok(app.includes(`window.location.hash.match(/^#\\/dapp\\/(?:${alternatives})\\/`), 'panel route');
   assert.ok(app.includes(`!/^sidepanel\\.html#\\/dapp\\/(${alternatives})\\/[a-z0-9-]+$/.test(message.path`), 'panel navigation');
+});
+
+test('every kind of dApp request has its own path through the wallet', () => {
+  const kinds = readFileSync('src/shared/dapp.ts', 'utf8').match(/kind: ((?:'[a-z]+'(?: \| )?)+);/)[1].match(/[a-z]+/g);
+  const background = readFileSync('src/background/dapp.ts', 'utf8');
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  // The two expressions as the browser runs them, not only their text.
+  const route = new RegExp(app.match(/location\.hash\.match\(\/(.+?)\/\)\?/)[1]);
+  const navigation = new RegExp(app.match(/!\/(\^sidepanel.+?)\/\.test/)[1]);
+  const id = '3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b';
+  for (const kind of kinds) {
+    assert.equal(`#/dapp/${kind}/${id}`.match(route)?.[1], id, `${kind}: panel route`);
+    assert.ok(navigation.test(`sidepanel.html#/dapp/${kind}/${id}`), `${kind}: panel navigation`);
+    assert.ok(background.includes(`kind: '${kind}', origin: request.origin`), `${kind}: opened by a method`);
+    // «sign» (token operation) is what remains after the other kinds, in the background and in the panel.
+    if (kind === 'sign') continue;
+    assert.ok(background.includes(`if (request.kind === '${kind}')`), `${kind}: resolved in the background`);
+    assert.ok(panel.includes(`pending?.kind === '${kind}'`) || panel.includes(`pending.kind === '${kind}'`), `${kind}: has its own screen`);
+  }
+  assert.ok(!navigation.test(`sidepanel.html#/dapp/other/${id}`));
+});
+
+test('the page bridge and the background accept the same provider methods', () => {
+  const list = (file) => readFileSync(file, 'utf8').match(/METHODS = new Set(?:<DappMethod>)?\(\[([^\]]+)\]\)/)[1].match(/mfc_\w+/g).sort();
+  const declared = readFileSync('src/shared/dapp.ts', 'utf8').match(/type DappMethod = ([^;]+);/)[1].match(/mfc_\w+/g).sort();
+  assert.deepEqual(list('src/background/dapp.ts'), declared);
+  assert.deepEqual(list('src/content/bridge.ts'), declared);
 });

@@ -29,6 +29,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Native community-asset balances and 30-event account history. Assets are always marked unverified and identified by ID. Create and metadata are reviewed and signed separately, with an explicit retry after failed or expired metadata.
 - Asset operations revalidate the account, network, public key, genesis, issuer or balance and a user-approved fee cap in the background. Pending operations are bounded by their mortal expiry and never rebroadcast automatically.
 - The MF Tokens provider supports create (with metadata in the same approval), mint, transfer, burn, freeze, unfreeze and permanent mint locking. Token logo, website and X fields are not available on Main Net (runtime 125 has no asset-metadata pallet for them). Creation keeps its history ID so a retry cannot create a duplicate asset.
+- Digital Assets records requested by mf.life pages: see [Digital Assets provider methods](#digital-assets-provider-methods).
 - Settings with password-gated seed/private-key export, timed reveal, clipboard copy and account deletion.
 - One-click copying of the public 32-byte AccountId (Hex) for mining, alongside the canonical receive address and without exposing account secrets.
 - MF Life visual language, dark theme by default and a light-theme toggle.
@@ -40,6 +41,25 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - EVM, TON, Cardano, Bitcoin and unrelated chains.
 - Swaps until a reviewed protocol or pallet exists.
 - Hardware wallets, proxies and advanced multisig workflows.
+
+## Digital Assets provider methods
+
+Main Net build only. A page detects support with `mfc_getNetwork`: `methods` must include `mfc_previewDigitalAssets` and `mfc_submitDigitalAssets`. Versions before these methods do not answer a method they do not know (the promise stays pending), so ask `mfc_getNetwork` first; from this version on such a call is rejected with `Unsupported provider method`.
+
+Both methods take the same input and need a site connected with `mfc_requestAccounts`:
+
+```js
+{ address: 'mfcx1…', assets: [{ metadataCid: 'bafkrei…', contentSha256: '<64 lowercase hex>', name: 'Shown to the user' }] }
+```
+
+- `address` is the account connected to the site. `assets` has 1 to 20 items; the same CID and hash may not be listed twice; unknown fields are refused.
+- `metadataCid` is a canonical CIDv1 (base32, raw codec, sha2-256). `name` has 1 to 200 characters, is shown as given by the site without control and direction-changing characters, and is never written on chain.
+- `mfc_previewDigitalAssets` opens no window and returns `{ fee, remaining, count }`; `fee` and `remaining` are strings in base units (12 decimals).
+- `mfc_submitDigitalAssets` asks for one approval with the password or biometrics and returns `{ status, extrinsicHash, blockHash, blockNumber, fee, error? }` with `status` `finalized`, `pending` (not final within the waiting time: look the hash up before trying again), `failed` or `dropped`.
+
+The wallet writes `MFCONT1:REC:<metadataCid>:<contentSha256>` itself: `system.remarkWithEvent` for one asset, `utility.batchAll` of them for several. Nothing else can be signed through these methods.
+
+`MFC_LIVE=1 npm run test:digital-assets-live` checks both transactions against the Main Net metadata and prints the current fees; it signs and sends nothing.
 
 ## Secret-export limitation
 

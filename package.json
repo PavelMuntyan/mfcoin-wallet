@@ -1,6 +1,6 @@
 {
   "name": "mfcoin-wallet",
-  "version": "0.7.32",
+  "version": "0.7.32.1",
   "private": true,
   "type": "module",
   "description": "A minimal, security-first browser wallet for MFCoin.",
@@ -10,7 +10,8 @@
     "android:testnet2": "npm run build:testnet2 && cd android && MFC_ANDROID_DEBUG_APPLICATION_ID_SUFFIX=.testnet2 MFC_ANDROID_DEBUG_VERSION_SUFFIX=-testnet2 MFC_ANDROID_DEBUG_APP_LABEL='MFCoin Wallet Testnet 2' ./gradlew --no-daemon assembleDebug",
     "package": "node scripts/package-release.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "test:digital-assets-live": "node scripts/digital-assets-live.mjs"
   },
   "dependencies": {
     "@polkadot/api": "16.4.4",
@@ -18,9 +19,10 @@
     "@polkadot/util": "13.5.5",
     "@polkadot/util-crypto": "13.5.5",
     "@polkadot/wasm-crypto": "7.5.4",
+    "@scure/base": "1.2.6",
+    "qrcode": "1.5.4",
     "react": "18.2.0",
-    "react-dom": "18.2.0",
-    "qrcode": "1.5.4"
+    "react-dom": "18.2.0"
   },
   "devDependencies": {
     "@types/chrome": "0.0.254",

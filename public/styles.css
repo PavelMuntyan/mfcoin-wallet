@@ -322,6 +322,20 @@ html.side-panel { --side-panel-scale: 1; }
 .dapp-confirmation .preview-card p:last-child { border-bottom: 0; }
 .dapp-confirmation .preview-card strong { display: block; color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
 .dapp-confirmation .preview-card .confirmation-address { margin: 12px 0; }
+.digital-assets-count { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 16px 0 8px; color: var(--muted); font-size: 13px; }
+.digital-assets-count strong { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.digital-assets { display: grid; max-height: 340px; margin: 0; padding: 0 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); list-style: none; }
+.dapp-confirmation .digital-assets + .intro { margin: 16px 0; }
+.digital-assets li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 12px 0 6px; border-bottom: 1px solid var(--line); }
+.digital-assets li:last-child { border-bottom: 0; }
+.digital-asset-label { color: var(--muted); font-size: 11px; }
+.digital-assets strong { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.digital-assets dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 2px 0 0; font-size: 11px; line-height: 1.5; }
+.digital-assets dt { color: var(--muted); }
+.digital-assets dd { min-width: 0; margin: 0; text-align: right; }
+.digital-assets code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow-wrap: anywhere; user-select: all; }
+.digital-assets button { justify-self: start; min-height: 40px; padding: 0; border: 0; color: var(--accent); background: none; font-size: 12px; font-weight: 700; cursor: pointer; }
+.digital-assets button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .transaction-state { padding-top: 72px; }
 .transaction-state .primary-button { width: 100%; margin-top: 24px; }
 .transaction-spinner { display: block; width: 42px; height: 42px; margin: 28px 0; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: transaction-spin .8s linear infinite; }

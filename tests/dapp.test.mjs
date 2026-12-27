@@ -88,6 +88,24 @@ test('a second confirmation cannot replace the active request', async () => {
   await assert.rejects(first, /User rejected/);
 });
 
+test('the worker is kept active while a confirmation is open, and only then', async (t) => {
+  let calls = 0;
+  const { getPlatformInfo } = chrome.runtime;
+  chrome.runtime.getPlatformInfo = () => { calls += 1; return Promise.resolve({}); };
+  t.after(() => { chrome.runtime.getPlatformInfo = getPlatformInfo; });
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const before = popups.length;
+  const answer = api.handleDappRequest({ origin, method: 'mfc_requestAccounts' }, senderUrl);
+  while (popups.length === before) await new Promise(resolve => setImmediate(resolve));
+  const id = popups.at(-1).path.split('/').pop();
+  t.mock.timers.tick(60_000);
+  assert.equal(calls, 3);
+  await assert.rejects(api.resolveDappRequest(id, false), /rejected/);
+  await assert.rejects(answer, /rejected/);
+  t.mock.timers.tick(60_000);
+  assert.equal(calls, 3);
+});
+
 test('account proof: one approval signs the fixed proof text with every signing account, never watch-only ones', async () => {
   const { signatureVerify, cryptoWaitReady } = await import('@polkadot/util-crypto');
   await cryptoWaitReady();
@@ -186,4 +204,8 @@ test('D-09: dApp requests that sign a transaction need the password; connect and
   assert.equal(api.needsSigningConfirmation('signature'), true);
   assert.equal(api.needsSigningConfirmation('connect'), false);
   assert.equal(api.needsSigningConfirmation('prove'), false);
+});
+
+test('a confirmation waits two minutes, a Digital Assets batch five', () => {
+  assert.deepEqual(['connect', 'prove', 'sign', 'signature', 'digital'].map(api.approvalTimeoutMs), [120_000, 120_000, 120_000, 120_000, 300_000]);
 });
