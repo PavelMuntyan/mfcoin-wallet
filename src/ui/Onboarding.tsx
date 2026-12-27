@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { WalletState } from '../shared/accounts';
+import { formProblem, friendlyError } from './messages';
 import { enableBiometric, getBiometricStatus, requestBiometricUnlock, type BiometricStatus } from '../web/biometric';
 
 interface Props {
@@ -30,15 +31,21 @@ export default function Onboarding({ initialized, onComplete }: Props) {
     return () => { active = false; };
   }, [initialized]);
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    const form = event.currentTarget;
     if (password.length < 10) {
       setError('Password must contain at least 10 characters');
       return;
     }
     if (!initialized && password !== confirmation) {
       setError('Passwords do not match');
+      return;
+    }
+    const problem = formProblem(form);
+    if (problem) {
+      setError(problem);
       return;
     }
 
@@ -103,7 +110,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
           {busy ? 'Please wait…' : 'Unlock with biometrics'}
         </button>
       )}
-      <form className="form-stack" onSubmit={submit}>
+      <form className="form-stack" onSubmit={submit} noValidate>
         <label>
           Password
           <input
@@ -129,17 +136,17 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             />
           </label>
         )}
-        {initialized && biometric.enabled && biometric.sessionReady === false && <p className="form-notice" role="status">Your biometric session expired after restarting Chrome. Log in with your password and select the option below to restore biometric unlock.</p>}
+        {initialized && biometric.enabled && biometric.sessionReady === false && <p className="form-info" role="status">Your biometric session expired after restarting Chrome. Log in with your password and select the option below to restore biometric unlock.</p>}
         {initialized && biometric.available && (!biometric.enabled || biometric.sessionReady === false) && (
           <button className="biometric-option" type="button" role="switch" aria-checked={useBiometric} onClick={() => setUseBiometric(current => !current)}>
             <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
             <span>Enable biometric unlock after this password login</span>
           </button>
         )}
-        {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button" type="submit" disabled={busy}>
           {busy ? 'Please wait…' : initialized ? 'Unlock with password' : 'Create password'}
         </button>
+        {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
       </form>
     </section>
   );

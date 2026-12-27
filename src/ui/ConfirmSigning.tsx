@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { getBiometricStatus, requestBiometricUnlock } from '../web/biometric';
+import { friendlyError } from './messages';
 
 interface Props {
   busy: boolean;
@@ -44,11 +45,11 @@ export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel
   }
 
   return (
-    <form className="form-stack confirm-signing" onSubmit={submit}>
+    <form className="form-stack confirm-signing" onSubmit={submit} noValidate>
       <label>{passwordLabel}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
       <button className="primary-button" type="submit" disabled={busy || disabled || !password}>{busy ? busyLabel : label}</button>
       {biometric && <button className="secondary-button" type="button" disabled={busy || disabled} onClick={useBiometrics}>{busy ? busyLabel : `${label} with biometrics`}</button>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
     </form>
   );
 }

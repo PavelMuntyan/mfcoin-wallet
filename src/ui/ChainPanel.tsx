@@ -3,6 +3,7 @@ import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
 import { formatAsset, formatMfc, formatMfcBalance, shortHash } from './format';
+import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import MultisendPanel from './MultisendPanel';
@@ -44,6 +45,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
   const [preview, setPreview] = useState<TransferPreview>();
   const [result, setResult] = useState<TransferResult>();
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -62,6 +64,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setResult(undefined);
     setSubmitting(false);
     setError('');
+    setLoadError('');
     setNotice('');
     setBalance('');
     setProven(undefined);
@@ -97,9 +100,12 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     void loadProven(generation);
     try {
       const response = await sendChainRequest<BalanceView>({ type: 'chain.balance', request: { accountId: account.accountId } });
-      if (generation === requestGeneration.current) setBalance(response.data.free);
+      if (generation === requestGeneration.current) {
+        setBalance(response.data.free);
+        setLoadError('');
+      }
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to load balance');
+      if (generation === requestGeneration.current) setLoadError(caught instanceof Error ? caught.message : 'Unable to load balance');
     }
   }
 
@@ -119,8 +125,13 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setTimeout(() => setCopied(false), 1200);
   }
 
-  async function previewTransfer(event: FormEvent) {
+  async function previewTransfer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const problem = formProblem(event.currentTarget);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     const generation = requestGeneration.current;
     setBusy(true);
     setError('');
@@ -153,11 +164,11 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       setPreview(undefined);
       setRecipient('');
       setAmount('');
+      // A finalized payment is shown once, by the result block below the form.
       if (response.data.error) setError(response.data.error);
-      else if (response.data.status === 'finalized') setNotice('Transaction finalized');
       else if (response.data.status === 'pending') setNotice('Transaction submitted. Waiting for finalization; do not submit it again.');
       else if (response.data.status === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
-      else setError('Transaction was included but failed. Review the history before trying again.');
+      else if (response.data.status !== 'finalized') setError('Transaction was included but failed. Review the history before trying again.');
       await Promise.all([loadBalance(generation), loadHistory(undefined, generation)]);
     } catch (caught) {
       if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Transfer failed');
@@ -168,6 +179,9 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       }
     }
   }
+
+  const errorMessage = error && <p className="form-error" role="alert">{error === result?.error && result.status === 'pending' ? pendingError(error) : friendlyError(error)}</p>;
+  const noticeMessage = notice && <p className={noticeClass(notice)} role="status">{notice}</p>;
 
   return (
     <section className="chain-panel">
@@ -189,6 +203,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
           {proven?.status === 'unproven' && <span title={proven.reason}>Not proven: this is only what the node says</span>}
           {proven?.status === 'alarm' && <AlarmNotice />}
           {proven?.status === 'unproven' && proven.update && <UpdateNotice />}
+          {loadError && <p className="form-error" role="alert">{friendlyError(loadError)}</p>}
         </div>
       )}
 
@@ -196,10 +211,12 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
         <details className="send-panel">
           <summary>Send MFC</summary>
           {hasPending && !transactionPending && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
-          <form className="form-stack" onSubmit={previewTransfer}>
+          <form className="form-stack" onSubmit={previewTransfer} noValidate>
             <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
             <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} placeholder="0.001" inputMode="decimal" required /></label>
             <button className="primary-button" type="submit" disabled={busy || hasPending}>{busy ? 'Calculating…' : 'Calculate gas'}</button>
+            {!preview && errorMessage}
+            {!preview && noticeMessage}
           </form>
           {preview && (
             <div className="preview-card">
@@ -209,10 +226,12 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
               <p>Total <strong>{formatMfc(preview.total)}</strong></p>
               <p>Remaining <strong>{formatMfc(preview.remaining)}</strong></p>
               <ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />
+              {errorMessage}
+              {noticeMessage}
             </div>
           )}
           {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Transaction is on its way. Waiting for finalization…</p>}
-          {finalizedResult && <p className="transaction-result"><span>{resultStatus === 'finalized' ? 'Transaction finalized' : 'Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
+          {finalizedResult && <p className={`transaction-result${resultStatus === 'failed' ? ' is-failed' : ''}`}><span>{resultStatus === 'finalized' ? '✓ Transaction finalized' : '! Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
         </details>
       ) : (
         <p className="watch-note">{account.kind === 'watchOnly' ? 'Watch-only accounts cannot sign transactions.' : 'Account network does not match this wallet build.'}</p>
@@ -221,9 +240,6 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK && (
         <MultisendPanel account={account} hasPending={hasPending} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
       )}
-
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="form-notice" role="status">{notice}</p>}
 
       {account.network === WALLET_NETWORK && <AssetPanel account={account} />}
 
@@ -237,7 +253,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
                   <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
                   {entry.kind && entry.kind !== 'transfer' && entry.kind !== 'multisend' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
-                  {entry.error && <p>{entry.error}</p>}
+                  {entry.error && <p className="history-error">{friendlyError(entry.error)}</p>}
                   <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
                 </a>
               ))}

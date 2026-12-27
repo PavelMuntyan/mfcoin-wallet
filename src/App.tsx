@@ -4,6 +4,7 @@ import Onboarding from './ui/Onboarding';
 import AccountDashboard from './ui/AccountDashboard';
 import DappRequestPanel from './ui/DappRequestPanel';
 import type { WalletState } from './shared/accounts';
+import { friendlyError } from './ui/messages';
 import { syncSystemBars } from './web/android-shell';
 
 export default function App() {
@@ -83,8 +84,10 @@ export default function App() {
         </div>
       </header>
 
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="form-notice" role="status">{notice}</p>}
+      {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
+      {notice.startsWith('Biometric unlock was not enabled')
+        ? <p className="form-error" role="alert">{notice}</p>
+        : <>{notice && <p className="form-notice" role="status">{notice}</p>}</>}
       {!state ? (
         <p className="intro">Initializing wallet…</p>
       ) : !state.unlocked ? (

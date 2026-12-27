@@ -6,6 +6,7 @@ import { assetProofText, formatAsset, formatMfc, isEmptyAssetBalance, recipientD
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection, ProvenAssetView } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
+import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
 import { assetHistoryDirection } from '../background/asset-history';
 
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
@@ -35,7 +36,10 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   const [preview, setPreview] = useState<AssetPreview>();
   const [metadataId, setMetadataId] = useState('');
   const [result, setResult] = useState<AssetResult>();
+  // Errors of an operation, of loading the panel and of the history rows are shown where each happened.
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [signing, setSigning] = useState(false);
@@ -53,6 +57,8 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     setMetadataId('');
     setResult(undefined);
     setError('');
+    setLoadError('');
+    setHistoryError('');
     setNotice('');
     setBalances({ assets: [], supported: true, truncated: false });
     setProofs({});
@@ -105,9 +111,9 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   async function refresh(generation = requestGeneration.current) {
     try {
       await Promise.all([loadAssets(generation), loadHistory(undefined, generation)]);
-      if (generation === requestGeneration.current) setError('');
+      if (generation === requestGeneration.current) setLoadError('');
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to load community assets');
+      if (generation === requestGeneration.current) setLoadError(caught instanceof Error ? caught.message : 'Unable to load community assets');
     }
   }
 
@@ -132,7 +138,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       const copied = document.execCommand('copy');
       field.remove();
       if (!copied) {
-        setError('Unable to copy the Explorer link');
+        setHistoryError('Unable to copy the Explorer link');
         return;
       }
     }
@@ -150,8 +156,13 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     setNotice('');
   }
 
-  async function calculate(event: FormEvent) {
+  async function calculate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const problem = formProblem(event.currentTarget);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     const generation = requestGeneration.current;
     setBusy(true);
     setError('');
@@ -176,6 +187,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     const generation = requestGeneration.current;
     setBusy(true);
     setError('');
+    setHistoryError('');
     setNotice('');
     setResult(undefined);
     try {
@@ -185,7 +197,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         setPreview(response.data);
       }
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Unable to preview metadata');
+      if (generation === requestGeneration.current) setHistoryError(caught instanceof Error ? caught.message : 'Unable to preview metadata');
     } finally {
       if (generation === requestGeneration.current) setBusy(false);
     }
@@ -207,7 +219,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       setPreview(undefined);
       setMetadataId('');
       if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : response.data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : response.data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
-      else if (response.data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${response.data.error ? ` (${response.data.error})` : ''}. Use Review metadata below to finish.`);
+      else if (response.data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${response.data.error ? ` (${pendingError(response.data.error)})` : ''}. Use Review metadata below to finish.`);
       else if (response.data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
       else setError('Asset transaction was not finalized successfully. Review its history before trying again.');
       await refresh(generation);
@@ -223,6 +235,9 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
       }
     }
   }
+
+  const errorMessage = error && <p className="form-error" role="alert">{friendlyError(error)}</p>;
+  const noticeMessage = notice && <p className={noticeClass(notice)} role="status">{notice}</p>;
 
   return (
     <details className="assets-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -256,7 +271,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
               {OPERATIONS.map((item) => <button key={item.id} type="button" role="tab" aria-selected={operation === item.id} onClick={() => changeOperation(item.id)}>{item.label}</button>)}
             </div>
             {hasPending && <p className="watch-note">An asset transaction is pending. Wait for a final status before signing another one.</p>}
-            <form className="form-stack" onSubmit={calculate}>
+            <form className="form-stack" onSubmit={calculate} noValidate>
               {operation === 'create' ? (
                 <>
                   <p>Create reserves 100 MFC plus metadata deposits. One approval sends two transactions: the asset, then its name, symbol and decimals. Names and symbols are unverified.</p>
@@ -275,6 +290,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
                 </>
               )}
               <button className="primary-button" type="submit" disabled={busy || hasPending}>Review operation</button>
+              {!preview && errorMessage}
             </form>
             {preview && (
               <div className="preview-card">
@@ -286,18 +302,20 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
                 <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
                 <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
                 <ConfirmSigning busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />
+                {errorMessage}
               </div>
             )}
             {signing && <div className="transaction-state" role="status"><span className="transaction-spinner" aria-hidden="true"></span><p>Signing and sending. Awaiting finalization…</p></div>}
-            {result && <p className="form-notice">{result.status}: <code>{shortHash(result.hash)}</code></p>}
+            {result && <p className="watch-note">{result.status}: <code>{shortHash(result.hash)}</code></p>}
+            {noticeMessage}
           </div>
         )}
         {account.kind === 'watchOnly' && <p className="watch-note">Watch-only accounts cannot create, mint or transfer assets.</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {notice && <p className="form-notice" role="status">{notice}</p>}
+        {loadError && <p className="form-error" role="alert">{friendlyError(loadError)}</p>}
 
         <section className="asset-history">
           <h3>Asset history</h3>
+          {historyError && <p className="form-error" role="alert">{friendlyError(historyError)}</p>}
           {historyPage?.source === 'local' && <p className="watch-note">Explorer is unavailable. Showing local asset history only.</p>}
           {history.length ? history.slice(0, 5).map((entry) => (
             <article className="history-row" key={entry.id || entry.hash}>

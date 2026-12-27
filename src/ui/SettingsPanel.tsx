@@ -1,9 +1,14 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendWalletRequest } from './api';
 import type { PublicAccount, SecretFormat, WalletState } from '../shared/accounts';
 import { copySecret as copySecretToClipboard } from './clipboard';
 import { NetworksSettings } from './Networks';
+import { formProblem, friendlyError } from './messages';
 import { disableBiometric, getBiometricStatus, type BiometricStatus } from '../web/biometric';
+
+/** A revealed phrase or key stays until «Hide», but never longer than this. */
+const SECRET_VISIBLE_MS = 90_000;
+type Spot = 'biometric' | 'reveal' | 'secret' | 'delete';
 
 interface Props {
   account: PublicAccount;
@@ -21,8 +26,11 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
   const [deletePassword, setDeletePassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [secret, setSecret] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<{ at: Spot; text: string }>();
+  const [notice, setNotice] = useState<{ at: Spot; text: string }>();
+  // A reply that arrives after the panel was closed or the account changed must not show a secret.
+  const revealGeneration = useRef(0);
+  const secretBox = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
@@ -32,33 +40,67 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     setPassword('');
     setDeletePassword('');
     setConfirmation('');
+    revealGeneration.current += 1;
     setSecret('');
     setShowDelete(false);
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     void getBiometricStatus().then(setBiometric);
   }, [account.id, account.kind]);
 
   useEffect(() => {
     if (!secret) return;
-    const timer = setTimeout(() => setSecret(''), 10_000);
+    secretBox.current?.scrollIntoView({ block: 'nearest' });
+    const timer = setTimeout(() => setSecret(''), SECRET_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [secret]);
 
-  async function reveal(event: FormEvent) {
+  // Leaving the wallet (another app or tab, screen off) hides the secret at once.
+  useEffect(() => {
+    const hide = () => {
+      if (!document.hidden) return;
+      revealGeneration.current += 1;
+      setSecret('');
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+
+  /** The wallet's own words for an empty field instead of the browser's bubble. */
+  function incomplete(at: Spot, event: FormEvent<HTMLFormElement>): boolean {
     event.preventDefault();
+    const problem = formProblem(event.currentTarget);
+    if (problem) {
+      setNotice(undefined);
+      setError({ at, text: problem });
+    }
+    return Boolean(problem);
+  }
+
+  function messages(at: Spot) {
+    return (
+      <>
+        {error?.at === at && <p className="form-error" role="alert">{friendlyError(error.text)}</p>}
+        {notice?.at === at && <p className="form-notice" role="status">{notice.text}</p>}
+      </>
+    );
+  }
+
+  async function reveal(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('reveal', event)) return;
+    const generation = ++revealGeneration.current;
     setBusy(true);
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     setSecret('');
     try {
       const response = await sendWalletRequest({ type: 'accounts.exportSecret', request: { id: account.id, password, format } });
       if (!response.secret) throw new Error('Secret export failed');
-      setSecret(response.secret);
+      if (generation === revealGeneration.current && !document.hidden) setSecret(response.secret);
       setPassword('');
       onChange(response.state);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Secret export failed');
+      setError({ at: 'reveal', text: caught instanceof Error ? caught.message : 'Secret export failed' });
     } finally {
       setBusy(false);
     }
@@ -68,29 +110,29 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     if (!secret) return;
     try {
       await copySecretToClipboard(secret);
-      setNotice('Secret copied. The wallet empties the clipboard in 30 seconds. Clipboard history and other applications can still keep a copy.');
+      setNotice({ at: 'secret', text: 'Secret copied. The wallet empties the clipboard in 30 seconds. Clipboard history and other applications can still keep a copy.' });
     } catch {
-      setError('Clipboard access was denied');
+      setError({ at: 'secret', text: 'Clipboard access was denied' });
     }
   }
 
   function disableBiometrics() {
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     try {
       disableBiometric();
       setBiometric({ ...biometric, enabled: false });
-      setNotice('Biometric unlock is disabled. Your wallet password is still required.');
+      setNotice({ at: 'biometric', text: 'Biometric unlock is disabled. Your wallet password is still required.' });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Unable to disable biometric unlock');
+      setError({ at: 'biometric', text: caught instanceof Error ? caught.message : 'Unable to disable biometric unlock' });
     }
   }
 
-  async function remove(event: FormEvent) {
-    event.preventDefault();
+  async function remove(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('delete', event)) return;
     setBusy(true);
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     try {
       const response = await sendWalletRequest({ type: 'accounts.remove', request: { id: account.id, password: deletePassword } });
       setDeletePassword('');
@@ -98,14 +140,20 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
       setSecret('');
       onDeleted(response.state);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Account deletion failed');
+      setError({ at: 'delete', text: caught instanceof Error ? caught.message : 'Account deletion failed' });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <details className="settings-panel">
+    <details className="settings-panel" onToggle={(event) => {
+      if (!event.currentTarget.open) {
+        revealGeneration.current += 1;
+        setSecret('');
+        setPassword('');
+      }
+    }}>
       <summary>Settings</summary>
       <div className="settings-content">
         <section>
@@ -119,10 +167,11 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
               {biometric.enabled && <button className="secondary-button" type="button" onClick={disableBiometrics}>Disable</button>}
             </div>
           )}
+          {messages('biometric')}
           {account.kind !== 'watchOnly' ? (
             <>
               <p>Export only in a private place. Anyone with this secret controls your funds. Screenshots, screen recordings, other applications and clipboard history can expose it.</p>
-              <form className="form-stack" onSubmit={reveal}>
+              <form className="form-stack" onSubmit={reveal} noValidate>
                 {account.kind === 'seed' && (
                   <div className="export-format" role="group" aria-label="Export format">
                     <span className="field-label">Export format</span>
@@ -134,16 +183,27 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
                   </div>
                 )}
                 <label>Wallet password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
-                <button className={`secondary-button reveal-secret-button${secret ? '' : ' glow'}`} type="submit" disabled={busy}>Reveal secret for 10 seconds</button>
+                <button className={`secondary-button reveal-secret-button${secret ? '' : ' glow'}`} type="submit" disabled={busy}>{format === 'seedPhrase' ? 'Show seed phrase' : 'Show private key'}</button>
+                {messages('reveal')}
               </form>
-              <div className="secret-export">
-                <code>{secret || '••••••••••••••••••••••••••••••••'}</code>
-                {secret && (
-                  <div className="secret-actions">
-                    <button className="text-button" type="button" onClick={() => setSecret('')}>Hide now</button>
-                    <button className="text-button copy-secret-button" type="button" onClick={copySecret}><CopyIcon /> Copy secret</button>
-                  </div>
+              <div className="secret-export" ref={secretBox}>
+                {secret && format === 'seedPhrase' ? (
+                  <ol className="seed-grid" aria-label="Seed phrase words">
+                    {secret.trim().split(/\s+/).map((word, index) => <li key={index}>{word}</li>)}
+                  </ol>
+                ) : (
+                  <code>{secret || '••••••••••••••••••••••••••••••••'}</code>
                 )}
+                {secret && (
+                  <>
+                    <p className="secret-hint">Hides by itself after 90 seconds or when you leave the wallet.</p>
+                    <div className="secret-actions">
+                      <button className="secondary-button" type="button" onClick={() => setSecret('')}>Hide</button>
+                      <button className="text-button copy-secret-button" type="button" onClick={copySecret}><CopyIcon /> Copy secret</button>
+                    </div>
+                  </>
+                )}
+                {messages('secret')}
               </div>
             </>
           ) : (
@@ -158,7 +218,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
           {!showDelete ? (
             <button className="secondary-button" type="button" onClick={() => setShowDelete(true)}>Delete from this device</button>
           ) : (
-            <form className="form-stack" onSubmit={remove}>
+            <form className="form-stack" onSubmit={remove} noValidate>
               <p>This removes the account and its local history. Without a seed phrase or private key backup, funds cannot be recovered.</p>
               <label>Type DELETE to confirm<input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required pattern="DELETE" /></label>
               <label>Wallet password<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="off" required /></label>
@@ -166,11 +226,10 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
                 <button className="secondary-button" type="button" onClick={() => { setShowDelete(false); setConfirmation(''); setDeletePassword(''); }}>Cancel</button>
                 <button className="danger-button" type="submit" disabled={busy || confirmation !== 'DELETE'}>Delete account</button>
               </div>
+              {messages('delete')}
             </form>
           )}
         </section>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {notice && <p className="form-notice" role="status">{notice}</p>}
       </div>
     </details>
   );

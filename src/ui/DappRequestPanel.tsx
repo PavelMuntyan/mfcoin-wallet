@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { friendlyError } from './messages';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { DigitalAsset, DigitalAssetsResult } from '../shared/digital-assets';
 import type { PublicAccount, WalletState } from '../shared/accounts';
@@ -174,7 +175,7 @@ export default function DappRequestPanel({ id, state }: Props) {
             </li>
           ))}
         </ul>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
         <div className="delete-actions">
           <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
           <button className="primary-button" type="button" disabled={!confirmReady || busy || !proofIds?.length} onClick={() => resolve(true)}>Sign and share</button>
@@ -232,7 +233,7 @@ export default function DappRequestPanel({ id, state }: Props) {
           <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
         </div>
         <p className="intro">This is an electronic signature inside MF Life and MFCoin. It is not a qualified electronic signature under eIDAS or national law.</p>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
         {/* The password or biometrics for every signature, as in the wallet itself */}
         <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />
         <div className="delete-actions">
@@ -280,7 +281,7 @@ export default function DappRequestPanel({ id, state }: Props) {
           <p>Network fee <strong>{formatMfcExact(preview.fee)}</strong></p>
           <p>Remaining native balance <strong>{formatMfcExact(preview.remaining)}</strong></p>
         </div>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
         {/* The password or biometrics for every signature, as in the wallet itself */}
         <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />
         <div className="delete-actions">
@@ -319,7 +320,7 @@ export default function DappRequestPanel({ id, state }: Props) {
     </section>
   );
 
-  if (error && !pending) return <section className="onboarding"><p className="eyebrow">DAPP REQUEST</p><h1>Request unavailable.</h1><p className="form-error" role="alert">{error}</p><button className="secondary-button" type="button" onClick={backToWallet}>Back to wallet</button></section>;
+  if (error && !pending) return <section className="onboarding"><p className="eyebrow">DAPP REQUEST</p><h1>Request unavailable.</h1><p className="form-error" role="alert">{friendlyError(error)}</p><button className="secondary-button" type="button" onClick={backToWallet}>Back to wallet</button></section>;
   if (!pending) return <p className="intro">Loading confirmation…</p>;
   const preview = pending.preview;
 
@@ -358,7 +359,7 @@ export default function DappRequestPanel({ id, state }: Props) {
           )}
         </>
       )}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
       {pending.kind !== 'connect' && <ConfirmSigning busy={busy} disabled={!confirmReady} label="Sign and send" busyLabel="Signing and sending…" onConfirm={(password) => resolve(true, password)} />}
       <div className="delete-actions">
         <button className="secondary-button" type="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>

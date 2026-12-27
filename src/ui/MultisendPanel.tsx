@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
 import { formatAsset, formatMfc, shortHash, tokenText } from './format';
+import { friendlyError, pendingError } from './messages';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult } from '../shared/chain';
 import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
@@ -137,6 +138,8 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
 
   const amountText = (value: string, units = decimals, unit = symbol) => formatAsset(value, units, unit);
 
+  const errorMessage = error && <p className="form-error" role="alert">{friendlyError(error)}</p>;
+
   return (
     <details className="send-panel multisend-panel">
       <summary>Send to many</summary>
@@ -162,7 +165,7 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
           <div className="form-stack multisend-csv">
             <label>One recipient per line<textarea value={csv} onChange={(event) => { setCsv(event.target.value); setCsvErrors([]); }} rows={6} spellCheck={false} autoComplete="off" placeholder={`address,amount[,asset]\n${ADDRESS_HRP}1…,12.5\n${ADDRESS_HRP}1…,0.75`} /></label>
             <p className="multisend-hint">Columns: address, amount, optional asset (MFC or token ID). Comma, semicolon or tab. Amounts use a dot, no thousands separators. A header line and # comments are skipped.</p>
-            {csvErrors.map((item) => <p className="form-error" role="alert" key={item}>{item}</p>)}
+            {csvErrors.map((item) => <p className="form-error" role="alert" key={item}>{friendlyError(item)}</p>)}
             <button className="secondary-button" type="button" onClick={loadCsv} disabled={!csv.trim()}>Load list (replaces rows)</button>
           </div>
         ) : (
@@ -174,7 +177,7 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
                   <input aria-label={`Recipient ${index + 1} address`} value={row.address} onChange={(event) => updateRow(row.key, 'address', event.target.value)} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" spellCheck={false} />
                   <input aria-label={`Recipient ${index + 1} amount`} value={row.amount} onChange={(event) => updateRow(row.key, 'amount', event.target.value)} placeholder="0.00" inputMode="decimal" autoComplete="off" />
                   <button className="multisend-remove" type="button" aria-label={`Remove recipient ${index + 1}`} onClick={() => removeRow(row.key)}>×</button>
-                  {rowError(index) && <small className="multisend-row-error">{rowError(index)!.replace(/^(Line|Row) \d+: /, '')}</small>}
+                  {rowError(index) && <small className="multisend-row-error">{friendlyError(rowError(index)!.replace(/^(Line|Row) \d+: /, ''))}</small>}
                 </li>
               ))}
             </ol>
@@ -183,10 +186,11 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
               <span>{filled.length} / {MULTISEND_MAX_RECIPIENTS} recipients</span>
               <strong>{amountText(check.total)}</strong>
             </div>
-            {filled.length > 0 && check.errors.filter((item) => !/^(Line|Row) /.test(item)).map((item) => <p className="form-error" role="alert" key={item}>{item}</p>)}
+            {filled.length > 0 && check.errors.filter((item) => !/^(Line|Row) /.test(item)).map((item) => <p className="form-error" role="alert" key={item}>{friendlyError(item)}</p>)}
             {check.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
             {hasPending && !submitting && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
             <button className="primary-button" type="submit" disabled={busy || hasPending || !check.valid}>{busy && !submitting ? 'Calculating…' : 'Review batch'}</button>
+            {!preview && errorMessage}
           </form>
         )}
 
@@ -207,22 +211,24 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
             <p>MFC remaining <strong>{formatMfc(preview.remaining)}</strong></p>
             {preview.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
             <ConfirmSigning busy={busy} disabled={hasPending} label={`Sign and send to ${preview.count}`} busyLabel="Signing and sending…" onConfirm={confirm} />
+            {errorMessage}
           </div>
         )}
 
         {submitting && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Batch is on its way. Waiting for finalization…</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {mode === 'csv' && !preview && errorMessage}
 
         {result && (
           <div className="multisend-result">
-            <p className="transaction-result">
-              <span>{result.status === 'finalized' ? `Batch finalized: ${result.rowStatus.filter((item) => item === 'paid').length} of ${result.count} paid`
+            <p className={`transaction-result${result.status === 'failed' || result.status === 'dropped' ? ' is-failed' : result.status === 'pending' ? ' is-pending' : ''}`}>
+              <span>{result.status === 'finalized' ? '✓ ' : result.status === 'pending' ? '' : '! '}
+                {result.status === 'finalized' ? `Batch finalized: ${result.rowStatus.filter((item) => item === 'paid').length} of ${result.count} paid`
                 : result.status === 'failed' ? 'Batch included but failed: nobody was paid, only the fee was charged'
                 : result.status === 'pending' ? 'Batch submitted. Waiting for finalization; do not submit it again.'
                 : 'Batch expired or was dropped. Nobody was paid.'}</span>
               <a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a>
             </p>
-            {result.error && <p className="form-error" role="alert">{result.error}</p>}
+            {result.error && <p className="form-error" role="alert">{result.status === 'pending' ? pendingError(result.error) : friendlyError(result.error)}</p>}
             <ol className="multisend-review-list multisend-status-list">
               {result.rows.map((row, index) => (
                 <li key={`${row.accountId}-${index}`} data-status={result.rowStatus[index]}>

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendChainRequest, sendWalletRequest } from './api';
 import { formatMfcShort } from './format';
+import { formProblem, friendlyError } from './messages';
 import ChainPanel from './ChainPanel';
 import { ChainView, NetworkSwitcher, PortfolioView, PrivacySheet } from './Networks';
 import { useMultichain } from './useMultichain';
@@ -15,6 +16,8 @@ interface Props {
 }
 
 type AccountTab = 'new' | 'import' | 'watchOnly';
+/** Which button a message belongs to; 'top' is under the heading. */
+type Spot = 'top' | 'backup' | 'create' | 'seed' | 'key' | 'watch';
 
 // Balances in the account list: tMFC on test networks, MFC on Main Net.
 const BALANCE_SYMBOL = WALLET_NETWORK === 'mainnet' ? 'MFC' : 'tMFC';
@@ -51,8 +54,8 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   const [backup, setBackup] = useState<BackupChallenge>();
   const [backupWords, setBackupWords] = useState<string[]>([]);
   const [backupHidden, setBackupHidden] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<{ at: Spot; text: string }>();
+  const [notice, setNotice] = useState<{ at: Spot; text: string }>();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hexCopied, setHexCopied] = useState(false);
@@ -104,25 +107,45 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     return value === undefined ? '—' : formatMfcShort(value, BALANCE_SYMBOL);
   }
 
-  async function run(action: () => Promise<Extract<AccountResponse, { ok: true }>>): Promise<Extract<AccountResponse, { ok: true }> | undefined> {
+  async function run(at: Spot, action: () => Promise<Extract<AccountResponse, { ok: true }>>): Promise<Extract<AccountResponse, { ok: true }> | undefined> {
     setBusy(true);
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     try {
       const response = await action();
       onChange(response.state);
       return response;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Request failed');
+      setError({ at, text: caught instanceof Error ? caught.message : 'Request failed' });
       return undefined;
     } finally {
       setBusy(false);
     }
   }
 
-  async function create(event: FormEvent) {
+  /** The wallet's own words for an empty field, under the same button as other errors. */
+  function incomplete(at: Spot, event: FormEvent<HTMLFormElement>): boolean {
     event.preventDefault();
-    const response = await run(() => sendWalletRequest({ type: 'accounts.create', request: { name } }));
+    const problem = formProblem(event.currentTarget);
+    if (problem) {
+      setNotice(undefined);
+      setError({ at, text: problem });
+    }
+    return Boolean(problem);
+  }
+
+  function messages(at: Spot) {
+    return (
+      <>
+        {error?.at === at && <p className="form-error" role="alert">{at === 'watch' ? friendlyError(error.text).replace(' from the recipient', '') : friendlyError(error.text)}</p>}
+        {notice?.at === at && <p className="form-notice" role="status">{notice.text}</p>}
+      </>
+    );
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('create', event)) return;
+    const response = await run('create', () => sendWalletRequest({ type: 'accounts.create', request: { name } }));
     if (response?.backup) {
       setBackup(response.backup);
       setBackupHidden(false);
@@ -131,47 +154,46 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     }
   }
 
-  async function confirmBackup(event: FormEvent) {
-    event.preventDefault();
-    if (!backup) return;
-    const response = await run(() => sendWalletRequest({ type: 'accounts.confirmBackup', request: { creationId: backup.creationId, words: backupWords } }));
+  async function confirmBackup(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('backup', event) || !backup) return;
+    const response = await run('backup', () => sendWalletRequest({ type: 'accounts.confirmBackup', request: { creationId: backup.creationId, words: backupWords } }));
     if (response) {
       setBackup(undefined);
       setBackupWords([]);
-      setNotice('Backup verified. Account created.');
+      setNotice({ at: 'top', text: 'Backup verified. Account created.' });
     }
   }
 
-  async function importSeed(event: FormEvent) {
-    event.preventDefault();
-    const response = await run(() => sendWalletRequest({ type: 'accounts.importSeed', request: { name, mnemonic } }));
+  async function importSeed(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('seed', event)) return;
+    const response = await run('seed', () => sendWalletRequest({ type: 'accounts.importSeed', request: { name, mnemonic } }));
     if (response) {
       setMnemonic('');
-      setNotice('Seed phrase imported');
+      setNotice({ at: 'seed', text: 'Seed phrase imported' });
     }
   }
 
-  async function importKey(event: FormEvent) {
-    event.preventDefault();
-    const response = await run(() => sendWalletRequest({ type: 'accounts.importPrivateKey', request: { name, privateKey } }));
+  async function importKey(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('key', event)) return;
+    const response = await run('key', () => sendWalletRequest({ type: 'accounts.importPrivateKey', request: { name, privateKey } }));
     if (response) {
       setPrivateKey('');
-      setNotice('Private key imported');
+      setNotice({ at: 'key', text: 'Private key imported' });
     }
   }
 
-  async function addWatchOnly(event: FormEvent) {
-    event.preventDefault();
-    const response = await run(() => sendWalletRequest({ type: 'accounts.watchOnly', request: { name, address: watchAddress, network: WALLET_NETWORK } }));
+  async function addWatchOnly(event: FormEvent<HTMLFormElement>) {
+    if (incomplete('watch', event)) return;
+    const response = await run('watch', () => sendWalletRequest({ type: 'accounts.watchOnly', request: { name, address: watchAddress, network: WALLET_NETWORK } }));
     if (response) {
       setWatchAddress('');
-      setNotice('Watch-only account added');
+      setNotice({ at: 'watch', text: 'Watch-only account added' });
     }
   }
 
   async function chooseAccount(id: string) {
     setAccountMenuOpen(false);
-    await run(() => sendWalletRequest({ type: 'accounts.select', request: { id } }));
+    await run('top', () => sendWalletRequest({ type: 'accounts.select', request: { id } }));
   }
 
   async function copyAddress() {
@@ -227,16 +249,24 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         <button className="secondary-button" type="button" onClick={onLock}>Lock</button>
       </div>
 
+      {messages('top')}
+
       {backup && (
         <section className="backup-card" aria-label="Seed phrase backup">
           <p className="eyebrow">SAVE THIS SEED PHRASE OFFLINE</p>
           <h2>Confirm your backup.</h2>
           <p>Write these words down. The account will not be activated until you confirm three randomly selected words.</p>
-          <code className="seed-backup">{backupHidden ? '••••••••••••••••••••••••' : backup.mnemonic}</code>
+          {!backupHidden && (
+            <ol className="seed-grid seed-backup" aria-label="Seed phrase words">
+              {backup.mnemonic.split(' ').map((word, index) => <li key={index}>{word}</li>)}
+            </ol>
+          )}
           {!backupHidden ? (
             <button className="primary-button" type="button" onClick={() => setBackupHidden(true)}>I wrote down the seed phrase</button>
           ) : (
-            <form className="form-stack" onSubmit={confirmBackup}>
+            <>
+            <button className="secondary-button show-words" type="button" onClick={() => setBackupHidden(false)}>← Show the words again</button>
+            <form className="form-stack" onSubmit={confirmBackup} noValidate>
               {backup.wordIndexes.map((wordIndex, index) => (
                 <label key={wordIndex}>Word #{wordIndex + 1}<input value={backupWords[index] || ''} onChange={(event) => {
                   const words = [...backupWords];
@@ -245,7 +275,9 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
                 }} autoComplete="off" spellCheck={false} required /></label>
               ))}
               <button className="primary-button" type="submit" disabled={busy}>Verify backup and create account</button>
+              {messages('backup')}
             </form>
+            </>
           )}
         </section>
       )}
@@ -287,10 +319,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         </article>
       )}
 
-      {current && <ChainPanel account={current} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice('Account deleted from this device'); }} />}
-
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="form-notice" role="status">{notice}</p>}
+      {current && <ChainPanel account={current} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice({ at: 'top', text: 'Account deleted from this device' }); }} />}
 
       <div className="account-actions">
         <div className="account-tabs" role="tablist" aria-label="Account management" onKeyDown={(event) => {
@@ -324,39 +353,43 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
 
         <section className="account-tab-panel" id={`account-panel-${activeTab}`} role="tabpanel" aria-labelledby={`account-tab-${activeTab}`}>
           {activeTab === 'new' && (
-            <form className="form-stack" onSubmit={create}>
+            <form className="form-stack" onSubmit={create} noValidate>
               <h2>Create account</h2>
               <p>Generate a new Sr25519 account and back up its seed phrase offline.</p>
               <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
               <button className="primary-button" type="submit" disabled={busy}>Create account</button>
+              {messages('create')}
             </form>
           )}
 
           {activeTab === 'import' && (
             <div className="import-forms">
-              <form className="form-stack" onSubmit={importSeed}>
+              <form className="form-stack" onSubmit={importSeed} noValidate>
                 <h2>Import seed phrase</h2>
                 <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
                 <label>Seed phrase<textarea value={mnemonic} onChange={(event) => setMnemonic(event.target.value)} autoComplete="off" spellCheck={false} rows={3} required /></label>
                 <button className="primary-button" type="submit" disabled={busy}>Import seed phrase</button>
+                {messages('seed')}
               </form>
-              <form className="form-stack" onSubmit={importKey}>
+              <form className="form-stack" onSubmit={importKey} noValidate>
                 <h2>Import private key</h2>
                 <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
                 <label>Private key<input type="password" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} autoComplete="off" placeholder="0x…" required /></label>
                 <button className="secondary-button" type="submit" disabled={busy}>Import private key</button>
+                {messages('key')}
               </form>
             </div>
           )}
 
           {activeTab === 'watchOnly' && (
-            <form className="form-stack" onSubmit={addWatchOnly}>
+            <form className="form-stack" onSubmit={addWatchOnly} noValidate>
               <h2>Add watch-only account</h2>
               <p>Track a public address. Watch-only accounts can never sign transactions.</p>
               <label>Account name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={32} required /></label>
               <p>Network: <strong>{NETWORK_LABEL}</strong></p>
               <label>Public address<input value={watchAddress} onChange={(event) => setWatchAddress(event.target.value)} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
               <button className="primary-button" type="submit" disabled={busy}>Add watch-only</button>
+              {messages('watch')}
             </form>
           )}
         </section>

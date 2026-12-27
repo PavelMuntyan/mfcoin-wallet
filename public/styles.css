@@ -22,6 +22,7 @@ button { font: inherit; }
   --accent-contrast: #171b13;
   --danger: #ff6b5e;
   --danger-soft: rgba(255, 107, 94, .09);
+  --accent-soft: rgba(217, 255, 99, .08);
   /* Test networks (amber); never used for errors or alarms. */
   --test: #ffc04d;
   --test-soft: rgba(255, 192, 77, .10);
@@ -42,6 +43,7 @@ button { font: inherit; }
   --accent-contrast: #fffef9;
   --danger: #b3261e;
   --danger-soft: rgba(179, 38, 30, .07);
+  --accent-soft: rgba(89, 116, 0, .08);
   --test: #8f5800;
   --test-soft: rgba(143, 88, 0, .08);
 }
@@ -106,7 +108,6 @@ textarea { resize: vertical; min-height: 74px; }
 .biometric-setting p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .biometric-setting .secondary-button { flex-shrink: 0; padding: 8px 12px; }
 button:disabled { cursor: not-allowed; opacity: .5; }
-.form-error, .form-notice { margin: 18px 0 0; color: var(--accent); font-size: 13px; line-height: 1.5; }
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-top: 44px; }
 .dashboard h1 { margin-bottom: 0; }
 .account-card { position: relative; margin-top: 22px; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
@@ -359,7 +360,6 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-content { display: grid; gap: 12px; padding: 0 16px 16px; }
 .multisend-content .form-stack, .multisend-content .preview-card { margin-top: 0; padding: 0; }
 .multisend-content .watch-note { padding: 0; }
-.multisend-content .form-error { margin: 0; }
 .multisend-intro, .multisend-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .account-tabs.multisend-assets { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
 .account-tabs.multisend-mode { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -367,12 +367,12 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-row-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 32px; align-items: center; gap: 6px; }
 .multisend-row-list input { min-width: 0; padding: 10px; font-size: 12px; }
 .multisend-row-list input[inputmode="decimal"] { font-variant-numeric: tabular-nums; text-align: right; }
-.multisend-row-list li.has-error input { border-color: var(--accent); }
+.multisend-row-list li.has-error input { border-color: var(--danger); }
 .multisend-row-number { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .multisend-remove { width: 32px; height: 38px; padding: 0; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: transparent; cursor: pointer; font-size: 17px; line-height: 1; }
 .multisend-remove:hover { border-color: var(--accent); color: var(--accent); }
 .multisend-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.multisend-row-error { grid-column: 2 / -1; color: var(--accent); font-size: 11px; line-height: 1.4; }
+.multisend-row-error { grid-column: 2 / -1; color: var(--danger); font-size: 11px; line-height: 1.4; }
 .multisend-csv textarea { min-height: 128px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; white-space: pre; }
 .multisend-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 11px 13px; border-radius: 11px; color: var(--muted); background: var(--panel-soft); font-size: 12px; }
 .multisend-summary strong { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
@@ -494,3 +494,29 @@ html.side-panel { --side-panel-scale: 1; }
 .sheet .biometric-option { padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); font-size: 12px; }
 .networks-settings .biometric-option + .biometric-option { margin-top: 10px; }
 .networks-settings p { margin: 0 0 14px; }
+
+/* Messages: an error must never look like success. «!» is danger, «✓» is done, plain text is in progress. */
+.wallet-shell p.form-error, .wallet-shell p.form-notice, .wallet-shell p.form-info { display: flex; align-items: flex-start; justify-content: flex-start; gap: 9px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid; border-radius: 11px; font-size: 13px; font-weight: 600; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
+.wallet-shell p.form-error { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+.wallet-shell p.form-notice { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.wallet-shell p.form-info { border-color: var(--line); color: var(--text); background: var(--panel-soft); }
+p.form-error::before, p.form-notice::before { flex: 0 0 18px; height: 18px; border-radius: 50%; font-size: 12px; font-weight: 900; line-height: 18px; text-align: center; }
+p.form-error::before { content: "!"; color: var(--bg); background: var(--danger); }
+p.form-notice::before { content: "✓"; color: var(--accent-contrast); background: var(--accent); }
+.wallet-shell .send-panel > p.form-error, .wallet-shell .send-panel > p.form-notice, .wallet-shell .send-panel > p.form-info { margin: 0 16px 16px; }
+.wallet-shell .send-panel form > p.form-error, .wallet-shell .send-panel form > p.form-notice, .wallet-shell .send-panel form > p.form-info, .wallet-shell .form-stack > p.form-error, .wallet-shell .form-stack > p.form-notice, .wallet-shell .preview-card > p.form-error, .wallet-shell .preview-card > p.form-info, .wallet-shell .multisend-content p.form-error, .wallet-shell .assets-content p.form-error, .wallet-shell .assets-content p.form-notice, .wallet-shell .assets-content p.form-info { margin: 0; }
+.history-list .history-entry p.history-error { color: var(--danger); }
+.transaction-result > span:first-child { padding: 10px 12px; border: 1px solid var(--accent); border-radius: 11px; background: var(--accent-soft); font-weight: 600; }
+.transaction-result.is-pending > span:first-child { border-color: var(--line); color: var(--text); background: var(--panel-soft); }
+.transaction-result.is-failed > span:first-child { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+
+/* Recovery phrase as numbered words, two columns. The numbers are drawn, so selecting copies words only. */
+.seed-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 16px 0; padding: 0; list-style: none; counter-reset: seed; }
+.seed-grid li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); background: var(--panel-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; counter-increment: seed; }
+.seed-grid li::before { content: counter(seed); flex: 0 0 18px; color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.backup-card .secondary-button.show-words { align-self: flex-start; margin-top: 14px; }
+.secret-export .seed-grid { margin: 0; }
+.secret-export .seed-grid li { background: var(--panel); }
+.secret-export .secret-hint { margin: 10px 0 0; font-size: 12px; }
+.secret-export .secret-actions .secondary-button { padding: 9px 22px; }
+.secret-export .copy-secret-button { font-size: 12px; }
