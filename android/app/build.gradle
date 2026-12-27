@@ -25,7 +25,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode 733
-        versionName '0.7.31'
+        versionName '0.7.31.1'
         manifestPlaceholders = [appLabel: 'MFCoin Wallet']
     }
 

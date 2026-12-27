@@ -14,7 +14,7 @@ interface StoredCredential {
 }
 
 interface PrfCredential extends PublicKeyCredential {
-  getExtensionResults(): { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } }
+  getClientExtensionResults(): AuthenticationExtensionsClientOutputs & { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
 }
 
 type PrfInputs = AuthenticationExtensionsClientInputs & { prf: { eval: { first: Uint8Array } } };
@@ -78,8 +78,8 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 function prfExtension(credential: PrfCredential | null): { enabled?: boolean; first?: ArrayBuffer } {
-  if (!credential || typeof credential.getExtensionResults !== 'function') return {};
-  const prf = credential.getExtensionResults().prf;
+  if (!credential || typeof credential.getClientExtensionResults !== 'function') return {};
+  const prf = credential.getClientExtensionResults().prf;
   return { enabled: prf?.enabled, first: prf?.results?.first };
 }
 
@@ -199,7 +199,7 @@ export async function enableWebAuthn(password: string): Promise<void> {
       } as StoredCredential
     });
   } catch (error) {
-    if (!(error instanceof Error) || !/PRF extension|getExtensionResults/.test(error.message)) throw error;
+    if (!(error instanceof Error) || !/PRF extension|getClientExtensionResults/.test(error.message)) throw error;
     throw error.message.startsWith(PRF_UNSUPPORTED) ? error : new Error(PRF_UNSUPPORTED);
   }
 }

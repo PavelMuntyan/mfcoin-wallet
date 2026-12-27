@@ -17,7 +17,7 @@ const secret = crypto.getRandomValues(new Uint8Array(32)).buffer;
 function credential() {
   return {
     rawId: new Uint8Array([1, 2, 3, 4]),
-    getExtensionResults() { return { prf: { results: { first: secret } } }; }
+    getClientExtensionResults() { return { prf: { results: { first: secret } } }; }
   };
 }
 function platformAuthenticator() {
@@ -74,10 +74,10 @@ test('WebAuthn rejects empty PRF results without an assertion fallback', async (
   globalThis.navigator = {
     credentials: {
       async create() {
-        return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
+        return { rawId: new Uint8Array([1]), getClientExtensionResults() { return {}; } };
       },
       async get() {
-        return { rawId: new Uint8Array([1]), getExtensionResults() { return {}; } };
+        return { rawId: new Uint8Array([1]), getClientExtensionResults() { return {}; } };
       }
     }
   };
@@ -93,7 +93,7 @@ test('WebAuthn reads PRF output from an assertion when creation only reports prf
     credentials: {
       async create(options) {
         creationOptions = options;
-        return { rawId: new Uint8Array([7, 7]), getExtensionResults() { return { prf: { enabled: true } }; } };
+        return { rawId: new Uint8Array([7, 7]), getClientExtensionResults() { return { prf: { enabled: true } }; } };
       },
       async get(options) { requests.push(options); return credential(); }
     }
@@ -115,7 +115,7 @@ test('WebAuthn does not prompt again when creation reports prf.enabled false', a
   let assertions = 0;
   globalThis.navigator = {
     credentials: {
-      async create() { return { rawId: new Uint8Array([1]), getExtensionResults() { return { prf: { enabled: false } }; } }; },
+      async create() { return { rawId: new Uint8Array([1]), getClientExtensionResults() { return { prf: { enabled: false } }; } }; },
       async get() { assertions += 1; return credential(); }
     }
   };
@@ -133,8 +133,8 @@ test('WebAuthn asks the passkey provider to forget a passkey without PRF', async
   globalThis.location = { hostname: 'testextensionid' };
   globalThis.navigator = {
     credentials: {
-      async create() { return { rawId: new Uint8Array([9, 9]), getExtensionResults() { return {}; } }; },
-      async get() { return { rawId: new Uint8Array([9, 9]), getExtensionResults() { return {}; } }; }
+      async create() { return { rawId: new Uint8Array([9, 9]), getClientExtensionResults() { return {}; } }; },
+      async get() { return { rawId: new Uint8Array([9, 9]), getClientExtensionResults() { return {}; } }; }
     }
   };
   await assert.rejects(enableWebAuthn('correct horse battery staple'), /required WebAuthn PRF extension.*no PRF answer/);

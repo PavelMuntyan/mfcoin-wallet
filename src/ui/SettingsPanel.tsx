@@ -113,7 +113,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
             <div className="biometric-setting">
               <div>
                 <h4>Biometric unlock</h4>
-                <p>{biometric.enabled ? 'Enabled on this device. The encrypted credential is protected by Android Keystore.' : biometric.available ? 'To enable biometrics, lock the wallet and select the biometric option during password login.' : 'No compatible biometric authentication is currently enrolled.'}</p>
+                <p>{biometric.enabled ? `Enabled on this device. The encrypted credential is protected by ${biometric.mode === 'prf' ? 'your passkey' : 'Android Keystore'}.` : biometric.available ? 'To enable biometrics, lock the wallet and select the biometric option during password login.' : 'No compatible biometric authentication is currently enrolled.'}</p>
               </div>
               {biometric.enabled && <button className="secondary-button" type="button" onClick={disableBiometrics}>Disable</button>}
             </div>
