@@ -381,13 +381,15 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
 interface PortfolioProps {
   account: PublicAccount;
   model: MultichainModel;
+  /** As in the network list. */
+  mfcUnproven: boolean;
   onSelect(view: NetworkView): void;
   onAskPrivacy(): void;
   onLock(): void;
 }
 
 /** «All networks»: native balance per network, no fiat sum. */
-export function PortfolioView({ account, model, onSelect, onAskPrivacy, onLock }: PortfolioProps) {
+export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPrivacy, onLock }: PortfolioProps) {
   const [tab, setTab] = useState<'balance' | 'all'>('balance');
   const { list, balances, settings, mfcBalance, addresses } = model;
   const total = 1 + (list?.length ?? 18);
@@ -440,7 +442,7 @@ export function PortfolioView({ account, model, onSelect, onAskPrivacy, onLock }
             <button className={`portfolio-row${IS_TEST ? ' test' : ''}`} type="button" onClick={() => onSelect('mfc')}>
               <NetworkIcon chain="mfc" size={30} />
               <span className="network-option-copy"><strong>{MFC_TITLE}</strong><small>{shortChainAddress(account.address)}</small></span>
-              <span className="portfolio-amount"><b>{mfcListBalance(mfcBalance) ?? '…'}</b><span className="badges">{IS_TEST ? <span className="badge test">Test · no value</span> : <span className="badge send">Send</span>}</span></span>
+              <span className="portfolio-amount"><b className={mfcUnproven ? 'is-unproven' : undefined}>{mfcListBalance(mfcBalance) ?? '…'}{mfcUnproven && <small className="unproven-mark">not proven</small>}</b><span className="badges">{IS_TEST ? <span className="badge test">Test · no value</span> : <span className="badge send">Send</span>}</span></span>
             </button>
           </>
         )}

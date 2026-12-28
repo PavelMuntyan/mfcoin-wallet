@@ -478,6 +478,7 @@ html.side-panel { --side-panel-scale: 1; }
 .portfolio-amount b { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .portfolio-amount b.zero { color: var(--muted); font-weight: 600; }
 .portfolio-row.test .portfolio-amount b { color: var(--test); }
+.portfolio-row .portfolio-amount b.is-unproven { color: var(--text); }
 .hidden-note { margin: 4px 2px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 
 .chain-view .account-card { margin-top: 22px; }

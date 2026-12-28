@@ -1,6 +1,8 @@
 export interface BalanceView {
   free: string;
   existentialDeposit: string;
+  /** The node's newest block right after it gave the balance: that block already contains it. */
+  block?: number;
 }
 
 export type ProvenBalanceView =

@@ -11,7 +11,7 @@ const { balanceCardHtml, reviewHtml } = require(join(process.env.MFC_TEST_BUILD,
 
 const A = '1250500000000000', B = '1893750000000000';
 const proven = (free = A, block = 412345) => ({ status: 'proven', free, block });
-const card = (node, proof, loadError = '') => balanceCardHtml({ node, proof, loadError, onRefresh() {} });
+const card = (node, proof, loadError = '') => balanceCardHtml({ node: node ? { free: node, existentialDeposit: '1', block: 412350 } : undefined, proof, loadError, onRefresh() {} });
 const text = (html) => html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 test('balance: the proven number is the large one, in the accent colour, with a grouped block number', () => {
@@ -40,7 +40,7 @@ test('balance: a node that differs never gets the large number; first a waiting 
   assert.doesNotMatch(html, /balance-warning/);
   assert.equal(view.PROOF_WAIT_MS, 120_000);
   assert.equal(view.nodeWarningText(B), 'The node reports a different balance: 1,893.75 MFC. Do not rely on it, use the proven balance above.');
-  // The last request to the node failed: its older number is not compared.
+  // The last request to the node failed: its older number is not held against the proof.
   assert.doesNotMatch(card(B, proven(), 'No answer'), /Node:/);
 });
 
@@ -57,6 +57,54 @@ test('balance: a proven number is not replaced by a failed or older proof, but a
   for (const next of [proven(B, 412346), { status: 'alarm' }, { status: 'unproven', reason: 'x', update: true }, { status: 'unavailable' }]) assert.equal(view.nextProof(old, next), next);
   const failed = { status: 'unproven', reason: 'x' };
   assert.equal(view.nextProof(undefined, failed), failed);
+});
+
+/** Runs answers through the card's rule: [seconds, node number, node block, proof answer, node failed]. */
+function follow(steps) {
+  let claim, shown;
+  const seen = [];
+  for (const [seconds, free, block, answer, failed = false] of steps) {
+    shown = view.nextProof(shown, answer);
+    claim = view.nextClaim(claim, { free, existentialDeposit: '1', block }, failed, shown, seconds * 1000);
+    seen.push({ large: view.balanceCard(free, shown).shown, claim, red: Boolean(claim?.contradicted) && seconds * 1000 - claim.since >= view.PROOF_WAIT_MS });
+  }
+  return seen;
+}
+const refused = { status: 'unproven', reason: 'time limit' };
+
+test('balance: a real payment while the proofs fail or are old is never called wrong', () => {
+  const seen = follow([
+    [0, A, 412350, proven(A, 412345)], [10, B, 412352, proven(A, 412345)],
+    ...Array.from({ length: 60 }, (_, i) => [30 + i * 20, B, 412355 + i * 3, i % 3 === 0 ? proven(A, 412345) : i % 3 === 1 ? proven(A, 412340) : refused]),
+    // Proven again, but only up to a block before the payment.
+    [1300, B, 412600, proven(A, 412351)]
+  ]);
+  assert.ok(seen.every((step) => !step.red && step.large === A));
+  assert.equal(seen.at(-1).claim.since, 10_000);
+  // The light client comes back and proves it.
+  const last = follow([[0, B, 412352, proven(A, 412345)], [900, B, 412500, refused], [920, B, 412503, proven(B, 412501)]]).at(-1);
+  assert.deepEqual([last.large, last.claim, last.red], [B, undefined, false]);
+});
+
+test('balance: a later proof for a block that should contain the number of the node is the evidence for the warning', () => {
+  const steps = [[0, B, 412352, proven()], [20, B, 412355, proven(A, 412351)], [40, B, 412358, proven(A, 412352)], [119, B, 412370, proven(A, 412368)], [120, B, 412370, proven(A, 412368)]];
+  assert.deepEqual(follow(steps).map((step) => [step.red, Boolean(step.claim.contradicted)]), [[false, false], [false, false], [false, true], [false, true], [true, true]]);
+  // Another false number does not start the two minutes again, and refusing to prove afterwards takes nothing back.
+  assert.equal(follow([...steps.slice(0, 4), [130, '9', 412372, refused]]).at(-1).red, true);
+  // Evidence that comes only after two minutes counts at once.
+  assert.deepEqual(follow([[0, B, 412352, proven()], [300, B, 412400, refused], [320, B, 412403, proven(A, 412401)]]).map((step) => step.red), [false, false, true]);
+});
+
+test('balance: a miner, whose proven number keeps moving behind the one of the node, sees no warning', () => {
+  const steps = Array.from({ length: 40 }, (_, i) => [i * 20, String(1000 + i * 3 + 2), 1000 + i * 3 + 2, proven(String(1000 + i * 3), 1000 + i * 3)]);
+  assert.ok(follow(steps).every((step) => !step.red && !step.claim.contradicted));
+});
+
+test('balance: a late, failed or blockless answer of the node is no claim that a proof can contradict', () => {
+  // The proof was already ahead of the node's answer; then the node fails; then its block is not known.
+  const late = follow([[0, B, 412340, proven()], [130, B, 412340, proven(A, 412400)], [150, B, 412340, proven(A, 412410), true], [170, B, undefined, proven(A, 412420)]]);
+  assert.ok(late.every((step) => !step.red));
+  assert.equal(view.nextClaim(undefined, { free: B, block: 412400 }, true, proven(), 0), undefined);
 });
 
 test('lists: only the number proven for the open account is without the mark', () => {
@@ -95,6 +143,18 @@ test('send to many: every recipient is a button that names its full address, clo
   assert.equal(html.match(new RegExp(`hidden="">${address}<`, 'g')).length, 2);
   assert.match(html, /<strong>12.5<\/strong>/);
   assert.equal(html.match(/<small>new<\/small>/g).length, 1);
+});
+
+test('community assets: the block number is grouped like in the balance card', () => {
+  const { assetProofText } = require(join(process.env.MFC_TEST_BUILD, 'format.cjs'));
+  assert.equal(assetProofText({ status: 'proven', balance: '5', decimals: 0, symbol: 'TST', block: 1412345 }, '5 TST'), 'Proven by the validators at block 1,412,345');
+});
+
+test('all networks: only the MFC number carries the mark, by the same rule as in the network list', () => {
+  const networks = readFileSync('src/ui/Networks.tsx', 'utf8');
+  assert.equal(networks.match(/className="unproven-mark"/g).length, 2);
+  assert.equal(networks.match(/\{mfcUnproven && <small className="unproven-mark">not proven<\/small>\}/g).length, 2);
+  assert.equal(readFileSync('src/ui/AccountDashboard.tsx', 'utf8').match(/mfcUnproven=\{mfcUnproven\}/g).length, 2);
 });
 
 test('the large spinner belongs to the full-screen state only', () => {

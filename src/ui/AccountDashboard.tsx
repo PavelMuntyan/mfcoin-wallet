@@ -213,9 +213,10 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     setTimeout(() => setHexCopied(false), 1200);
   }
 
+  const mfcUnproven = Boolean(current) && typeof multichain.mfcBalance === 'string' && needsUnprovenMark(proof, current!.accountId, multichain.mfcBalance);
   const networks = showsNetworkSwitcher(current) && current ? (
     <>
-      <NetworkSwitcher view={view} open={networkMenuOpen} model={multichain} mfcUnproven={typeof multichain.mfcBalance === 'string' && needsUnprovenMark(proof, current.accountId, multichain.mfcBalance)} onOpenChange={setNetworkMenuOpen} onSelect={setSelectedView} />
+      <NetworkSwitcher view={view} open={networkMenuOpen} model={multichain} mfcUnproven={mfcUnproven} onOpenChange={setNetworkMenuOpen} onSelect={setSelectedView} />
       {privacyOpen && (
         <PrivacySheet
           settings={multichain.settings}
@@ -227,7 +228,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   ) : null;
 
   if (current && view === 'all') {
-    return <>{networks}<PortfolioView account={current} model={multichain} onSelect={setSelectedView} onAskPrivacy={() => setPrivacyOpen(true)} onLock={onLock} /></>;
+    return <>{networks}<PortfolioView account={current} model={multichain} mfcUnproven={mfcUnproven} onSelect={setSelectedView} onAskPrivacy={() => setPrivacyOpen(true)} onLock={onLock} /></>;
   }
   if (current && view !== 'mfc') {
     return (

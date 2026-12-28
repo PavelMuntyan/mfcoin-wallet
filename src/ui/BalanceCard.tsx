@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ProvenBalanceView } from '../shared/chain';
-import { balanceCard, nodeWaitingText, nodeWarningText, PROOF_WAIT_MS, RECHECK_LATE_MS, RECHECK_MS } from './balance-view';
+import type { BalanceView, ProvenBalanceView } from '../shared/chain';
+import { balanceCard, nextClaim, nodeWaitingText, nodeWarningText, PROOF_WAIT_MS, RECHECK_LATE_MS, RECHECK_MS, type NodeClaim } from './balance-view';
 import { formatMfc, formatMfcBalance } from './format';
 import { friendlyError } from './messages';
 import { AlarmNotice, UpdateNotice } from './ProvenNotices';
 
 interface Props {
-  /** What the node says, in base units; '' until it answered. */
-  node: string;
+  /** What the node says; undefined until it answered. */
+  node?: BalanceView;
   proof?: ProvenBalanceView;
   loadError: string;
   onRefresh(): void;
@@ -15,35 +15,41 @@ interface Props {
 
 /** The balance of one account: the large number is the proven one as soon as there is a proof. */
 export default function BalanceCard({ node, proof, loadError, onRefresh }: Props) {
-  const card = balanceCard(node, Boolean(loadError), proof);
+  const free = node?.free ?? '';
+  const nodeFailed = Boolean(loadError);
+  const card = balanceCard(free, proof);
   const { nodeDiffers } = card;
-  const [late, setLate] = useState(false);
+  const [claim, setClaim] = useState<NodeClaim>();
+  const [waited, setWaited] = useState(false);
   const refresh = useRef(onRefresh);
   refresh.current = onRefresh;
 
-  // The two minutes start again when the proven number itself moves: the proof follows an active account (a miner),
-  // and only the validators can move it. Another number from the node alone does not restart them.
-  const provenFree = proof?.status === 'proven' ? proof.free : '';
+  useEffect(() => setClaim((previous) => nextClaim(previous, node, nodeFailed, proof, Date.now())), [node, nodeFailed, proof]);
+
+  const since = claim?.since;
   useEffect(() => {
-    if (!nodeDiffers) return;
-    const timer = setTimeout(() => setLate(true), PROOF_WAIT_MS);
-    return () => { clearTimeout(timer); setLate(false); };
-  }, [nodeDiffers, provenFree]);
+    if (since === undefined) return;
+    const timer = setTimeout(() => setWaited(true), Math.max(0, since + PROOF_WAIT_MS - Date.now()));
+    return () => { clearTimeout(timer); setWaited(false); };
+  }, [since]);
 
   useEffect(() => {
     if (!nodeDiffers) return;
-    const timer = setInterval(() => refresh.current(), late ? RECHECK_LATE_MS : RECHECK_MS);
+    const timer = setInterval(() => refresh.current(), waited ? RECHECK_LATE_MS : RECHECK_MS);
     return () => clearInterval(timer);
-  }, [nodeDiffers, late]);
+  }, [nodeDiffers, waited]);
 
+  const warning = nodeDiffers && waited && Boolean(claim?.contradicted);
+  // An old number the node could not confirm is not held against a newer proof.
+  const waiting = nodeDiffers && !warning && !(nodeFailed && !claim);
   const amount = card.shown && formatMfcBalance(card.shown);
   return (
     <div className="balance-line">
       <div className="balance-topline"><span>Available</span><button className="text-button" type="button" onClick={onRefresh}>Refresh</button></div>
       <strong className={card.unproven ? 'balance-value is-unproven' : 'balance-value'} title={card.shown ? formatMfc(card.shown) : ''}>{amount ? <>{amount.whole}<small>.{amount.fraction} MFC</small></> : 'Loading…'}</strong>
       {card.proofText && <span className="balance-proof" title={proof?.status === 'unproven' ? proof.reason : undefined}>{card.proofText}</span>}
-      {nodeDiffers && !late && <span className="balance-proof">{nodeWaitingText(node)}</span>}
-      {nodeDiffers && late && <p className="balance-warning" role="alert">{nodeWarningText(node)}</p>}
+      {waiting && <span className="balance-proof">{nodeWaitingText(free)}</span>}
+      {warning && <p className="balance-warning" role="alert">{nodeWarningText(free)}</p>}
       {proof?.status === 'alarm' && <AlarmNotice />}
       {proof?.status === 'unproven' && proof.update && <UpdateNotice />}
       {loadError && <p className="form-error" role="alert">{friendlyError(loadError)}</p>}

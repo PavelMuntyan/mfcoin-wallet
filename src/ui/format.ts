@@ -13,6 +13,11 @@ export function formatMfc(value: string): string {
   return `${whole.toString()}${fraction ? `.${fraction}` : ''} MFC`;
 }
 
+/** 412345 → 412,345 */
+export function blockNumber(block: number): string {
+  return String(block).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 export function formatMfcExact(value: string): string {
   if (!/^\d+$/.test(value)) return 'Invalid amount';
   const units = BigInt(value);
@@ -80,7 +85,7 @@ export function assetProofText(proof: ProvenAssetView | undefined, shown: string
   if (proof.status === 'unavailable') return '';
   if (proof.status !== 'proven') return 'Not proven: this is only what the Explorer says';
   const proven = formatAsset(proof.balance, proof.decimals, proof.symbol);
-  return `Proven by the validators at block ${proof.block}${proven === shown ? '' : `: ${proven}`}`;
+  return `Proven by the validators at block ${blockNumber(proof.block)}${proven === shown ? '' : `: ${proven}`}`;
 }
 
 export function shortHash(hash: string): string {

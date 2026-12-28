@@ -41,7 +41,7 @@ function historyHref(entry: HistoryEntry): string {
 
 export default function ChainPanel({ account, onChange, onDeleted, onProof }: Props) {
   const [qr, setQr] = useState('');
-  const [balance, setBalance] = useState('');
+  const [balance, setBalance] = useState<BalanceView>();
   const [proven, setProven] = useState<ProvenBalanceView>();
   const [historyPage, setHistoryPage] = useState<HistoryPage>();
   const [recipient, setRecipient] = useState('');
@@ -72,7 +72,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     setError('');
     setLoadError('');
     setNotice('');
-    setBalance('');
+    setBalance(undefined);
     setProven(undefined);
     setHistoryPage(undefined);
     toDataURL(account.address, { errorCorrectionLevel: 'M', margin: 2, width: 220, color: { dark: '#0b0d0a', light: '#d9ff63' } })
@@ -111,7 +111,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     try {
       const response = await sendChainRequest<BalanceView>({ type: 'chain.balance', request: { accountId: account.accountId } });
       if (generation === requestGeneration.current) {
-        setBalance(response.data.free);
+        setBalance(response.data);
         setLoadError('');
       }
     } catch (caught) {

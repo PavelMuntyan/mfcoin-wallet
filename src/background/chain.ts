@@ -183,9 +183,12 @@ export function spendableBalance(account: AccountInfo): bigint {
 export async function getBalance(accountId: string): Promise<BalanceView> {
   const api = await getApi();
   const account = await api.query.system!.account!(accountId) as AccountInfo;
+  // After the balance, not together with it: the block must not be older than the balance.
+  const block = await api.rpc.chain.getHeader().then((header) => header.number.toNumber()).catch(() => undefined);
   return {
     free: spendableBalance(account).toString(),
-    existentialDeposit: api.consts.balances!.existentialDeposit!.toString()
+    existentialDeposit: api.consts.balances!.existentialDeposit!.toString(),
+    ...(block === undefined ? {} : { block })
   };
 }
 

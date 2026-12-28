@@ -1,9 +1,9 @@
-import type { ProvenBalanceView } from '../shared/chain';
-import { formatMfc } from './format';
+import type { BalanceView, ProvenBalanceView } from '../shared/chain';
+import { blockNumber, formatMfc } from './format';
 
-/** A new block needs a moment to become final and proven. After this long another number from the node is a warning. */
+/** A new block needs a moment to become final and proven: no warning about another number from the node before this. */
 export const PROOF_WAIT_MS = 2 * 60_000;
-/** While the node differs, node and proof are asked again: often during the wait, rarely after the warning. */
+/** While the node differs, node and proof are asked again: often during the wait, rarely after it. */
 export const RECHECK_MS = 20_000;
 export const RECHECK_LATE_MS = 60_000;
 
@@ -18,18 +18,14 @@ export interface BalanceCardView {
   nodeDiffers: boolean;
 }
 
-export function blockNumber(block: number): string {
-  return String(block).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
-/** `node`: '' until the node answered. `nodeFailed`: its last answer was an error, so `node` may be old. */
-export function balanceCard(node: string, nodeFailed: boolean, proof: ProvenBalanceView | undefined): BalanceCardView {
+/** `node`: '' until the node answered. */
+export function balanceCard(node: string, proof: ProvenBalanceView | undefined): BalanceCardView {
   if (proof?.status === 'proven') {
     return {
       shown: proof.free,
       unproven: false,
       proofText: `Proven by the validators at block ${blockNumber(proof.block)}`,
-      nodeDiffers: Boolean(node) && !nodeFailed && node !== proof.free
+      nodeDiffers: Boolean(node) && node !== proof.free
     };
   }
   const view = { shown: node, nodeDiffers: false };
@@ -37,6 +33,36 @@ export function balanceCard(node: string, nodeFailed: boolean, proof: ProvenBala
   if (proof?.status === 'unavailable') return { ...view, unproven: false, proofText: '' };
   if (!proof) return { ...view, unproven: true, proofText: node ? 'Not proven yet: this is what the node says. Checking…' : 'Checking the balance…' };
   return { ...view, unproven: true, proofText: proof.status === 'unproven' && node ? 'Not proven: this is only what the node says' : '' };
+}
+
+/** The node's number that is not the proven one, followed until it is proven, or contradicted by a later proof. */
+export interface NodeClaim {
+  provenFree: string;
+  since: number;
+  /** The proof that was there when the claim was tied to a block. */
+  provenBlock: number;
+  /** The final state of this block must contain the node's number. Undefined while the node is not ahead of the proof. */
+  block?: number;
+  contradicted: boolean;
+}
+
+/**
+ * Called for every new answer of the node or proof. Only evidence contradicts the node: a later proof that succeeded, for
+ * a block that should contain the node's number, with the proven number still unmoved. A failed or older proof is none.
+ * When the proven number moves (a payment, a miner), the claim starts again; another number from the node alone does
+ * not restart it.
+ */
+export function nextClaim(previous: NodeClaim | undefined, node: BalanceView | undefined, nodeFailed: boolean, proof: ProvenBalanceView | undefined, now: number): NodeClaim | undefined {
+  if (!node || proof?.status !== 'proven' || node.free === proof.free) return undefined;
+  const claim = previous?.provenFree === proof.free ? previous : undefined;
+  // The last request to the node failed: its number is old, nothing new follows from it.
+  if (nodeFailed) return claim;
+  // An answer from a block the proof has already reached is only late. A newer one can be checked.
+  const anchor = node.block !== undefined && node.block > proof.block ? { block: node.block, provenBlock: proof.block } : undefined;
+  if (!claim) return { provenFree: proof.free, since: now, provenBlock: proof.block, contradicted: false, ...anchor };
+  if (claim.contradicted) return claim;
+  if (claim.block === undefined) return anchor ? { ...claim, ...anchor } : claim;
+  return proof.block > claim.provenBlock && proof.block >= claim.block ? { ...claim, contradicted: true } : claim;
 }
 
 export function nodeWaitingText(node: string): string {
