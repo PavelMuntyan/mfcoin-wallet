@@ -136,6 +136,8 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
     }
   }
 
+  // Anyone can choose a token symbol: shown without characters that are not drawn, like everywhere else.
+  const previewSymbol = preview && (tokenText(preview.symbol) || `#${preview.assetId}`);
   const amountText = (value: string, units = decimals, unit = symbol) => formatAsset(value, units, unit);
 
   const errorMessage = error && <p className="form-error" role="alert">{friendlyError(error)}</p>;
@@ -196,7 +198,7 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
 
         {preview && (
           <div className="preview-card multisend-review">
-            <div className="confirmation-address"><span>Batch · {NETWORK_LABEL} · {preview.symbol}</span><code>{preview.count} recipients in one transaction</code></div>
+            <div className="confirmation-address"><span>Batch · {NETWORK_LABEL} · {previewSymbol}</span><code>{preview.count} recipients in one transaction</code></div>
             <ol className="multisend-review-list">
               {preview.rows.map((row, index) => (
                 <li key={`${row.accountId}-${index}`}><code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code><strong>{formatUnits(row.amount, preview.decimals)}</strong>{row.newAccount && <small>new</small>}</li>
@@ -207,7 +209,7 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
             <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
             {preview.assetId === null
               ? <p>Total with fee <strong>{formatMfc(preview.nativeTotal)}</strong></p>
-              : <p>{preview.symbol} remaining <strong>{formatUnits(preview.tokenRemaining || '0', preview.decimals)}</strong></p>}
+              : <p>{previewSymbol} remaining <strong>{formatUnits(preview.tokenRemaining || '0', preview.decimals)}</strong></p>}
             <p>MFC remaining <strong>{formatMfc(preview.remaining)}</strong></p>
             {preview.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
             <ConfirmSigning busy={busy} disabled={hasPending} label={`Sign and send to ${preview.count}`} busyLabel="Signing and sending…" onConfirm={confirm} />

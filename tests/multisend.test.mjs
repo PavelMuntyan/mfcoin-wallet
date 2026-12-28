@@ -205,3 +205,9 @@ test('a repeated new address is new only on its first row (Testnet 2 check 2026-
   assert.match(background, /const isNew = markNewAccounts\(accountIds, emptyBefore\);/);
   assert.match(background, /if \(firstRow\.get\(row\.accountId\) !== index\) return;/);
 });
+
+test('the batch review shows the token symbol only after clean-up', () => {
+  const panel = readFileSync(new URL('../src/ui/MultisendPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(/const previewSymbol = preview && \(tokenText\(preview\.symbol\) \|\| `#\$\{preview\.assetId\}`\);/.test(panel));
+  assert.ok(!/\{preview\.symbol\}/.test(panel));
+});
