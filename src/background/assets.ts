@@ -13,7 +13,7 @@ import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
-import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
+import { awaitsReconciliation, reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { normalizeAssetHistory } from './asset-history';
 import { assertCanClearMetadata, assertCanLockMint, assertDecimalsShown, assertPreviewMatches } from './asset-confirmation';
 import { assertProjectLinks } from '../shared/text';
@@ -555,13 +555,13 @@ async function reconcileEntry(api: ApiPromise, entry: AssetHistoryEntry): Promis
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }
-  const status: TransferStatus = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : 'pending';
+  const status = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : entry.status;
   await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
 }
 
 async function reconcilePending(): Promise<void> {
   if (reconciling) return;
-  const pending = (await readHistory()).filter((entry) => entry.status === 'pending' && !isAccountActive(entry.walletId || entry.accountId));
+  const pending = awaitsReconciliation(await readHistory()).filter((entry) => !isAccountActive(entry.walletId || entry.accountId));
   if (!pending.length) return;
   reconciling = true;
   try {
@@ -570,7 +570,7 @@ async function reconcilePending(): Promise<void> {
       try {
         await reconcileEntry(api, entry);
       } catch (error) {
-        await upsertHistory({ ...entry, error: error instanceof Error ? error.message : 'Pending reconciliation is temporarily unavailable' });
+        if (entry.status === 'pending') await upsertHistory({ ...entry, error: error instanceof Error ? error.message : 'Pending reconciliation is temporarily unavailable' });
       }
     }
   } catch {

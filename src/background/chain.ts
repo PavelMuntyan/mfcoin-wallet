@@ -11,7 +11,7 @@ import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
-import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
+import { awaitsReconciliation, reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
 import { normalizeAmountInput } from '../shared/amount';
@@ -301,17 +301,17 @@ async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<voi
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }
-  const status: TransferStatus = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : 'pending';
+  const status = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : entry.status;
   await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
 }
 
-async function reconcilePending(): Promise<void> {
+export async function reconcilePending(connect: () => Promise<ApiPromise> = getApi): Promise<void> {
   if (reconciling) return;
-  const pending = (await readHistory()).filter((entry) => entry.status === 'pending');
+  const pending = awaitsReconciliation(await readHistory());
   if (!pending.length) return;
   reconciling = true;
   try {
-    const api = await getApi();
+    const api = await connect();
     for (const entry of pending) await reconcileEntry(api, entry);
   } catch {
     return;

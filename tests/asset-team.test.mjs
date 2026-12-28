@@ -110,3 +110,15 @@ test('a role that changed after review stops the signature', async () => {
   await assert.rejects(api.submitAssetOperation(account.id, input, preview.fee, preview), /changed after review/);
   assert.equal(signed.length, 0);
 });
+
+test('a token operation one node refused is recorded when it is in a block after all', async () => {
+  const preview = await api.previewAssetOperation(account.accountId, input);
+  refuse = true;
+  const { status } = await api.submitAssetOperation(account.id, input, preview.fee, preview);
+  assert.equal(status, 'dropped');
+  const latest = async () => (await api.getAssetHistory(account.accountId)).assetEvents[0];
+  blocks = { 100: [HASH] };
+  for (let i = 0; i < 50 && (await latest()).status !== 'finalized'; i += 1) await new Promise((next) => setTimeout(next, 10));
+  const entry = await latest();
+  assert.deepEqual([entry.status, entry.blockNumber, entry.error], ['finalized', 100, undefined]);
+});
