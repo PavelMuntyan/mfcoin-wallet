@@ -50,6 +50,33 @@ test('D-09: signing needs the password again, and wrong confirmations count as f
   await assert.rejects(vault.confirmPassword('correct horse battery'), /Wallet is locked/);
 });
 
+test('a device clock that was ahead does not extend the wait after wrong passwords', async () => {
+  store.clear();
+  const realNow = Date.now;
+  try {
+    let vault = freshVault();
+    await vault.createVault('correct horse battery');
+    Date.now = () => realNow() + 400 * 86_400_000;
+    for (let i = 0; i < 5; i++) await assert.rejects(vault.unlockVault('wrong password!'), /Incorrect password/);
+    let now = realNow();
+    Date.now = () => now;
+    vault = freshVault();
+    await assert.rejects(vault.unlockVault('correct horse battery'), /Try again in 1 seconds/, 'the usual wait still applies');
+    now += 500;
+    await assert.rejects(vault.unlockVault('correct horse battery'), /Try again in 1 seconds/);
+    now += 500;
+    await vault.unlockVault('correct horse battery');
+    assert.equal(vault.isUnlocked(), true, 'the wait ends');
+    // With a right clock nothing is shortened: eight failures still wait eight seconds.
+    for (let i = 0; i < 8; i++) { await assert.rejects(vault.unlockVault('wrong password!'), /Incorrect password/); now += i < 7 ? 300_000 : 0; }
+    await assert.rejects(vault.unlockVault('correct horse battery'), /Try again in 8 seconds/);
+    now += 7_999;
+    await assert.rejects(vault.unlockVault('correct horse battery'), /Try again in 1 seconds/);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('The background checks the password before every in-wallet transfer and token operation', () => {
   const background = readFileSync('src/background.ts', 'utf8');
   for (const type of ['chain.transfer', 'chain.assetSubmit', 'chain.assetMetadataSubmit']) {

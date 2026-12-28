@@ -139,6 +139,13 @@ export function lockoutAfter(failed: number): number {
 /** Checks the password against the vault verifier, counting failures for unlock and confirmations alike. */
 async function checkPassword(password: string): Promise<CryptoKey> {
   const throttle = await readThrottle();
+  // The device clock may have been ahead when notBefore was stored. The wait never exceeds the one for this number of
+  // failures; the corrected time is stored, so that the wait also ends.
+  const latest = Date.now() + lockoutAfter(throttle.failed);
+  if (throttle.notBefore > latest) {
+    throttle.notBefore = latest;
+    await storageSet({ [THROTTLE_KEY]: throttle });
+  }
   const delay = throttle.notBefore - Date.now();
   if (delay > 0) throw new Error(`Too many incorrect attempts. Try again in ${Math.ceil(delay / 1000)} seconds`);
   const meta = await storageGet<VaultMeta>(VAULT_META_KEY);
