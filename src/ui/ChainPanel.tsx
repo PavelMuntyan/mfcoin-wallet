@@ -51,6 +51,8 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
   const requestGeneration = useRef(0);
+  /** Counts edits of the send form: a preview belongs only to the fields it was asked for. */
+  const formRevision = useRef(0);
   const history = historyPage?.balanceEvents || [];
   const hasPending = history.some((entry) => entry.sender === account.accountId && entry.status === 'pending');
   const resultHistoryStatus = result ? history.find((entry) => entry.hash === result.hash)?.status : undefined;
@@ -125,6 +127,12 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setTimeout(() => setCopied(false), 1200);
   }
 
+  function editForm(update: () => void) {
+    formRevision.current += 1;
+    update();
+    setPreview(undefined);
+  }
+
   async function previewTransfer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const problem = formProblem(event.currentTarget);
@@ -133,15 +141,17 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       return;
     }
     const generation = requestGeneration.current;
+    const revision = formRevision.current;
+    const current = () => generation === requestGeneration.current && revision === formRevision.current;
     setBusy(true);
     setError('');
     setNotice('');
     setResult(undefined);
     try {
       const response = await sendChainRequest<TransferPreview>({ type: 'chain.preview', request: { sender: account.accountId, recipient: recipient.trim(), amount } });
-      if (generation === requestGeneration.current) setPreview(response.data);
+      if (current()) setPreview(response.data);
     } catch (caught) {
-      if (generation === requestGeneration.current) {
+      if (current()) {
         setPreview(undefined);
         setError(caught instanceof Error ? caught.message : 'Unable to calculate fee');
       }
@@ -158,7 +168,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     setError('');
     setNotice('');
     try {
-      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, password } });
+      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, password } });
       if (generation !== requestGeneration.current) return;
       setResult(response.data);
       setPreview(undefined);
@@ -212,8 +222,8 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
           <summary>Send MFC</summary>
           {hasPending && !transactionPending && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
           <form className="form-stack" onSubmit={previewTransfer} noValidate>
-            <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
-            <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} placeholder="0.001" inputMode="decimal" required /></label>
+            <label>Recipient address<input value={recipient} onChange={(event) => { const { value } = event.target; editForm(() => setRecipient(value)); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
+            <label>Amount<input value={amount} onChange={(event) => { const { value } = event.target; editForm(() => setAmount(value)); }} placeholder="0.001" inputMode="decimal" required /></label>
             <button className="primary-button" type="submit" disabled={busy || hasPending}>{busy ? 'Calculating…' : 'Calculate gas'}</button>
             {!preview && errorMessage}
             {!preview && noticeMessage}

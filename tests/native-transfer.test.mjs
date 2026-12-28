@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const background = readFileSync('src/background/chain.ts', 'utf8');
 const panel = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
@@ -28,4 +29,29 @@ test('native transfer hides the hash while pending and links it after finalizati
   assert.ok(!panel.includes('<code>{shortHash(result.hash)}</code>'));
   const styles = readFileSync('public/styles.css', 'utf8');
   assert.ok(styles.includes('@keyframes transaction-spin'));
+});
+
+test('native transfer signs only the recipient and amount that were reviewed', async () => {
+  const require = createRequire(import.meta.url);
+  globalThis.chrome = { runtime: {}, storage: { local: { get: (_key, done) => done({}), set: (_values, done) => done() } } };
+  const chain = require(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
+  const { encodeAddress } = require(`${process.env.MFC_TEST_BUILD}/dapp-test-api.cjs`);
+  const accountId = `0x${'22'.repeat(32)}`;
+  const recipient = encodeAddress('tmfcx', accountId);
+  const reviewed = { recipient: accountId, amount: '1000000000000', fee: '1', total: '1000000000001', free: '9000000000000', remaining: '7999999999999' };
+  const send = (to, amount, confirmed) => chain.transfer('no-such-account', to, amount, '1', confirmed);
+  await assert.rejects(send(recipient, '100', reviewed), /changed after review/);
+  await assert.rejects(send(encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), '1', reviewed), /changed after review/);
+  await assert.rejects(send(recipient, '1', undefined), /Review the payment before signing/);
+  // The same payment, however the amount is written, goes on to the next check.
+  for (const amount of ['1', '1.0', '1,00']) await assert.rejects(send(recipient, amount, reviewed), /Account not found/);
+  assert.ok(/await transfer\([^;]*request\.request\.confirmedPreview\);/.test(readFileSync('src/background.ts', 'utf8')));
+});
+
+test('a fee answer for fields that were edited meanwhile is not shown', () => {
+  assert.ok(/formRevision\.current \+= 1;\n\s+update\(\);\n\s+setPreview\(undefined\);/.test(panel));
+  assert.ok(/revision === formRevision\.current/.test(panel));
+  assert.ok(panel.includes('if (current()) setPreview(response.data);'));
+  assert.ok(panel.includes('editForm(() => setRecipient(value))') && panel.includes('editForm(() => setAmount(value))'));
+  assert.ok(panel.includes('confirmedPreview: preview, password }'));
 });

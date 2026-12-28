@@ -219,6 +219,7 @@ async function createPreview(sender: string, recipient: string, amount: string):
   }
 
   return {
+    recipient: decodedRecipient.accountId,
     amount: amountBase.toString(),
     fee: fee.toString(),
     total: total.toString(),
@@ -319,6 +320,14 @@ async function reconcilePending(): Promise<void> {
   }
 }
 
+/** The payment that is signed is the one on the review card: same recipient, same amount in base units. */
+function assertTransferReviewed(confirmed: TransferPreview | undefined, recipient: string, amount: string): void {
+  if (!confirmed) throw new Error('Review the payment before signing');
+  if (confirmed.recipient !== decodeAddress(recipient).accountId || confirmed.amount !== parseMfcAmount(amount).toString()) {
+    throw new Error('The recipient or amount changed after review; review the payment again');
+  }
+}
+
 async function transferUnlocked(accountId: string, recipient: string, amount: string, maxFee: string): Promise<TransferResult> {
   const account = await getAccountById(accountId);
   if (!account) throw new Error('Account not found');
@@ -411,7 +420,8 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   };
 }
 
-export async function transfer(accountId: string, recipient: string, amount: string, maxFee: string): Promise<TransferResult> {
+export async function transfer(accountId: string, recipient: string, amount: string, maxFee: string, confirmedPreview: TransferPreview): Promise<TransferResult> {
+  assertTransferReviewed(confirmedPreview, recipient, amount);
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
