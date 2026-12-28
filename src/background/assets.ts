@@ -195,11 +195,12 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
   }
   if (input.operation === 'lockMint') {
     assertCanLockMint(metadata, sender);
-    const zero = new Uint8Array(32);
-    const extrinsic = (api.tx.assets as any).setTeam!(assetId, zero, sender, sender);
+    // set_team replaces all three roles, so the current admin and freezer are passed on unchanged.
+    const { admin, freezer } = metadata;
+    const extrinsic = (api.tx.assets as any).setTeam!(assetId, new Uint8Array(32), admin, freezer);
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
-    return { operation: 'lockMint', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
+    return { operation: 'lockMint', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, admin, freezer };
   }
   if (input.operation === 'freeze' || input.operation === 'thaw') {
     // Asset-wide freeze: while frozen no holder can transfer the token. Thaw restores transfers.
@@ -460,7 +461,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
           : preview.operation === 'thaw'
             ? (api.tx.assets as any).thawAsset!(preview.assetId)
         : preview.operation === 'lockMint'
-          ? (api.tx.assets as any).setTeam!(preview.assetId, new Uint8Array(32), account.accountId, account.accountId)
+          ? (api.tx.assets as any).setTeam!(preview.assetId, new Uint8Array(32), preview.admin!, preview.freezer!)
           : preview.operation === 'projectMetadata'
             ? (api.tx as any).mfcAssetsMeta.setProjectMetadata!(preview.assetId, new TextEncoder().encode(preview.logoMime), bytesFromBase64(preview.logoData!), new TextEncoder().encode(preview.website || ''), new TextEncoder().encode(preview.xHandle || ''))
             : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));

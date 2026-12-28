@@ -118,7 +118,9 @@ export interface AssetPreview {
   name: string;
   symbol: string;
   decimals: number;
+  /** Roles that stay as they are when additional mint is turned off. */
   admin?: string;
+  freezer?: string;
   recipient?: string;
   zeroTouchRequired?: boolean;
   recipientTouchRequired?: boolean;

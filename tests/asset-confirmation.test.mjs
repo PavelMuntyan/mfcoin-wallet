@@ -47,6 +47,13 @@ test('D-02: project metadata signs only the reviewed logo and links', () => {
   assert.throws(() => assertPreviewMatches(meta, { ...meta, xHandle: '@b' }), /changed after review/);
 });
 
+test('turning mint off is not signed if the admin or freezer changed after review', () => {
+  const lock = { ...confirmed, operation: 'lockMint', admin: '0x' + '11'.repeat(32), freezer: '0x' + '22'.repeat(32) };
+  assert.doesNotThrow(() => assertPreviewMatches(lock, { ...lock }));
+  assert.throws(() => assertPreviewMatches(lock, { ...lock, admin: '0x' + '33'.repeat(32) }), /changed after review/);
+  assert.throws(() => assertPreviewMatches(lock, { ...lock, freezer: '0x' + '33'.repeat(32) }), /changed after review/);
+});
+
 test('a token with more than 18 decimals is refused before anything is signed', () => {
   for (const decimals of [0, 6, 18]) assert.doesNotThrow(() => assertDecimalsShown(decimals));
   for (const decimals of [19, 24, 255, -1, 1.5]) assert.throws(() => assertDecimalsShown(decimals), /will not sign it/);
