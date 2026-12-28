@@ -12,8 +12,9 @@ import { ADDRESS_HRP, EXPLORER_API_URL, EXPLORER_WEB_URL, GENESIS_HASH, networkS
 
 const PERMISSIONS_KEY = networkStorageKey('mfcoin.dapp.permissions.v1');
 const ALLOWED_ORIGINS = new Set(['https://mf.life']);
-// D-13: only the MF Life pages that use the wallet get the provider (the manifest injects it only there too),
-// so a script injected into any other section of the site cannot ask the wallet for anything.
+// D-13: only the MF Life pages that use the wallet get the provider (the manifest injects it only there too).
+// This reduces exposure; it is not a boundary between pages of one origin. What protects the user is the wallet's own
+// confirmation and the password for every signature.
 const DAPP_PATH_PREFIXES = ['/account/', '/tokens/'];
 const METHODS = new Set<DappMethod>(['mfc_getNetwork', 'mfc_requestAccounts', 'mfc_getAccounts', 'mfc_disconnect', 'mfc_previewTokenOperation', 'mfc_submitTokenOperation', 'mfc_submitTokenMetadata', 'mfc_proveAccounts', 'mfc_requestSignatureCertificate', 'mfc_signDocument', 'mfc_previewDigitalAssets', 'mfc_submitDigitalAssets']);
 // Digital Assets exist on the Main Net only: a test build does not offer these methods and refuses them.
