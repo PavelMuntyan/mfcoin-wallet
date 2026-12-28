@@ -6,7 +6,7 @@ import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, RefusedCheck, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
-import { endpointOf, getApi, getBalance, markUnreadable, openFreshApi, openSecondApi, signingOptions } from './chain';
+import { endpointOf, getApi, getBalance, markUnreadable, openFreshApi, openSecondApi, readSubmitted, signingStart } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
@@ -18,7 +18,7 @@ import { assertCanClearMetadata, assertCanLockMint, assertDecimalsShown, assertP
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure, submissionGivenUp } from './submission';
-import { readFinalBlock, submissionOutcome } from './settlement';
+import { submissionOutcome, type FinalOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
@@ -313,6 +313,7 @@ interface StageOutcome {
 async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
   await upsertHistory({ ...entry, fee: (previousFee + estimatedFee).toString() });
   let unreadBlock: string | undefined;
+  let seen: FinalOutcome | undefined;
   let outcome = await new Promise<StageOutcome>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
@@ -332,8 +333,9 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
       const result = submissionOutcome(api, submission);
-      if (!result) {
+      if (result?.status !== 'finalized') {
         unreadBlock = blockHash;
+        seen = result;
         finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString() });
         return;
       }
@@ -344,7 +346,7 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
     }).catch((error: unknown) => finish({ ...submissionFailure(error, endpointOf(api)), blockHash: null, fee: estimatedFee.toString() }));
   });
   if (unreadBlock) {
-    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    const read = await readSubmitted(api, seen, unreadBlock, entry.hash);
     if (read) outcome = { status: read.status, blockHash: read.blockHash, fee: read.fee || estimatedFee.toString(), error: read.error };
   }
   const fee = (previousFee + BigInt(outcome.fee)).toString();
@@ -359,10 +361,8 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
 }
 
 async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']>, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
-  const signingHash = await api.rpc.chain.getBlockHash();
-  const signingHeader = await api.rpc.chain.getHeader(signingHash);
-  const signingNumber = signingHeader.number.toNumber();
-  const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
+  const { signingNumber, options } = await signingStart(api);
+  const signed = await extrinsic.signAsync(pair, options);
   const stageEntry = {
     ...entry,
     hash: signed.hash.toHex(),

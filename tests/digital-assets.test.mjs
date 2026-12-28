@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { base32nopad } from '@scure/base';
 import { TypeRegistry, Metadata, expandMetadata } from '@polkadot/types';
 import { u8aToString } from '@polkadot/util';
+import { blake2AsHex } from '@polkadot/util-crypto';
 
 // The real request path of a Main Net build (handleDappRequest → approval → signing), with only the connection to
 // the node replaced: getApi and getBalance of chain.ts answer from `node` below. The keys are throwaway test keys.
@@ -41,6 +42,8 @@ await build({
           export const getApi = async () => globalThis.__node.api;
           export const openFreshApi = getApi;
           export const openSecondApi = getApi;
+          import { readFinalBlock } from ${JSON.stringify(resolve('src/background/settlement.ts'))};
+          export const readSubmitted = (_api, _seen, blockHash, hash) => readFinalBlock(getApi, blockHash, hash).catch(() => undefined);
           export const getBalance = async () => ({ free: globalThis.__node.free, existentialDeposit: '1000000000' });`
       }));
     }
@@ -63,6 +66,8 @@ const metadata = new Metadata(registry, `0x${gunzipSync(readFileSync(new URL('./
 registry.setMetadata(metadata);
 const { tx } = expandMetadata(registry, metadata);
 
+const TX = '0x280401';
+const TX_HASH = blake2AsHex(TX);
 let node;
 /** A node whose transactions are real calls of the Main Net metadata, with the network parts scripted. */
 function fakeNode() {
@@ -73,7 +78,7 @@ function fakeNode() {
     signAsync: async (pair, options) => {
       state.signed.push({ call, signer: pair.publicKey, options });
       return {
-        hash: { toHex: () => `0x${'ab'.repeat(32)}` },
+        hash: { toHex: () => TX_HASH },
         send: async (listener) => {
           state.sent += 1;
           if (state.outcome === 'refused') throw new Error('1010: Invalid Transaction: Inability to pay some fees');
@@ -87,10 +92,12 @@ function fakeNode() {
     }
   });
   state.api = {
-    genesisHash: { toHex: () => GENESIS },
+    genesisHash: { toHex: () => GENESIS }, registry: { createType: (_type, value) => value }, disconnect: async () => {},
+    // The final block as another connection reads it.
+    at: async () => ({ events: state.api.events, query: { system: { events: async () => [{ phase: { isApplyExtrinsic: true, asApplyExtrinsic: 0 }, event: { data: [{ isModule: false, toString: () => 'BadOrigin' }] } }] } } }),
     tx: { system: { remarkWithEvent: (arg) => dress(tx.system.remarkWithEvent(arg)) }, utility: { batchAll: (calls) => dress(tx.utility.batchAll(calls.map(({ call }) => call))) } },
-    events: { system: { ExtrinsicSuccess: { is: (event) => event === 'success' } } },
-    rpc: { chain: { getBlockHash: async () => ({ toHex: () => `0x${'22'.repeat(32)}` }), getHeader: async () => ({ number: { toNumber: () => 412_003 } }) } }
+    events: { system: { ExtrinsicSuccess: { is: (event) => event === 'success' }, ExtrinsicFailed: { is: (event) => Boolean(event.data) } } },
+    rpc: { chain: { getBlock: { raw: async () => ({ block: { header: { number: '0x64964' }, extrinsics: [TX] } }) }, getBlockHash: async () => ({ toHex: () => `0x${'22'.repeat(32)}` }), getFinalizedHead: async () => ({ toHex: () => `0x${'22'.repeat(32)}` }), getHeader: async () => ({ hash: { toHex: () => `0x${'22'.repeat(32)}` }, number: { toNumber: () => 412_003 } }) } }
   };
   return state;
 }
@@ -217,7 +224,7 @@ test('one asset is one remark, several are one batch, in the order given', async
     await assert.rejects(api.resolveDappRequest(id, true, undefined, undefined, 'wrong password'), /Incorrect password/);
     assert.equal(node.signed.length, 0);
     await api.resolveDappRequest(id, true, undefined, undefined, PASSWORD);
-    assert.deepEqual(await answer, { status: 'finalized', extrinsicHash: `0x${'ab'.repeat(32)}`, blockHash: `0x${'cd'.repeat(32)}`, blockNumber: 412_003, fee: '2200000000' });
+    assert.deepEqual(await answer, { status: 'finalized', extrinsicHash: TX_HASH, blockHash: `0x${'cd'.repeat(32)}`, blockNumber: 412_003, fee: '2200000000' });
     assert.equal(node.signed.length, 1);
     const [{ call: signed, signer, options }] = node.signed;
     assert.equal(`0x${Buffer.from(signer).toString('hex')}`, main.accountId);
@@ -295,7 +302,7 @@ test('pending, failed and refused are reported as for document signatures', asyn
     const result = await answer;
     assert.equal(result.status, status);
     assert.equal(result.blockHash, blockHash);
-    assert.equal(result.extrinsicHash, `0x${'ab'.repeat(32)}`);
+    assert.equal(result.extrinsicHash, TX_HASH);
     error ? assert.match(result.error, error) : assert.equal(result.error, undefined);
     // Pending and refused hold the account; every transaction of this test has the same hash.
     values.delete('mfcoin.history.v1.mainnet');

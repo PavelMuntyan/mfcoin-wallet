@@ -103,7 +103,7 @@ for (const [name, own] of UNREAD) test(`a transaction found in a final block wit
 test('a failure in the block is recorded as failed', async () => {
   values.set(KEY, [waiting]);
   const node = fakeNode(130, { 125: [PENDING] }, [{ kind: 'failed', data: [{ isModule: false, toString: () => 'BadOrigin' }] }]);
-  await chain.reconcilePending(async () => node.api, node.fresh);
+  await chain.reconcilePending(async () => node.api, node.fresh, node.fresh);
   assert.deepEqual([values.get(KEY)[0].status, values.get(KEY)[0].error], ['failed', 'BadOrigin']);
 });
 

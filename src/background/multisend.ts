@@ -8,13 +8,13 @@ import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequ
 import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
-import { endpointOf, getApi, openFreshApi, signingOptions, spendableBalance, upsertHistory } from './chain';
+import { endpointOf, getApi, readSubmitted, signingStart, spendableBalance, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure, submissionGivenUp } from './submission';
 import { lifetime } from './lookup';
-import { readFinalBlock, rowStatusFromEvents, submissionOutcome, type EventsApi, type FinalOutcome } from './settlement';
+import { rowStatusFromEvents, submissionOutcome, type EventsApi, type FinalOutcome } from './settlement';
 
 export { rowStatusFromEvents };
 
@@ -190,10 +190,8 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
 
-  const signingHash = await api.rpc.chain.getBlockHash();
-  const signingHeader = await api.rpc.chain.getHeader(signingHash);
-  const signingNumber = signingHeader.number.toNumber();
-  const extrinsic = await buildMultisendCall(api.tx as any, preview.assetId, transfers).signAsync(pair, signingOptions(api, signingHash));
+  const { signingNumber, options } = await signingStart(api);
+  const extrinsic = await buildMultisendCall(api.tx as any, preview.assetId, transfers).signAsync(pair, options);
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: null,
@@ -218,6 +216,7 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
     ...(status === 'failed' ? { itemsCompleted: 0, rowStatus: transfers.map((): MultisendRowStatus => 'notPaid') } : rowStatusFromEvents(at, events, account.accountId, preview.assetId, transfers))
   });
   let unreadBlock: string | undefined;
+  let seen: FinalOutcome | undefined;
   let outcome = await new Promise<Outcome>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
@@ -238,8 +237,9 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
       const result = submissionOutcome(api, submission);
-      if (!result) {
+      if (result?.status !== 'finalized') {
         unreadBlock = blockHash;
+        seen = result;
         finish({ status: 'pending', blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown() });
         return;
       }
@@ -251,7 +251,7 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   });
 
   if (unreadBlock) {
-    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    const read = await readSubmitted(api, seen, unreadBlock, entry.hash);
     if (read) outcome = outcomeFrom(read.at, read, read.blockHash, read.events);
   }
   // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.

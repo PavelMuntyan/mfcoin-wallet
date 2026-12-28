@@ -79,7 +79,7 @@ function validateAsset(value: unknown): void {
   const asset = object(value, 'asset');
   number(asset.assetId, 'asset ID', 2_147_483_647);
   text(asset.name, 'asset name');
-  text(asset.symbol, 'asset symbol', 32);
+  text(asset.symbol, 'asset symbol', 64); // the chain allows 64 bytes, see decimals below
   // Any u8 is valid on chain. Above 18 the UI shows «Unsupported asset» and nothing is signed;
   // rejecting it here would let one such token hide the whole list.
   number(asset.decimals, 'asset decimals', 255);
@@ -119,12 +119,12 @@ export function validateAssetHistoryPage(value: unknown): any {
     nullableUint(event.amount, 'asset amount');
     nullableUint(event.fee, 'fee');
     if (event.assetName !== null && event.assetName !== undefined) text(event.assetName, 'asset name');
-    if (event.assetSymbol !== null && event.assetSymbol !== undefined) text(event.assetSymbol, 'asset symbol', 32);
+    if (event.assetSymbol !== null && event.assetSymbol !== undefined) text(event.assetSymbol, 'asset symbol', 64);
     if (event.assetDecimals !== null && event.assetDecimals !== undefined) number(event.assetDecimals, 'asset decimals', 255);
     if (event.details !== null && event.details !== undefined) {
       const details = object(event.details, 'asset details');
       if (details.name !== undefined) text(details.name, 'asset name');
-      if (details.symbol !== undefined) text(details.symbol, 'asset symbol', 32);
+      if (details.symbol !== undefined) text(details.symbol, 'asset symbol', 64);
       if (details.decimals !== undefined) number(details.decimals, 'asset decimals', 255);
       if (details.nameHex !== undefined && !/^0x[0-9a-f]*$/.test(details.nameHex as string)) throw new Error('Invalid Explorer asset name hex');
       if (details.symbolHex !== undefined && !/^0x[0-9a-f]*$/.test(details.symbolHex as string)) throw new Error('Invalid Explorer asset symbol hex');

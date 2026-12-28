@@ -60,6 +60,8 @@ export interface FinalBlockRead extends FinalOutcome {
   /** The events of the transaction and the decoration that reads them. */
   events: Array<{ event: any }>;
   at: EventsApi;
+  /** The connection that answered (closed by now). */
+  node: ApiPromise;
 }
 
 /** Reads the outcome from the final block over a new connection. Throws when it cannot be read: the caller tries again later. */
@@ -73,7 +75,7 @@ export async function readFinalBlock(connect: () => Promise<ApiPromise>, blockHa
     const events = records.filter(({ phase }) => phase.isApplyExtrinsic && Number(phase.asApplyExtrinsic.toString()) === index);
     const outcome = outcomeOf(at as unknown as EventsApi, events);
     if (!outcome) throw new Error('Pending reconciliation is temporarily unavailable');
-    return { ...outcome, blockHash, blockNumber, events, at: at as unknown as EventsApi };
+    return { ...outcome, blockHash, blockNumber, events, at: at as unknown as EventsApi, node: api };
   } finally {
     await api.disconnect().catch(() => undefined);
   }

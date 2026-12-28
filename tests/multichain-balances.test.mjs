@@ -87,6 +87,7 @@ test('addresses are checked per chain before any URL is built', () => {
     ['ethereum', '0x8f348F300873Fd5DA36950B2aC75a26584584feE'],
     ['ton', 'UQDgEMqToTacHic7SnvnPFmvceG5auFkCcAw0mSCvzvKUaT4'],
     ['polkadot', '1bobYxBPjZWRPbVo35aSwci1u5Zmq8P6J2jpa4kkudBZMqE'],
+    ['polkadot', '11WerYeaSuf8XNDpK17obhza7t8vuHTiQF1Y2h2ffKVLeF'], // a shorter one, about 1 in 10,000
     ['hedera', '49eba62f64d0d941045595d9433e65d84ecc46bcdb1421de55e05fcf2d8357d5']
   ]) assert.doesNotThrow(() => balances.assertAddressFormat(chain, address), chain);
   for (const [chain, address] of [

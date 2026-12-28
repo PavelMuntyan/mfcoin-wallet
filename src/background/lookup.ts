@@ -18,8 +18,8 @@ export function lifetime(signed: { era?: any }, signingNumber: number): { firstB
 export interface Connections {
   /** A new connection, for reading a result. */
   fresh(): Promise<ApiPromise>;
-  /** A new connection to another node than the one that refused. */
-  second(refusedBy?: string): Promise<ApiPromise>;
+  /** A new connection to another node than the one that refused and, when there is a third, than the one just read. */
+  second(refusedBy?: string, read?: ApiPromise): Promise<ApiPromise>;
 }
 
 interface Entry {
@@ -37,6 +37,15 @@ export type Lookup =
   | { state: 'read'; read: FinalBlockRead }
   /** No block that could include the transaction has it. */
   | { state: 'missing' };
+
+/**
+ * The result in a final block. A failure lets the account pay again, so one node is not enough for it: another one must
+ * have the transaction in the same block, and its answer counts. Throws when it does not: the caller tries later.
+ */
+export async function readResult(connect: () => Promise<ApiPromise>, second: Connections['second'], blockHash: string, hash: string): Promise<FinalBlockRead> {
+  const read = await readFinalBlock(connect, blockHash, hash);
+  return read.status === 'failed' ? readFinalBlock(() => second(undefined, read.node), blockHash, hash) : read;
+}
 
 async function finalizedNumber(api: ApiPromise): Promise<number> {
   return (await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead())).number.toNumber();
@@ -56,7 +65,7 @@ async function scan(api: ApiPromise, hash: string, from: number, to: number, pro
  * and has been read twice, the second time through another node. Throws when blocks cannot be read: the caller tries later.
  */
 export async function lookUp(api: ApiPromise, entry: Entry, { fresh, second }: Connections, progress: (checked: number) => Promise<void>): Promise<Lookup> {
-  const read = async (connect: () => Promise<ApiPromise>, blockHash: string): Promise<Lookup> => ({ state: 'read', read: await readFinalBlock(connect, blockHash, entry.hash) });
+  const read = async (connect: () => Promise<ApiPromise>, blockHash: string): Promise<Lookup> => ({ state: 'read', read: await readResult(connect, second, blockHash, entry.hash) });
   // Known to be in this final block; only its result is still to be read.
   if (entry.status === 'pending' && entry.blockHash) return read(fresh, entry.blockHash);
   const { expiresAfter } = entry;
@@ -69,7 +78,7 @@ export async function lookUp(api: ApiPromise, entry: Entry, { fresh, second }: C
   if (expiresAfter === undefined || !reconciliationExpired(finalized, expiresAfter)) return { state: 'open', checked: until };
   // An entry of an earlier release that was already shown as dropped only needed its blocks looked through.
   if (entry.status === 'dropped') return { state: 'missing' };
-  const connect = () => second(entry.refused?.endpoint);
+  const connect = () => second(entry.refused?.endpoint, api);
   const other = await connect();
   let there: string | undefined;
   try {

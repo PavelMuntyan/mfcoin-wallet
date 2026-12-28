@@ -24,11 +24,12 @@ globalThis.fetch = async () => { throw new Error('No network in tests'); };
 const GENESIS = '0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e';
 const ONE = 'ws://127.0.0.1:1';
 const TWO = 'ws://127.0.0.1:2';
+const THREE = 'ws://127.0.0.1:3';
 async function load(name, endpoints) {
   const outfile = join(process.env.MFC_TEST_BUILD, `refused-${name}.cjs`);
   await build({
     stdin: { resolveDir: resolve('.'), loader: 'ts', contents: `
-      export { getHistory, previewTransfer, reconcilePending, transfer } from './src/background/chain';
+      export { deleteHistoryForAccount, getHistory, previewTransfer, reconcilePending, transfer } from './src/background/chain';
       export { previewAssetOperation, reconcilePendingAssets, submitAssetOperation } from './src/background/assets';
       export { multisend, previewMultisend } from './src/background/multisend';
       export { previewSignature, submitSignature } from './src/background/signature';
@@ -36,7 +37,7 @@ async function load(name, endpoints) {
       export { closeCheck, getChecks } from './src/background/checks';
       export { hasPendingTransaction } from './src/background/transaction-lock';
       export { createVault, lockVault, unlockVault } from './src/background/vault';
-      export { importPrivateKey } from './src/background/accounts';
+      export { addWatchOnly, importPrivateKey, removeAccount } from './src/background/accounts';
       export { encodeAddress } from './src/lib/mfc-address.js';
       export { TREASURY_ACCOUNT } from './src/shared/network';` },
     outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], logLevel: 'error',
@@ -120,7 +121,11 @@ globalThis.__connect = async (endpoint) => {
     rpc: { chain: {
       getBlockHash: async (at) => { online(); return hex(at === 0 ? GENESIS : `0xblock${at ?? node.final}`); },
       getFinalizedHead: async () => { online(); return hex(`0xblock${node.final}`); },
-      getHeader: async (hash) => ({ number: number(Number(String(hash?.toHex?.() ?? hash).slice(7))) }),
+      // As polkadot.js: the hash is computed from the header that came, so a header with another number has another hash.
+      getHeader: async (hash = `0xblock${node.final}`) => {
+        const at = Number(String(hash?.toHex?.() ?? hash).slice(7)) - (node.shift || 0);
+        return { hash: hex(`0xblock${at}`), number: number(at) };
+      },
       getBlock: { raw: async (hash) => {
         online();
         const at = Number(hash.slice(7));
@@ -169,7 +174,7 @@ const paths = {
 };
 
 async function start(name, endpoints) {
-  nodes = { [ONE]: freshNode(), [TWO]: freshNode() };
+  nodes = { [ONE]: freshNode(), [TWO]: freshNode(), [THREE]: freshNode() };
   account = undefined;
   values.clear();
   wallet = await load(name, endpoints);
@@ -180,7 +185,7 @@ before(() => start('two', `${ONE},${TWO}`));
 beforeEach(() => {
   if (nodes) for (const [endpoint, node] of Object.entries(nodes)) { const { opened } = node; nodes[endpoint] = Object.assign(node, freshNode(), { opened }); }
   for (const key of KEYS) values.delete(key);
-  sent = []; submit = refuse(); newHolder = signOnce = false;
+  sent = []; submit = refuse(); for (const node of Object.values(nodes || {})) node.shift = 0; newHolder = signOnce = false;
 });
 after(() => wallet.lockVault());
 
@@ -225,6 +230,8 @@ for (const [kind, send] of Object.entries(paths)) {
     await send();
     include(ONE, 110, [failure()]);
     height(115);
+    assert.deepEqual([(await one()).state, await held()], ['checking', true], 'one node is not enough for a failure');
+    include(TWO, 110, [failure()]);
     const check = await one();
     assert.deepEqual([check.state, check.blockNumber, check.error, await held()], ['failed', 110, 'BadOrigin', false]);
     if (kind === 'multisend') assert.deepEqual(check.rowStatus, ['notPaid']);
@@ -321,6 +328,57 @@ test('token transfer to a new holder: a refused first step that is found means t
   height(115);
   const check = await one();
   assert.deepEqual([check.state, check.blockNumber, await held()], ['notSent', 110, false]);
+});
+
+const finalizeWith = (block, value) => (listener) => { setImmediate(() => listener({ isFinalized: true, status: { asFinalized: hex(`0xblock${block}`) }, events: [{ event: value() }] })); };
+
+for (const [kind, send] of Object.entries(paths)) {
+  test(`${kind}: a failure one node reports holds the account until another node has it too`, async () => {
+    submit = finalizeWith(105, failure);
+    assert.equal((await send()).status, 'pending');
+    await look();
+    assert.equal(await held(), true);
+    await assert.rejects(paths.transfer(), /already pending/);
+    for (const endpoint of [ONE, TWO]) include(endpoint, 105, [failure()]);
+    await look();
+    assert.equal(await held(), false);
+  });
+}
+
+test('a failure only one node claims: the other node, where the payment succeeded, decides', async () => {
+  submit = (listener) => { include(TWO, 105, [success()]); include(ONE, 105, [success()]); return finalizeWith(105, failure)(listener); };
+  assert.equal((await paths.transfer()).status, 'finalized');
+});
+
+test('a node that answers with another header gets no signature', async () => {
+  nodes[ONE].shift = nodes[TWO].shift = 64;
+  for (const send of Object.values(paths)) await assert.rejects(send(), /another block header/);
+  assert.deepEqual([sent.length, await held()], [0, false]);
+});
+
+test('removing an account keeps what another account of the wallet sent to it', async () => {
+  submit = () => {};
+  const other = (await wallet.addWatchOnly('Other', to(), 'mainnet')).accounts.find(({ name }) => name === 'Other');
+  await paths.transfer();
+  await wallet.removeAccount(other.id, PASSWORD);
+  await wallet.deleteHistoryForAccount(other.accountId);
+  assert.equal(await held(), true);
+  await wallet.deleteHistoryForAccount(account.accountId);
+  assert.equal(await held(), false);
+});
+
+test('with three endpoints the second read goes to the third node, or to another than the refusing one when that is down', async () => {
+  for (const third of [true, false]) {
+    await start(`three-${third}`, `${ONE},${TWO},${THREE}`);
+    sent = [];
+    await paths.transfer(); // refused by ONE
+    include(THREE, 120, [success()]);
+    nodes[ONE].up = false; // the wallet moves to TWO, which does not show the block
+    nodes[THREE].up = third;
+    height(LAST + 1);
+    await one();
+    assert.deepEqual([(await one()).state, await held()], third ? ['included', false] : ['notIncluded', false]);
+  }
 });
 
 test('a build with one endpoint reads the blocks twice over separate connections, and ends', async () => {

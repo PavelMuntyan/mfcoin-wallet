@@ -77,6 +77,16 @@ test('a device clock that was ahead does not extend the wait after wrong passwor
   }
 });
 
+test('wrong passwords tried at the same time are counted one by one', async () => {
+  store.clear();
+  const vault = freshVault();
+  await vault.createVault('correct horse battery');
+  const results = await Promise.allSettled(Array.from({ length: 12 }, () => vault.unlockVault('wrong password')));
+  const answers = results.map(({ reason }) => reason.message);
+  assert.ok(answers.filter((message) => message === 'Incorrect password').length <= 6, answers.join());
+  assert.match(answers.at(-1), /Too many incorrect attempts/);
+});
+
 test('The background checks the password before every in-wallet transfer and token operation', () => {
   const background = readFileSync('src/background.ts', 'utf8');
   for (const type of ['chain.transfer', 'chain.assetSubmit', 'chain.assetMetadataSubmit']) {

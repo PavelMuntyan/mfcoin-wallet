@@ -7,13 +7,13 @@ import type { HistoryEntry, RefusedCheck } from '../shared/chain';
 import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
 import { assertWalletNetwork, TREASURY_ACCOUNT } from '../shared/network';
 import { getAccountById, getState } from './accounts';
-import { endpointOf, getApi, getBalance, openFreshApi, signingOptions, upsertHistory } from './chain';
+import { endpointOf, getApi, getBalance, readSubmitted, signingStart, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure, submissionGivenUp } from './submission';
 import { lifetime } from './lookup';
-import { readFinalBlock, submissionOutcome, type FinalOutcome } from './settlement';
+import { submissionOutcome, type FinalOutcome } from './settlement';
 
 // MF Life digital signature (MFSIG-1). The wallet builds the remark from validated identifiers; nothing else
 // can be signed through these requests.
@@ -77,13 +77,13 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
-  const signingHash = await api.rpc.chain.getBlockHash();
-  const signingNumber = (await api.rpc.chain.getHeader(signingHash)).number.toNumber();
-  const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
+  const { signingNumber, options } = await signingStart(api);
+  const signed = await extrinsic.signAsync(pair, options);
   const extrinsicHash = signed.hash.toHex() as string;
   const entry: HistoryEntry = { ...view, sender: account.accountId, hash: extrinsicHash, blockHash: null, status: 'pending', timestamp: Date.now(), ...lifetime(signed, signingNumber) };
   await upsertHistory(entry);
   let unreadBlock: string | undefined;
+  let seen: FinalOutcome | undefined;
   let refused: RefusedCheck | undefined;
   let outcome = await new Promise<Outcome>(resolve => {
     let unsubscribe: (() => void) | undefined;
@@ -104,8 +104,9 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
       const result = submissionOutcome(api, submission);
-      if (!result) {
+      if (result?.status !== 'finalized') {
         unreadBlock = blockHash;
+        seen = result;
         return finish({ status: 'pending', blockHash: null });
       }
       finish(outcomeIn(blockHash, result));
@@ -119,7 +120,7 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
     });
   });
   if (unreadBlock) {
-    const read = await readFinalBlock(openFreshApi, unreadBlock, extrinsicHash).catch(() => undefined);
+    const read = await readSubmitted(api, seen, unreadBlock, extrinsicHash);
     if (read) outcome = outcomeIn(read.blockHash, read);
   }
   // Still pending: the entry holds the account and is looked up in the blocks by reconcilePending.

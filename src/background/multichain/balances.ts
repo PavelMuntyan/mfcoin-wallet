@@ -191,7 +191,7 @@ const ADDRESS_PATTERNS: Record<ExternalChain, RegExp> = {
   aptos: /^0x[0-9a-f]{64}$/,
   sui: /^0x[0-9a-f]{64}$/,
   hedera: /^[0-9a-f]{64}$/,
-  polkadot: new RegExp(`^1${BASE58}{46,47}$`)
+  polkadot: new RegExp(`^1${BASE58}{44,47}$`)
 };
 
 export function assertAddressFormat(chain: ExternalChain, address: string): void {

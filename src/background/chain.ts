@@ -5,16 +5,16 @@ import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interface
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, RefusedCheck, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
-import { getAccountById } from './accounts';
+import { getAccountById, getState } from './accounts';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { validateHistoryPage } from './explorer-validation';
 import { awaitsReconciliation } from './reconcile';
-import { lifetime, lookUp, MORTALITY_BLOCKS } from './lookup';
+import { lifetime, lookUp, MORTALITY_BLOCKS, readResult } from './lookup';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure, submissionGivenUp } from './submission';
-import { readFinalBlock, rowStatusFromEvents, submissionOutcome } from './settlement';
+import { readFinalBlock, rowStatusFromEvents, submissionOutcome, type FinalBlockRead, type FinalOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
@@ -66,6 +66,29 @@ export function signingOptions(api: Pick<ApiPromise, 'genesisHash'>, blockHash: 
   return { blockHash: typeof blockHash === 'string' ? blockHash : blockHash.toHex(), era: MORTALITY_BLOCKS, genesisHash: GENESIS_HASH };
 }
 
+/** The header of this block and no other: its own hash is computed here, so its number is the one the chain gave it. */
+async function headerOf(api: ApiPromise, hash: { toHex(): string }) {
+  const header = await api.rpc.chain.getHeader(hash as any);
+  if (header.hash.toHex() !== hash.toHex()) throw new Error('The RPC node returned another block header');
+  return header;
+}
+
+// As polkadot.js: the last final block, or the parent of the best one when finality is further behind than this.
+const MAX_FINALITY_LAG = 5;
+/**
+ * The block a signature starts from. The signature and the stored lifetime use the same checked header: with a number the
+ * node only claims, the blocks looked through later could be other ones than those that can include the transaction.
+ */
+export async function signingStart(api: ApiPromise): Promise<{ signingNumber: number; options: Record<string, unknown> }> {
+  assertSigningGenesis(api);
+  let header = await headerOf(api, await api.rpc.chain.getFinalizedHead());
+  const best = await api.rpc.chain.getHeader();
+  if (best.number.toNumber() - header.number.toNumber() > MAX_FINALITY_LAG) header = await headerOf(api, best.parentHash);
+  const signingNumber = header.number.toNumber();
+  const era = api.registry.createType('ExtrinsicEra', { current: signingNumber, period: MORTALITY_BLOCKS });
+  return { signingNumber, options: { ...signingOptions(api, header.hash), era } };
+}
+
 // The runtime carries frame_system::AuthorizeCall (empty in the extrinsic and the payload).
 // Registering it keeps polkadot.js from warning about an unknown signed extension.
 // CheckPqcSignature (hybrid post-quantum accounts, roadmap stage 11) carries Option<PqcSignature> in
@@ -110,12 +133,12 @@ async function connectEndpoint(endpoint: string): Promise<ApiPromise> {
   }
 }
 
-async function connectFirst(except?: string): Promise<{ api: ApiPromise; index: number; endpoint: string }> {
+async function connectFirst(except: string[] = []): Promise<{ api: ApiPromise; index: number; endpoint: string }> {
   let lastError: unknown;
   for (let step = 0; step < RPC_ENDPOINTS.length; step += 1) {
     const index = (preferredEndpoint + step) % RPC_ENDPOINTS.length;
     const endpoint = RPC_ENDPOINTS[index]!;
-    if (endpoint === except) continue;
+    if (except.includes(endpoint)) continue;
     try {
       return { api: await connectEndpoint(endpoint), index, endpoint };
     } catch (error) {
@@ -170,10 +193,32 @@ export async function getApi(retry = true): Promise<ApiPromise> {
 
 /**
  * A new connection to another node than the one that refused a transaction. A build with one endpoint has no other: there
- * the same address is asked again over a new connection, so that the check can end.
+ * the same address is asked again over a new connection, so that the check can end. `read` is the connection that was just
+ * read: with a third endpoint that one is asked, so that the two answers come from two nodes.
  */
-export async function openSecondApi(refusedBy: string | undefined = activeEndpoint): Promise<ApiPromise> {
-  return (await connectFirst(RPC_ENDPOINTS.length > 1 ? refusedBy : undefined)).api;
+export async function openSecondApi(refusedBy?: string, read?: ApiPromise): Promise<ApiPromise> {
+  if (RPC_ENDPOINTS.length < 2) return (await connectFirst()).api;
+  const used = [refusedBy, read && endpointOf(read)].filter((endpoint): endpoint is string => Boolean(endpoint));
+  if (!used.length && activeEndpoint) used.push(activeEndpoint);
+  if (RPC_ENDPOINTS.some((endpoint) => !used.includes(endpoint))) {
+    try {
+      return (await connectFirst(used)).api;
+    } catch (error) {
+      if (used.length < 2) throw error;
+    }
+  }
+  // No third node answers: the one that refused is still another node than this one.
+  return (await connectFirst(used.slice(0, 1))).api;
+}
+
+/**
+ * The outcome of a submission that polkadot.js could not read (`seen` undefined) or that failed: read from the block over a
+ * new connection, a failure always from another node too. Undefined when it cannot be read now: the transaction stays
+ * pending with its block and reconcilePending reads it again.
+ */
+export async function readSubmitted(api: ApiPromise, seen: FinalOutcome | undefined, blockHash: string, hash: string): Promise<FinalBlockRead | undefined> {
+  const read = seen ? readFinalBlock(() => openSecondApi(undefined, api), blockHash, hash) : readResult(openFreshApi, openSecondApi, blockHash, hash);
+  return read.catch(() => undefined);
 }
 
 export function formatMfc(value: bigint): string {
@@ -380,10 +425,8 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   const api = await getApi();
   const recipientAccountId = decodeAddress(recipient).accountId;
   const amountBase = BigInt(preview.amount);
-  const signingHash = await api.rpc.chain.getBlockHash();
-  const signingHeader = await api.rpc.chain.getHeader(signingHash);
-  const signingNumber = signingHeader.number.toNumber();
-  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, signingOptions(api, signingHash));
+  const { signingNumber, options } = await signingStart(api);
+  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, options);
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: recipientAccountId,
@@ -398,6 +441,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   await upsertHistory(entry);
 
   let unreadBlock: string | undefined;
+  let seen: FinalOutcome | undefined;
   let outcome = await new Promise<{ status: TransferStatus; blockHash: string | null; fee: string; error?: string; refused?: RefusedCheck }>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
@@ -418,8 +462,9 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
       const result = submissionOutcome(api, submission);
-      if (!result) {
+      if (result?.status !== 'finalized') {
         unreadBlock = blockHash;
+        seen = result;
         finish({ status: 'pending', blockHash: null, fee: preview.fee });
         return;
       }
@@ -431,7 +476,7 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   });
 
   if (unreadBlock) {
-    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    const read = await readSubmitted(api, seen, unreadBlock, entry.hash);
     if (read) outcome = { status: read.status, blockHash: read.blockHash, fee: read.fee || preview.fee, error: read.error };
   }
   // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
@@ -533,8 +578,10 @@ export async function getHistory(accountId: string, direction?: HistoryDirection
   }
 }
 
+/** After the account was removed. What another account of this wallet sent to it stays: it may still hold that account. */
 export async function deleteHistoryForAccount(accountId: string): Promise<void> {
-  await changeHistory((history) => history.filter((entry) => entry.sender !== accountId && entry.recipient !== accountId));
+  const own = new Set((await getState()).accounts.map((account) => account.accountId));
+  await changeHistory((history) => history.filter((entry) => entry.sender !== accountId && (entry.recipient !== accountId || own.has(entry.sender || ''))));
 }
 
 setInterval(() => {

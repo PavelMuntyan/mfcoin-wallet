@@ -34,6 +34,8 @@ test('asset responses reject dangerous decimals and invalid amounts', () => {
   assert.throws(() => validateAssetBalances({ ...response, assets: [{ ...response.assets[0], decimals: 1e9 }] }), /decimals/);
   // One token with 24 decimals must not hide the others: it is listed as unsupported instead.
   assert.equal(validateAssetBalances({ ...response, assets: [response.assets[0], { ...response.assets[0], assetId: 2, decimals: 24 }] }).assets.length, 2);
+  // The chain allows a symbol of 64 bytes, and anyone can send such a token.
+  assert.equal(validateAssetBalances({ ...response, assets: [response.assets[0], { ...response.assets[0], assetId: 2, symbol: 'X'.repeat(64) }] }).assets.length, 2);
   assert.equal(formatAsset('1', 24, 'TKN'), 'Unsupported asset');
   assert.throws(() => validateAssetBalances({ ...response, assets: [{ ...response.assets[0], balance: '1e9' }] }), /balance/);
   assert.equal(formatAsset('1', 1e9, 'TKN'), 'Unsupported asset');

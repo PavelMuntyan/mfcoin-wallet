@@ -79,12 +79,13 @@ globalThis.__teamNode = {
     asset: async () => ({ isNone: false, unwrap: () => ({ ...Object.fromEntries(Object.entries(team).map(([role, id]) => [role, hex(id)])), status: 'Live', supply: 5n, isSufficient: { isTrue: false } }) }),
     metadata: async () => ({ name: { toUtf8: () => 'Token' }, symbol: { toUtf8: () => 'TKN' }, decimals: { toNumber: () => 6 } })
   } },
+  registry: { createType: (_type, value) => value }, 
   events: { system: { ExtrinsicSuccess: { is: (event) => event === 'success' }, ExtrinsicFailed: { is: () => false } }, transactionPayment: { TransactionFeePaid: { is: () => false } } },
   at: async () => ({ events: globalThis.__teamNode.events, query: { system: { events: async () => [{ phase: { isApplyExtrinsic: true, asApplyExtrinsic: 0 }, event: 'success' }] } } }),
   disconnect: async () => {},
   rpc: { chain: {
     getFinalizedHead: async () => hex(HASH),
-    getHeader: async () => ({ number: { toNumber: () => 100 } }),
+    getHeader: async () => ({ hash: hex(HASH), number: { toNumber: () => 100 } }),
     getBlockHash: async (number) => hex(`0xblock${number}`),
     getBlock: { raw: async (hash) => ({ block: { header: { number: hash.slice('0xblock'.length) }, extrinsics: blocks[hash.slice('0xblock'.length)] || [] } }) }
   } }

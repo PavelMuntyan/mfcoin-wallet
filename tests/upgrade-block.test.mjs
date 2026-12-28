@@ -139,7 +139,7 @@ globalThis.__connect = async () => {
     rpc: { chain: {
       getBlockHash: async (at) => hex(at === 0 ? GENESIS : BLOCK),
       getFinalizedHead: async () => hex(BLOCK),
-      getHeader: async () => ({ number: number(HEIGHT) }),
+      getHeader: async () => ({ hash: hex(BLOCK), number: number(HEIGHT) }),
       getBlock: { raw: async () => ({ block: { header: { number: `0x${HEIGHT.toString(16)}` }, extrinsics: ['0x280400', node.sent.at(-1)] } }) }
     } }
   };
@@ -211,10 +211,11 @@ for (const [name, { send, entries, own = () => [], noRow }] of Object.entries(pa
     if (name === 'batch') assert.deepEqual(result.rowStatus, ['paid']);
   });
 
-  test(`${name}: a real dispatch error is failed without another connection`, async () => {
+  test(`${name}: a real dispatch error is failed once another connection reads it too`, async () => {
     node.listen = () => ({ events: failure() });
+    node.block = failure;
     const result = await send();
-    assert.deepEqual([result.status, result.blockHash, result.error, node.opened], ['failed', BLOCK, 'BadOrigin', 1]);
+    assert.deepEqual([result.status, result.blockHash, result.error, node.opened], ['failed', BLOCK, 'BadOrigin', 2]);
     if (!noRow) assert.equal((await entries())[0].status, 'failed');
     if (name === 'batch') assert.deepEqual(result.rowStatus, ['notPaid']);
   });

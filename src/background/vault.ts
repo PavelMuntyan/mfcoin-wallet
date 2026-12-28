@@ -136,8 +136,16 @@ export function lockoutAfter(failed: number): number {
   return failed < FREE_ATTEMPTS ? 0 : Math.min(MAX_LOCKOUT_MS, 1_000 * 2 ** Math.min(failed - FREE_ATTEMPTS, 20));
 }
 
+// One check at a time: attempts made together would read the same count and be stored as a single failure.
+let checking: Promise<unknown> = Promise.resolve();
+function checkPassword(password: string): Promise<CryptoKey> {
+  const next = checking.then(() => checkPasswordNow(password));
+  checking = next.catch(() => undefined);
+  return next;
+}
+
 /** Checks the password against the vault verifier, counting failures for unlock and confirmations alike. */
-async function checkPassword(password: string): Promise<CryptoKey> {
+async function checkPasswordNow(password: string): Promise<CryptoKey> {
   const throttle = await readThrottle();
   // The device clock may have been ahead when notBefore was stored. The wait never exceeds the one for this number of
   // failures; the corrected time is stored, so that the wait also ends.
