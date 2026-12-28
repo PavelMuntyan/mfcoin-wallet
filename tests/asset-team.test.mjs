@@ -29,7 +29,7 @@ await build({
       export { importPrivateKey } from './src/background/accounts';`
   },
   outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], logLevel: 'error',
-  define: { 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_GENESIS_HASH': JSON.stringify(GENESIS), 'process.env.MFCOIN_FINALITY_TIMEOUT_MS': '"150"' },
+  define: { 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_GENESIS_HASH': JSON.stringify(GENESIS), 'process.env.MFCOIN_FINALITY_TIMEOUT_MS': '"150"', 'process.env.MFCOIN_LOCK_TIMEOUT_MS': '"600000"' },
   plugins: [{
     name: 'fake-node',
     setup(b) {
