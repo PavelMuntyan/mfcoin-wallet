@@ -76,7 +76,7 @@ function rpcResult(batch: unknown, id: number): unknown {
 
 // ---------- parsers (pure; tested with recorded responses) ----------
 
-type Parser = (text: string, endpoint: Endpoint) => ParsedBalance;
+type Parser = (text: string, endpoint: Endpoint, address: string) => ParsedBalance;
 
 export const parsers: Record<string, Parser> = {
   esplora(text) {
@@ -144,11 +144,13 @@ export const parsers: Record<string, Parser> = {
     const total = body.data.address?.balance?.totalBalance;
     return { amount: total === undefined || total === null ? 0n : unsigned(total, 'balance') };
   },
-  hederaMirror(text) {
+  hederaMirror(text, _endpoint, address) {
     const body = parseJsonLossless(text);
     if (!Array.isArray(body.accounts)) throw new Error('Endpoint error');
     const live = body.accounts.filter((account: any) => account.deleted !== true);
     const accountIds = live.map((account: any) => {
+      // The account must be held by the key we asked for; anything else is a wrong answer, not our account.
+      if (account.key?._type !== 'ED25519' || typeof account.key.key !== 'string' || account.key.key.toLowerCase() !== address.toLowerCase()) throw new Error('Account of another key');
       if (typeof account.account !== 'string' || !/^\d+\.\d+\.\d+$/.test(account.account)) throw new Error('Unexpected account id');
       return account.account as string;
     });
@@ -304,7 +306,7 @@ export async function fetchNativeBalance(chain: ExternalChain, address: string, 
       const text = await request(endpoint, address, deps);
       const parse = parsers[endpoint.kind];
       if (!parse) throw new Error('No parser');
-      const parsed = parse(text, endpoint);
+      const parsed = parse(text, endpoint, address);
       const balance: NativeBalance = {
         chain,
         address,

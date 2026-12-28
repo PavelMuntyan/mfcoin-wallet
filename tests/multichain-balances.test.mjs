@@ -7,9 +7,11 @@ import { readFileSync } from 'node:fs';
 const balances = await import(`${process.env.MFC_TEST_BUILD}/balances.cjs`);
 const fixture = (name) => readFileSync(new URL(`./fixtures/multichain/${name}.txt`, import.meta.url), 'utf8');
 const endpoint = (chain, index = 0) => balances.ENDPOINTS[chain][index];
+// The key the recorded Hedera answer belongs to; the other parsers do not use the address.
+const HEDERA_KEY = '7ccac88d96fac1e47147f2861483b9133b6a1c225b078299ce68f7c84d43d6c2';
 const parse = (chain, index, name) => {
   const ep = endpoint(chain, index);
-  return balances.parsers[ep.kind](fixture(name), ep);
+  return balances.parsers[ep.kind](fixture(name), ep, HEDERA_KEY);
 };
 
 test('recorded answers parse to exact base units', () => {
@@ -164,6 +166,23 @@ test('fetch: UTXO pending, Hedera account ids and Polkadot details come back as 
   assert.equal(dot.amount, '214853105505165134');
   assert.equal(typeof dot.details.reserved, 'string');
   assert.equal(dot.decimals, 10);
+});
+
+test('fetch: a Hedera account of another key is a wrong answer, never our account', async () => {
+  const answer = (key, extra = {}) => JSON.stringify({ accounts: [{ account: '0.0.666', deleted: false, balance: { balance: 5 }, key, ...extra }], links: { next: null } });
+  const wrong = [
+    { _type: 'ED25519', key: 'ee'.repeat(32) }, { _type: 'ECDSA_SECP256K1', key: HEDERA_KEY }, { _type: 'ProtobufEncoded', key: `2a22${HEDERA_KEY}` },
+    { _type: 'ED25519' }, null, undefined
+  ];
+  for (const key of wrong) {
+    balances.resetBalanceState();
+    const { calls, deps } = fakeDeps(() => [200, answer(key)]);
+    await assert.rejects(balances.fetchNativeBalance('hedera', HEDERA_KEY, deps), /Hedera: no endpoint answered/, JSON.stringify(key));
+    assert.equal(calls.length, 2, 'the second mirror is asked too');
+  }
+  balances.resetBalanceState();
+  const { deps } = fakeDeps((url) => [200, url.includes('mainnet-public') ? answer(wrong[0]) : answer({ _type: 'ED25519', key: HEDERA_KEY.toUpperCase() }, { account: '0.0.777' })]);
+  assert.deepEqual((await balances.fetchNativeBalance('hedera', HEDERA_KEY, deps)).accountIds, ['0.0.777']);
 });
 
 test('fetch: calls to one host are spaced, and an answer is reused for 30 s', async () => {

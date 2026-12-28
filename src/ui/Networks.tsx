@@ -324,7 +324,8 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
   const meta = CHAIN_META[chain];
   const state = model.balances[chain];
   const balance = shownBalance(state);
-  const receive = receiveAddress(entry, balance);
+  const receive = receiveAddress(entry);
+  const hederaId = chain === 'hedera' ? balance?.accountIds?.[0] : undefined;
   const qr = useQr(receive);
   const { copied, copy } = useCopy();
   const receiveLabel = meta.group === 'EVM' && chain !== 'ethereum' ? `Receive ${info.symbol} on ${info.name}` : `Receive ${info.symbol}`;
@@ -339,8 +340,8 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
           </span>
         </div>
         {chain === 'hedera' ? (
-          receive
-            ? <button className="address-button" type="button" onClick={() => copy(receive, 'card')} title={receive}>Account ID {receive} <span>{copied === 'card' ? 'Copied' : 'Copy'}</span></button>
+          hederaId
+            ? <div className="id-missing"><span>Account ID · not verified</span><strong>{hederaId}</strong></div>
             : <div className="id-missing"><span>Account ID</span><strong>{balance ? 'No Hedera account for this key yet' : 'Appears after a check on a Hedera mirror node'}</strong></div>
         ) : (
           <button className="address-button" type="button" onClick={() => copy(entry.address, 'card')} title={entry.address} aria-label={`Copy ${info.name} address`}>
@@ -351,7 +352,8 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
       <section className="chain-panel">
         <BalanceBlock chain={chain} state={state} settings={model.settings} onRefresh={() => void model.fetchBalance(chain)} onAsk={onAskPrivacy} />
         {chain === 'ton' && <p className="update-notice note-test"><strong>Trust Wallet and Ledger format</strong><span>For the same seed phrase this TON address matches Trust Wallet and Ledger. Tonkeeper uses its own phrase format, so the same words can show a different address there.</span></p>}
-        {chain === 'hedera' && !receive && <p className="update-notice"><strong>An account ID appears only if one exists</strong><span>Hedera addresses are account IDs like 0.0.1234567. When an account for this key exists, its ID appears here with Copy and QR.</span></p>}
+        {chain === 'hedera' && !hederaId && <p className="update-notice"><strong>An account ID appears only if one exists</strong><span>Hedera addresses are account IDs like 0.0.1234567. When an account for this key exists, its ID appears here.</span></p>}
+        {hederaId && <p className="update-notice"><strong>Do not receive HBAR on this ID yet</strong><span>The ID comes from a public Hedera service, and this wallet cannot check it. A wrong ID would send your HBAR to someone else.</span></p>}
         {chain === 'polkadot' && <p className="update-notice note-test"><strong>Same key as your MFC account</strong><span>Polkadot uses the Sr25519 key of this MFC account in another address format. Balances are read on Polkadot Asset Hub.</span></p>}
         {(meta.group === 'BITCOIN FAMILY') && <p className="update-notice"><strong>One address</strong><span>The balance is the balance of this one address. Wallets that use change addresses can hold more under other addresses of the same phrase.</span></p>}
         {receive && <ViewOnlyNotice chain={chain} />}

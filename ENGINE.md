@@ -33,7 +33,8 @@ account removal).
   (TON `raw`/`bounceable`, Hedera DER `alias`).
 - `NativeBalance` has these fields: `amount` is the exact integer in base units as a decimal string, plus
   `decimals` and `symbol`. The optional `pending` is the UTXO unconfirmed delta, which may be negative.
-  `accountIds` lists the Hedera accounts found for the key. `details` holds Polkadot `reserved`/`frozen` and
+  `accountIds` lists the Hedera accounts the mirror reports for the key (an answer with another key is refused). The
+  mirror can still be wrong, so the UI shows the ID as not verified and never offers it for receiving. `details` holds Polkadot `reserved`/`frozen` and
   NEAR `locked`. `source` is the endpoint origin that answered. Format the amount with BigInt arithmetic,
   never with floats.
 - Errors come back as `{ ok: false, error }`:

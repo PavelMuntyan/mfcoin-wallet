@@ -91,10 +91,12 @@ test('amounts are formatted with BigInt, exactly, no USD', () => {
   assert.ok(!/USD|\$\{?price|parseFloat|Number\(balance/i.test(ui));
 });
 
-test('Hedera receives only on an existing account ID; other chains on their address', () => {
+test('only an address derived on this device is offered for receiving; a looked-up Hedera account ID is not', () => {
   assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, undefined), undefined);
-  assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, { accountIds: [] }), undefined);
-  assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, { accountIds: ['0.0.3000003'] }), '0.0.3000003');
+  assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, { accountIds: ['0.0.3000003'] }), undefined);
+  const ui = readFileSync('src/ui/Networks.tsx', 'utf8');
+  assert.ok(ui.includes('<span>Account ID · not verified</span>'));
+  assert.ok(!/copy\([^)]*accountId/i.test(ui) && !/useQr\([^)]*accountId/i.test(ui) && !/explorerUrl\([^)]*accountId/i.test(ui));
   assert.equal(view.receiveAddress({ chain: 'ton', address: 'UQx' }), 'UQx');
   assert.equal(view.matchesSearch('arbitrum', 'eth'), true, 'Arbitrum pays in ETH');
   assert.equal(view.matchesSearch('solana', 'eth'), false);

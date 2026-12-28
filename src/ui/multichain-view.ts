@@ -154,10 +154,12 @@ export function isZero(amount: string): boolean {
   return /^-?0+$/.test(amount);
 }
 
-/** The address to receive on: Hedera has one only when an account ID exists for the key. */
-export function receiveAddress(entry: ChainAddress, balance?: NativeBalance): string | undefined {
-  if (entry.chain === 'hedera') return balance?.accountIds?.[0];
-  return entry.address;
+/**
+ * The address to receive on, always derived on this device. Hedera has none: its account ID is only what a public
+ * service says and cannot be checked here, so it is shown as information, without Copy, QR or explorer link.
+ */
+export function receiveAddress(entry: ChainAddress): string | undefined {
+  return entry.chain === 'hedera' ? undefined : entry.address;
 }
 
 export function shortChainAddress(address: string, head = 8, tail = 6): string {
