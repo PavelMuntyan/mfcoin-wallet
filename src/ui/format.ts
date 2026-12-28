@@ -51,6 +51,19 @@ export function tokenText(value: string | undefined): string {
   return cleanText(value);
 }
 
+/** Anyone can call a token "MFC": the ID and the word tell it from the native coin. */
+export function tokenTabLabel(assetId: number, symbol: string | undefined): string {
+  const text = tokenText(symbol);
+  return `${text ? `${text} · ` : ''}#${assetId}`;
+}
+
+/** What a batch pays with, in the head of its review. */
+export function batchAssetTitle(assetId: number | null, symbol: string | undefined): string {
+  if (assetId === null) return 'MFC (native coin)';
+  const text = tokenText(symbol);
+  return `TOKEN #${assetId}${text ? ` · ${text}` : ''} · UNVERIFIED`;
+}
+
 export function formatAsset(value: string, decimals: number, symbol: string): string {
   symbol = tokenText(symbol);
   if (!/^\d+$/.test(value) || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) return 'Unsupported asset';

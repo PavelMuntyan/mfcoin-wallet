@@ -20,6 +20,7 @@ try {
       'src/background/vault.ts',
       'src/content/routing.ts',
       'src/ui/format.ts',
+      'src/ui/balance-view.ts',
       'src/ui/clipboard.ts',
       'src/ui/messages.ts',
       'src/ui/multichain-view.ts',
@@ -34,7 +35,8 @@ try {
       'src/shared/digital-asset-list.ts',
       'tests/dapp-test-api.ts',
       'tests/multisend-test-api.ts',
-      'tests/multichain-test-api.ts'
+      'tests/multichain-test-api.ts',
+      'tests/screens-test-api.tsx'
     ],
     outdir: output,
     entryNames: '[name]',

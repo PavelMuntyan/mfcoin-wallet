@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendChainRequest, sendWalletRequest } from './api';
 import { formatMfcShort } from './format';
+import { needsUnprovenMark, type AccountProof } from './balance-view';
 import { formProblem, friendlyError } from './messages';
 import ChainPanel from './ChainPanel';
 import { ChainView, NetworkSwitcher, PortfolioView, PrivacySheet } from './Networks';
@@ -51,6 +52,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   // undefined = loading, null = failed; refreshed every time the list opens.
   const [menuBalances, setMenuBalances] = useState<Record<string, string> | null | undefined>(undefined);
+  const [proof, setProof] = useState<AccountProof>();
   const [backup, setBackup] = useState<BackupChallenge>();
   const [backupWords, setBackupWords] = useState<string[]>([]);
   const [backupHidden, setBackupHidden] = useState(false);
@@ -101,10 +103,11 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
     return () => { stopped = true; };
   }, [accountMenuOpen]);
 
-  function menuBalance(account: PublicAccount): string {
-    if (menuBalances === undefined) return '…';
+  function menuBalance(account: PublicAccount) {
     const value = menuBalances?.[account.accountId];
-    return value === undefined ? '—' : formatMfcShort(value, BALANCE_SYMBOL);
+    if (value === undefined) return <span className="account-option-balance">{menuBalances === undefined ? '…' : '—'}</span>;
+    const unproven = needsUnprovenMark(proof, account.accountId, value);
+    return <span className={`account-option-balance${unproven ? ' is-unproven' : ''}`}>{formatMfcShort(value, BALANCE_SYMBOL)}{unproven && <small className="unproven-mark">not proven</small>}</span>;
   }
 
   async function run(at: Spot, action: () => Promise<Extract<AccountResponse, { ok: true }>>): Promise<Extract<AccountResponse, { ok: true }> | undefined> {
@@ -212,7 +215,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
 
   const networks = showsNetworkSwitcher(current) && current ? (
     <>
-      <NetworkSwitcher view={view} open={networkMenuOpen} model={multichain} onOpenChange={setNetworkMenuOpen} onSelect={setSelectedView} />
+      <NetworkSwitcher view={view} open={networkMenuOpen} model={multichain} mfcUnproven={typeof multichain.mfcBalance === 'string' && needsUnprovenMark(proof, current.accountId, multichain.mfcBalance)} onOpenChange={setNetworkMenuOpen} onSelect={setSelectedView} />
       {privacyOpen && (
         <PrivacySheet
           settings={multichain.settings}
@@ -305,7 +308,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
               {state.accounts.map((account) => (
                 <button key={account.id} type="button" role="option" aria-selected={account.id === current.id} onClick={() => chooseAccount(account.id)}>
                   <span className="account-option-copy"><strong>{account.name}</strong><small>{accountType(account)} · {NETWORK_LABEL}</small></span>
-                  <span className="account-option-balance">{menuBalance(account)}</span>
+                  {menuBalance(account)}
                   <span className="account-selected" aria-hidden="true">{account.id === current.id ? '✓' : ''}</span>
                 </button>
               ))}
@@ -319,7 +322,7 @@ export default function AccountDashboard({ state, onChange, onLock }: Props) {
         </article>
       )}
 
-      {current && <ChainPanel account={current} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice({ at: 'top', text: 'Account deleted from this device' }); }} />}
+      {current && <ChainPanel account={current} onProof={(accountId, view) => setProof({ accountId, view })} onChange={onChange} onDeleted={(nextState) => { onChange(nextState); setNotice({ at: 'top', text: 'Account deleted from this device' }); }} />}
 
       <div className="account-actions">
         <div className="account-tabs" role="tablist" aria-label="Account management" onKeyDown={(event) => {

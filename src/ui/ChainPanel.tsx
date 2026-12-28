@@ -2,13 +2,14 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, formatMfcBalance, shortHash } from './format';
+import { formatAsset, formatMfc, shortHash } from './format';
 import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import DigitalAssetsPanel from './DigitalAssetsPanel';
 import MultisendPanel from './MultisendPanel';
-import { AlarmNotice, UpdateNotice } from './ProvenNotices';
+import BalanceCard from './BalanceCard';
+import { nextProof } from './balance-view';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
@@ -17,6 +18,8 @@ interface Props {
   account: PublicAccount;
   onChange: (state: WalletState) => void;
   onDeleted: (state: WalletState) => void;
+  /** The proof of this account's balance; undefined while it is being checked. */
+  onProof?: (accountId: string, proof: ProvenBalanceView | undefined) => void;
 }
 
 function historyTitle(entry: HistoryEntry, accountId: string): string {
@@ -36,7 +39,7 @@ function historyHref(entry: HistoryEntry): string {
   return `${EXPLORER_WEB_URL}/`;
 }
 
-export default function ChainPanel({ account, onChange, onDeleted }: Props) {
+export default function ChainPanel({ account, onChange, onDeleted, onProof }: Props) {
   const [qr, setQr] = useState('');
   const [balance, setBalance] = useState('');
   const [proven, setProven] = useState<ProvenBalanceView>();
@@ -89,13 +92,17 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     return () => clearInterval(timer);
   }, [hasPending, account.id]);
 
+  // Only when the proof changes: after a switch the old proof is cleared first, so it never goes to the new account.
+  useEffect(() => { onProof?.(account.accountId, proven); }, [proven]);
+
   async function loadProven(generation: number) {
-    setProven(undefined);
+    // A proven number stays, with its block, while a newer one is asked for.
+    setProven((previous) => previous?.status === 'proven' ? previous : undefined);
     try {
       const response = await sendChainRequest<ProvenBalanceView>({ type: 'chain.provenBalance', request: { accountId: account.accountId } });
-      if (generation === requestGeneration.current) setProven(response.data);
+      if (generation === requestGeneration.current) setProven((previous) => nextProof(previous, response.data));
     } catch (caught) {
-      if (generation === requestGeneration.current) setProven({ status: 'unproven', reason: caught instanceof Error ? caught.message : 'No reply' });
+      if (generation === requestGeneration.current) setProven((previous) => nextProof(previous, { status: 'unproven', reason: caught instanceof Error ? caught.message : 'No reply' }));
     }
   }
 
@@ -206,16 +213,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       </details>
 
       {account.network === WALLET_NETWORK && (
-        <div className="balance-line">
-          <div className="balance-topline"><span>Available</span><button className="text-button" type="button" onClick={() => loadBalance()}>Refresh</button></div>
-          <strong className="balance-value" title={balance ? formatMfc(balance) : ''}>{balance ? <>{formatMfcBalance(balance).whole}<small>.{formatMfcBalance(balance).fraction} MFC</small></> : 'Loading…'}</strong>
-          {!proven && <span>Checking the balance…</span>}
-          {proven?.status === 'proven' && <span>Proven by the validators at block {proven.block}{balance && proven.free !== balance ? `: ${formatMfc(proven.free)}` : ''}</span>}
-          {proven?.status === 'unproven' && <span title={proven.reason}>Not proven: this is only what the node says</span>}
-          {proven?.status === 'alarm' && <AlarmNotice />}
-          {proven?.status === 'unproven' && proven.update && <UpdateNotice />}
-          {loadError && <p className="form-error" role="alert">{friendlyError(loadError)}</p>}
-        </div>
+        <BalanceCard key={account.id} node={balance} proof={proven} loadError={loadError} onRefresh={() => loadBalance()} />
       )}
 
       {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK ? (

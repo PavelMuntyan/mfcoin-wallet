@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, shortHash, tokenText } from './format';
+import { batchAssetTitle, formatAsset, formatMfc, shortHash, tokenTabLabel, tokenText } from './format';
 import { friendlyError, pendingError } from './messages';
+import ReviewRecipients from './ReviewRecipients';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult } from '../shared/chain';
 import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
@@ -152,7 +153,7 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
           <button type="button" role="tab" aria-selected={assetId === null} onClick={() => { setAssetId(null); reset(); }}>MFC</button>
           {assets.map((asset) => (
             <button key={asset.assetId} type="button" role="tab" aria-selected={assetId === asset.assetId} title={`Unverified community asset #${asset.assetId}`} onClick={() => { setAssetId(asset.assetId); reset(); }}>
-              {tokenText(asset.symbol) || `#${asset.assetId}`}
+              {tokenTabLabel(asset.assetId, asset.symbol)}
             </button>
           ))}
         </div>
@@ -198,12 +199,8 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
 
         {preview && (
           <div className="preview-card multisend-review">
-            <div className="confirmation-address"><span>Batch · {NETWORK_LABEL} · {previewSymbol}</span><code>{preview.count} recipients in one transaction</code></div>
-            <ol className="multisend-review-list">
-              {preview.rows.map((row, index) => (
-                <li key={`${row.accountId}-${index}`}><code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code><strong>{formatUnits(row.amount, preview.decimals)}</strong>{row.newAccount && <small>new</small>}</li>
-              ))}
-            </ol>
+            <div className="confirmation-address"><span>Batch · {NETWORK_LABEL} · {batchAssetTitle(preview.assetId, preview.symbol)}</span><code>{preview.count} recipients in one transaction</code></div>
+            <ReviewRecipients rows={preview.rows} decimals={preview.decimals} />
             <p>Recipients <strong>{preview.count}</strong></p>
             <p>Total <strong>{amountText(preview.total, preview.decimals, preview.symbol)}</strong></p>
             <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>

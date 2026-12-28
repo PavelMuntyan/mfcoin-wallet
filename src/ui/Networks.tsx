@@ -73,12 +73,14 @@ interface SwitcherProps {
   view: NetworkView;
   open: boolean;
   model: MultichainModel;
+  /** The MFC number below comes from the node and is not the proven one. Other networks are never marked. */
+  mfcUnproven: boolean;
   onOpenChange(open: boolean): void;
   onSelect(view: NetworkView): void;
 }
 
 /** The network bar under the brand row and its searchable pop-over (same style as the account picker). */
-export function NetworkSwitcher({ view, open, model, onOpenChange, onSelect }: SwitcherProps) {
+export function NetworkSwitcher({ view, open, model, mfcUnproven, onOpenChange, onSelect }: SwitcherProps) {
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -156,7 +158,7 @@ export function NetworkSwitcher({ view, open, model, onOpenChange, onSelect }: S
                 <button className="network-option" type="button" role="option" aria-selected={view === 'mfc'} onClick={() => choose('mfc')}>
                   <NetworkIcon chain="mfc" size={28} />
                   <span className="network-option-copy"><strong>{MFC_LIST_NAME}{IS_TEST && <span className="badge test">Test</span>}</strong><small>{model.mfcAddress ? shortChainAddress(model.mfcAddress) : ''}</small></span>
-                  {mfcListBalance(mfcBalance) && <span className={`network-option-balance${IS_TEST ? ' test' : ''}`}>{mfcListBalance(mfcBalance)}</span>}
+                  {mfcListBalance(mfcBalance) && <span className={`network-option-balance${IS_TEST ? ' test' : ''}${mfcUnproven ? ' is-unproven' : ''}`}>{mfcListBalance(mfcBalance)}{mfcUnproven && <small className="unproven-mark">not proven</small>}</span>}
                   <span className="account-selected" aria-hidden="true">{view === 'mfc' ? '✓' : ''}</span>
                 </button>
               </>

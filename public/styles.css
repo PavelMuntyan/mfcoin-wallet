@@ -179,6 +179,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .balance-topline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .balance-line .balance-value { margin: 0; color: var(--accent); font-size: clamp(19px, 5.2vw, 29px); font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; text-align: center; }
 .balance-value small { font-size: .58em; font-weight: 650; letter-spacing: -.02em; }
+/* The accent colour only for a proven number */
+.balance-line .balance-value.is-unproven { color: var(--text); }
+.balance-proof { text-align: center; overflow-wrap: anywhere; }
+.balance-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--danger); border-left-width: 3px; border-radius: 11px; color: var(--danger); background: var(--danger-soft); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .text-button { padding: 0; border: 0; color: var(--accent); background: transparent; cursor: pointer; font-size: 11px; }
 .send-panel form, .preview-card { padding: 0 16px 16px; }
 .preview-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
@@ -223,7 +227,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .danger-button:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
 .danger-button:disabled { cursor: not-allowed; opacity: .55; }
 .confirmation-address { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel-soft); }
-.confirmation-address span { color: var(--accent); font-size: 11px; font-weight: 750; }
+.confirmation-address span { color: var(--accent); font-size: 11px; font-weight: 750; overflow-wrap: anywhere; }
 .confirmation-address code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; user-select: all; }
 .confirmation-address.burn-recipient { border-width: 2px; }
 .confirmation-address.burn-recipient span { text-transform: uppercase; letter-spacing: 0.04em; }
@@ -363,7 +367,8 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-content .form-stack, .multisend-content .preview-card { margin-top: 0; padding: 0; }
 .multisend-content .watch-note { padding: 0; }
 .multisend-intro, .multisend-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.account-tabs.multisend-assets { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.account-tabs.multisend-assets { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.account-tabs.multisend-assets button { overflow-wrap: anywhere; }
 .account-tabs.multisend-mode { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .multisend-row-list { display: grid; gap: 8px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .multisend-row-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 32px; align-items: center; gap: 6px; }
@@ -385,6 +390,19 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-review-list code { overflow: hidden; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .multisend-review-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .multisend-review-list small { padding: 2px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 10px; }
+/* The review before signing: rows that open to the full address */
+.multisend-review .multisend-hint { display: block; }
+.multisend-review .multisend-review-list { max-height: 300px; }
+.multisend-review-list li.is-row { display: block; padding: 0; }
+.multisend-review-list li.is-row::before { content: none; }
+.review-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 10px; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 7px 0; border: 0; color: var(--text); background: transparent; cursor: pointer; font-size: 12px; text-align: left; }
+.review-row::before { content: counter(multisend); color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
+.review-row::after { content: ""; grid-column: 5; grid-row: 1; width: 6px; height: 6px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: translateY(-2px) rotate(45deg); }
+.review-row[aria-expanded="true"]::after { transform: translateY(1px) rotate(225deg); }
+.review-row strong { min-width: 0; }
+.review-row:focus-visible { border-radius: 6px; outline: 2px solid var(--accent); outline-offset: -2px; }
+.multisend-review-list .review-full { display: block; margin: 0 0 10px 30px; color: var(--text); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; user-select: all; white-space: normal; }
+.multisend-review-list .review-full[hidden] { display: none; }
 .multisend-status-list li[data-status="paid"] small { border-color: var(--accent); color: var(--accent); }
 .multisend-result { display: grid; gap: 10px; }
 .multisend-result .transaction-result { margin: 0; }
@@ -434,6 +452,8 @@ html.side-panel { --side-panel-scale: 1; }
 .network-option-balance { flex: 0 0 auto; color: var(--accent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .network-option-balance.zero { color: var(--muted); font-weight: 600; }
 .network-option-balance.test { color: var(--test); }
+.account-option-balance.is-unproven, .network-option-balance.is-unproven { color: var(--text); }
+.unproven-mark { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 600; text-align: right; }
 .network-option .account-selected { flex: 0 0 14px; }
 .menu-footnote { margin: 6px 8px 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .menu-unlock { display: grid; gap: 0; margin: 6px 4px 8px; padding: 12px; border: 1px dashed var(--line); border-radius: 11px; background: var(--panel-soft); }
