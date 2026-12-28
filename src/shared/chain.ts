@@ -237,6 +237,7 @@ export type ChainRequest =
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
   | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; password: string } }
   | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
+  | { type: 'chain.digitalAssets'; request: { accountId: string; cursor?: string } }
   | { type: 'chain.multisendPreview'; request: { sender: string; input: MultisendRequestInput } }
   | { type: 'chain.multisendSubmit'; request: { accountId: string; input: MultisendRequestInput; maxFee: string; confirmedPreview: MultisendPreview; password: string } };
 

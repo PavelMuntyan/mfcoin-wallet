@@ -522,3 +522,27 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .secret-export .secret-hint { margin: 10px 0 0; font-size: 12px; }
 .secret-export .secret-actions .secondary-button { padding: 9px 22px; }
 .secret-export .copy-secret-button { font-size: 12px; }
+
+/* Digital Assets of this address (Android app, view only) */
+.da-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 16px 16px; }
+.da-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); color: var(--text); cursor: pointer; font: inherit; text-align: left; }
+.da-row:focus-visible, .da-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.da-thumb { display: block; width: 64px; height: 64px; border-radius: 8px; object-fit: cover; }
+.da-row > span:not(.da-thumb) { display: grid; gap: 4px; min-width: 0; font-size: 14px; }
+.da-row strong { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.da-row small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.da-row i { width: 8px; height: 8px; margin-right: 4px; border-right: 2px solid var(--accent); border-top: 2px solid var(--accent); transform: rotate(45deg); }
+.da-full { display: block; width: 100%; border-radius: 11px; }
+.da-no-image { border: 1px dashed var(--line); background: var(--panel); }
+.da-full.da-no-image { display: grid; place-items: center; min-height: 180px; color: var(--muted); font-size: 13px; }
+.da-content h3 { margin: 4px 0 0; font-size: 18px; overflow-wrap: anywhere; }
+.da-content p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.da-content p.da-text { white-space: pre-line; overflow-wrap: anywhere; }
+.da-facts { display: grid; gap: 9px; margin: 0; font-size: 12px; }
+.da-facts div { display: flex; justify-content: space-between; gap: 14px; }
+.da-facts dt { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.da-facts dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+.da-back { justify-self: start; }
+.da-content a.secondary-button { text-align: center; text-decoration: none; }
+.chain-panel .da-note, .wallet-shell .da-content > p.form-error, .da-content .pagination-controls { padding: 0; margin: 0; }
+.wallet-shell .da-content > p.form-error { padding: 10px 12px; }

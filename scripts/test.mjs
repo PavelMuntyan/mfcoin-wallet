@@ -31,6 +31,7 @@ try {
       'src/web/android-shell.ts',
       'src/background/multichain/derive.ts',
       'src/background/multichain/balances.ts',
+      'src/shared/digital-asset-list.ts',
       'tests/dapp-test-api.ts',
       'tests/multisend-test-api.ts',
       'tests/multichain-test-api.ts'

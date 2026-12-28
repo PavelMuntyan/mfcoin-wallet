@@ -10,6 +10,7 @@ import { multisend, previewMultisend } from './background/multisend';
 import { allowOnePayment, getProvenAssets, getProvenBalance } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
 import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
+import { listDigitalAssets } from './background/digital-asset-list';
 import { forgetMultichainAddresses, getMultichainAddresses, getMultichainSettings, getNativeBalance, setBalancesOptIn } from './background/multichain';
 
 async function handle(request: AccountRequest): Promise<AccountResponse> {
@@ -107,6 +108,9 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         break;
       case 'chain.assets':
         data = await getAssets(request.request.accountId);
+        break;
+      case 'chain.digitalAssets':
+        data = await listDigitalAssets(request.request.accountId, request.request.cursor);
         break;
       case 'chain.assetPreview':
         data = await previewAssetOperation(request.request.sender, request.request.input);

@@ -45,17 +45,28 @@ export interface DigitalAssetsResult {
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 /** CIDv1 (0x01), raw (0x55), sha2-256 (0x12), 32 bytes (0x20). */
 const CID_HEADER = [0x01, 0x55, 0x12, 0x20];
+/** The same with dag-pb (0x70): how IPFS names a file stored in several blocks. */
+const CID_HEADER_DAG = [0x01, 0x70, 0x12, 0x20];
 
-/** True only for the one canonical text of a raw sha2-256 CIDv1. */
-export function isMetadataCid(value: unknown): value is string {
+function isCid(value: unknown, headers: number[][]): value is string {
   if (typeof value !== 'string' || !/^b[a-z2-7]{58}$/.test(value)) return false;
   const text = value.slice(1).toUpperCase();
   try {
     const bytes = base32nopad.decode(text);
-    return bytes.length === 36 && CID_HEADER.every((byte, index) => bytes[index] === byte) && base32nopad.encode(bytes) === text;
+    return bytes.length === 36 && headers.some((header) => header.every((byte, index) => bytes[index] === byte)) && base32nopad.encode(bytes) === text;
   } catch {
     return false;
   }
+}
+
+/** True only for the one canonical text of a raw sha2-256 CIDv1. */
+export function isMetadataCid(value: unknown): value is string {
+  return isCid(value, [CID_HEADER]);
+}
+
+/** A content file: raw, or dag-pb when it is large. */
+export function isContentCid(value: unknown): value is string {
+  return isCid(value, [CID_HEADER, CID_HEADER_DAG]);
 }
 
 export function digitalAssetRemark(asset: Pick<DigitalAsset, 'metadataCid' | 'contentSha256'>): string {

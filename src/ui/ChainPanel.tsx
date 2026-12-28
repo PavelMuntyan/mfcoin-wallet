@@ -6,6 +6,7 @@ import { formatAsset, formatMfc, formatMfcBalance, shortHash } from './format';
 import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
+import DigitalAssetsPanel from './DigitalAssetsPanel';
 import MultisendPanel from './MultisendPanel';
 import { AlarmNotice, UpdateNotice } from './ProvenNotices';
 import type { PublicAccount, WalletState } from '../shared/accounts';
@@ -252,6 +253,8 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       )}
 
       {account.network === WALLET_NETWORK && <AssetPanel account={account} />}
+
+      {account.network === WALLET_NETWORK && <DigitalAssetsPanel account={account} />}
 
       {account.network === WALLET_NETWORK && (
         <details className="history-panel">
