@@ -150,6 +150,8 @@ export async function resolveDappRequest(id: string, approved: boolean, accountI
   if (!request) throw new Error('Confirmation request expired or was already handled');
   // Checked before the request is taken: a wrong password leaves it open, so the user can try again (attempts are throttled, D-12).
   if (approved && needsSigningConfirmation(request.kind)) await confirmPassword(password);
+  // The check takes a moment: the request may have expired or been answered in another view meanwhile, and the site was told so.
+  if (pending.get(id) !== request) throw new Error('Confirmation request expired or was already handled');
   clearPending(id);
   try {
     if (!approved) throw new Error('User rejected the request');

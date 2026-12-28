@@ -243,6 +243,34 @@ test('a rejection, a higher fee and a lower balance after review sign nothing', 
   assert.equal(node.signed.length, 0);
 });
 
+test('a request that expired or was rejected during the password check signs nothing', async () => {
+  const params = { address: main.address, assets: many(1) };
+  const realSetTimeout = globalThis.setTimeout;
+  let expire;
+  globalThis.setTimeout = (run, ms, ...rest) => {
+    if (ms === api.approvalTimeoutMs('digital')) { expire = run; return realSetTimeout(() => {}, 0); }
+    return realSetTimeout(run, ms, ...rest);
+  };
+  try {
+    for (const [end, told] of [[() => expire(), /Confirmation request expired/], [(id) => assert.rejects(api.resolveDappRequest(id, false), /User rejected/), /User rejected/]]) {
+      const { answer, id } = await opened('mfc_submitDigitalAssets', params);
+      const site = assert.rejects(answer, told);
+      const approval = assert.rejects(api.resolveDappRequest(id, true, undefined, undefined, PASSWORD), /expired or was already handled/);
+      await end(id);
+      await Promise.all([site, approval]);
+      assert.equal(node.signed.length, 0);
+    }
+    // Two approvals of one request (two open views) sign once.
+    const { answer, id } = await opened('mfc_submitDigitalAssets', params);
+    const approvals = await Promise.allSettled([1, 2].map(() => api.resolveDappRequest(id, true, undefined, undefined, PASSWORD)));
+    assert.deepEqual(approvals.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+    assert.equal((await answer).status, 'finalized');
+    assert.equal(node.signed.length, 1);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+});
+
 test('a pending transaction of the account, and a network with two histories, stop the signature', async () => {
   const params = { address: main.address, assets: many(1) };
   const key = 'mfcoin.history.v1.mainnet';
