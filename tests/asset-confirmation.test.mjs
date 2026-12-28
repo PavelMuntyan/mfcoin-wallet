@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { assertPreviewMatches, assertCreatePreviewMatches } = require(join(process.env.MFC_TEST_BUILD, 'asset-confirmation.cjs'));
+const { assertPreviewMatches, assertCreatePreviewMatches, assertDecimalsShown, assertCanLockMint, assertCanClearMetadata } = require(join(process.env.MFC_TEST_BUILD, 'asset-confirmation.cjs'));
 const confirmed = { operation: 'create', assetId: 7, amount: '0', fee: '1', nativeTotal: '1', remaining: '1', name: 'Token', symbol: 'TKN', decimals: 6 };
 const transfer = { ...confirmed, operation: 'transfer', amount: '1000000', recipient: '0x' + '11'.repeat(32) };
 
@@ -44,4 +45,33 @@ test('D-02: project metadata signs only the reviewed logo and links', () => {
   assert.throws(() => assertPreviewMatches(meta, { ...meta, logoData: 'BBBB' }), /changed after review/);
   assert.throws(() => assertPreviewMatches(meta, { ...meta, website: 'https://b.example' }), /changed after review/);
   assert.throws(() => assertPreviewMatches(meta, { ...meta, xHandle: '@b' }), /changed after review/);
+});
+
+test('a token with more than 18 decimals is refused before anything is signed', () => {
+  for (const decimals of [0, 6, 18]) assert.doesNotThrow(() => assertDecimalsShown(decimals));
+  for (const decimals of [19, 24, 255, -1, 1.5]) assert.throws(() => assertDecimalsShown(decimals), /will not sign it/);
+  const assets = readFileSync('src/background/assets.ts', 'utf8');
+  const check = assets.indexOf('assertDecimalsShown(metadata.decimals)');
+  assert.ok(check > 0 && check < assets.indexOf("const amount = parseAssetAmount(input.amount || '', metadata.decimals)"));
+  assert.ok(readFileSync('src/background/multisend.ts', 'utf8').includes('if (token) assertDecimalsShown(token.decimals)'));
+});
+
+test('turning mint off and clearing the details need the asset owner, as the chain does', () => {
+  const me = `0x${'11'.repeat(32)}`;
+  const other = `0x${'22'.repeat(32)}`;
+  assert.doesNotThrow(() => assertCanLockMint({ issuer: me, owner: me }, me));
+  assert.throws(() => assertCanLockMint({ issuer: me, owner: other }, me), /Only the asset owner/);
+  assert.throws(() => assertCanLockMint({ issuer: other, owner: me }, me), /also the issuer/);
+  assert.throws(() => assertCanLockMint({ issuer: `0x${'00'.repeat(32)}`, owner: me }, me), /already off/);
+  assert.doesNotThrow(() => assertCanClearMetadata({ owner: me, supply: 0n }, me));
+  assert.throws(() => assertCanClearMetadata({ owner: other, supply: 0n }, me), /Only the asset owner/);
+  assert.throws(() => assertCanClearMetadata({ owner: me, supply: 1n }, me), /Burn all remaining supply/);
+});
+
+test('the wallet never calls turning mint off or clearing the details permanent', () => {
+  const panel = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.ok(panel.includes('Not permanent: the token owner can turn it on again'));
+  assert.ok(panel.includes('The asset stays on chain, and its owner can set them and mint again'));
+  assert.ok(!/Disabled permanently/.test(panel));
+  assert.ok(!/permanent mint locking/.test(readFileSync('README.md', 'utf8')));
 });

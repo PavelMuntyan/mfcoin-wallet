@@ -15,7 +15,7 @@ import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './tr
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
 import { reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { normalizeAssetHistory } from './asset-history';
-import { assertPreviewMatches } from './asset-confirmation';
+import { assertCanClearMetadata, assertCanLockMint, assertDecimalsShown, assertPreviewMatches } from './asset-confirmation';
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
@@ -91,7 +91,7 @@ function assertSupported(api: ApiPromise): void {
   if (!(api.tx.assets as any)?.create || !(api.query.assets as any)?.nextAssetId) throw new Error('Community assets are not supported by this runtime yet');
 }
 
-async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; issuer: string; admin: string; freezer: string; status: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
+async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: string; symbol: string; decimals: number; owner: string; issuer: string; admin: string; freezer: string; status: string; supply: bigint; isSufficient: boolean; balance?: bigint }> {
   assertSupported(api);
   const [details, metadata] = await Promise.all([
     (api.query.assets as any).asset!(assetId),
@@ -103,6 +103,7 @@ async function assetMetadata(api: ApiPromise, assetId: number): Promise<{ name: 
     name: metadata.name.toUtf8(),
     symbol: metadata.symbol.toUtf8(),
     decimals: metadata.decimals.toNumber(),
+    owner: asset.owner.toHex(),
     issuer: asset.issuer.toHex(),
     admin: asset.admin.toHex(),
     freezer: asset.freezer.toHex(),
@@ -193,7 +194,7 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     return { operation: 'projectMetadata', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals, logoMime, logoData: input.logoData, website, xHandle };
   }
   if (input.operation === 'lockMint') {
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can lock additional mint');
+    assertCanLockMint(metadata, sender);
     const zero = new Uint8Array(32);
     const extrinsic = (api.tx.assets as any).setTeam!(assetId, zero, sender, sender);
     const fee = await paymentFee(extrinsic, sender);
@@ -213,13 +214,13 @@ export async function previewAssetOperation(sender: string, input: AssetOperatio
     return { operation: input.operation, assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
   }
   if (input.operation === 'destroy') {
-    if (metadata.issuer !== sender) throw new Error('Only the asset issuer can destroy it');
-    if (metadata.supply !== 0n) throw new Error('Burn all remaining supply before complete removal');
+    assertCanClearMetadata(metadata, sender);
     const extrinsic = (api.tx.assets as any).clearMetadata!(assetId);
     const fee = await paymentFee(extrinsic, sender);
     const native = await nativePreview(sender, fee);
     return { operation: 'destroy', assetId, amount: '0', fee: fee.toString(), ...native, name: metadata.name, symbol: metadata.symbol, decimals: metadata.decimals };
   }
+  assertDecimalsShown(metadata.decimals);
   const amount = parseAssetAmount(input.amount || '', metadata.decimals);
   if (input.operation === 'burn') {
     const [account, plan] = await Promise.all([

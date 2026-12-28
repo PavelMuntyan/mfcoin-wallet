@@ -345,7 +345,8 @@ export default function DappRequestPanel({ id, state }: Props) {
               {preview.logoMime && <p>Logo <strong>{preview.logoMime} · {Math.floor((preview.logoData || '').length * 3 / 4)} bytes</strong></p>}
               {preview.website && <p>Website <strong>{preview.website}</strong></p>}
               {preview.xHandle && <p>X <strong>{preview.xHandle}</strong></p>}
-              {preview.operation === 'lockMint' && <p>Additional mint <strong>Disabled permanently by setting issuer to zero</strong></p>}
+              {preview.operation === 'lockMint' && <p>Additional mint <strong>Off after this. Not permanent: the token owner can turn it on again</strong></p>}
+              {preview.operation === 'destroy' && <p>Token details <strong>Name, symbol and decimals are cleared. The asset stays on chain, and its owner can set them and mint again</strong></p>}
               {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
               {preview.operation === 'create' && <p>Transactions <strong>Create the asset, then set its name, symbol and decimals</strong></p>}
               {preview.operation === 'freeze' && <p>Transfers <strong>Disabled for every holder until the admin unfreezes the token</strong></p>}

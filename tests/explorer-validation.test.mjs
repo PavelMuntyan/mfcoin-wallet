@@ -32,6 +32,9 @@ test('asset responses reject dangerous decimals and invalid amounts', () => {
   };
   assert.equal(validateAssetBalances(response).assets.length, 1);
   assert.throws(() => validateAssetBalances({ ...response, assets: [{ ...response.assets[0], decimals: 1e9 }] }), /decimals/);
+  // One token with 24 decimals must not hide the others: it is listed as unsupported instead.
+  assert.equal(validateAssetBalances({ ...response, assets: [response.assets[0], { ...response.assets[0], assetId: 2, decimals: 24 }] }).assets.length, 2);
+  assert.equal(formatAsset('1', 24, 'TKN'), 'Unsupported asset');
   assert.throws(() => validateAssetBalances({ ...response, assets: [{ ...response.assets[0], balance: '1e9' }] }), /balance/);
   assert.equal(formatAsset('1', 1e9, 'TKN'), 'Unsupported asset');
   assert.equal(formatMfc('not-a-number'), 'Invalid amount');
@@ -66,11 +69,10 @@ test('create signs the metadata in the same approval and keeps metadataRequired 
   assert.ok(!assets.includes('requires runtime 118'));
 });
 
-test('destroy preview requires the issuer and zero remaining supply', () => {
+test('clearing token details requires the owner and zero remaining supply', () => {
   const assets = readFileSync('src/background/assets.ts', 'utf8');
   assert.ok(assets.includes("input.operation === 'destroy'"));
-  assert.ok(assets.includes('Only the asset issuer can destroy it'));
-  assert.ok(assets.includes('Burn all remaining supply before complete removal'));
+  assert.ok(assets.includes('assertCanClearMetadata(metadata, sender)'));
   assert.ok(assets.includes('(api.tx.assets as any).clearMetadata!(preview.assetId)'));
 });
 

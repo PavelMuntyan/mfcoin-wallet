@@ -1,3 +1,4 @@
+import { assertDecimalsShown } from './asset-confirmation';
 import Keyring from '@polkadot/keyring';
 import type { ApiPromise } from '@polkadot/api';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
@@ -50,6 +51,7 @@ async function planBatch(api: ApiPromise, sender: string, input: MultisendReques
   const token = assetId === null ? null : await tokenInfo(api, assetId);
   if (token?.status === 'Frozen') throw new Error('This token is frozen: transfers are disabled');
   if (token && token.status !== 'Live') throw new Error('This token is not live: transfers are disabled');
+  if (token) assertDecimalsShown(token.decimals);
   const decimals = token ? token.decimals : MFC_DECIMALS;
   const checked = validateMultisendRows(input.rows.map((row) => ({ address: String(row.address ?? ''), amount: String(row.amount ?? ''), asset: row.asset === undefined ? undefined : String(row.asset), line: typeof row.line === 'number' ? row.line : undefined })), {
     network: WALLET_NETWORK, sender, assetId, decimals
