@@ -42,6 +42,8 @@ test('the final cards say what happened and stay until Close', () => {
     [{ ...batch, state: 'notIncluded' }, 'Not included in any block', 'Nobody was paid and no fee was charged. You can send again.', false],
     [{ ...base, state: 'included', blockNumber: 412391 }, 'Paid after all', 'The transaction was found in block 412,391. Do not send it again.', true],
     [{ ...batch, state: 'included', blockNumber: 412391, rowStatus: Array(5).fill('paid') }, 'Paid after all: 5 of 5', 'The batch was found in block 412,391. Do not send it again.', true],
+    [{ ...base, kind: 'document', recipient: null, state: 'notIncluded' }, 'Not included in any block', 'Nothing was recorded and no fee was charged. You can try again.', false],
+    [{ ...base, kind: 'digital', recipient: null, state: 'included', blockNumber: 412391 }, 'Recorded after all', 'The transaction was found in block 412,391. Do not send it again.', true],
     [{ ...base, state: 'failed', error: 'BadOrigin' }, 'Transaction included but failed', 'BadOrigin', true],
     [{ ...base, state: 'notSent', blockNumber: 7 }, 'The tokens were not sent', 'was found in block 7. You can send again.', true]
   ];

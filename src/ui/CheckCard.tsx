@@ -67,6 +67,8 @@ export function checkSubject(check: CheckView): string {
 
 export default function CheckCard({ check, onClose }: { check: CheckView; onClose(): void }) {
   const batch = check.kind === 'multisend';
+  // A signature, a Digital Asset or a token operation other than sending pays nobody.
+  const record = check.kind === 'document' || check.kind === 'certificate' || check.kind === 'digital' || (check.kind === 'asset' && check.operation !== 'transfer');
   const noun = batch ? 'batch' : 'transaction';
   const subject = <p><strong>{checkSubject(check)}</strong></p>;
 
@@ -84,12 +86,12 @@ export default function CheckCard({ check, onClose }: { check: CheckView; onClos
     </div>
   );
 
-  const again = check.superseded ? '' : ' You can send again.';
+  const again = check.superseded ? '' : record ? ' You can try again.' : ' You can send again.';
   const done = check.state === 'included';
   const block = check.blockNumber?.toLocaleString('en-US');
   const [title, text] = {
-    notIncluded: ['Not included in any block', `${batch ? 'Nobody was paid' : 'Nothing was paid'} and no fee was charged.${again}`],
-    included: [batch && check.rowStatus ? `Paid after all: ${check.rowStatus.filter((row) => row === 'paid').length} of ${check.rowStatus.length}` : 'Paid after all', `The ${noun} was found in block ${block}. Do not send it again.`],
+    notIncluded: ['Not included in any block', `${batch ? 'Nobody was paid' : record ? 'Nothing was recorded' : 'Nothing was paid'} and no fee was charged.${again}`],
+    included: [batch && check.rowStatus ? `Paid after all: ${check.rowStatus.filter((row) => row === 'paid').length} of ${check.rowStatus.length}` : record ? 'Recorded after all' : 'Paid after all', `The ${noun} was found in block ${block}. Do not send it again.`],
     failed: [batch ? 'Batch included but failed: nobody was paid, only the fee was charged' : 'Transaction included but failed', check.error ? friendlyError(check.error) : ''],
     notSent: ['The tokens were not sent', `Only the first step, opening the token balance of the recipient, was found in block ${block}.${again}`]
   }[check.state] as [string, string];
