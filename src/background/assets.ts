@@ -1,14 +1,12 @@
 import Keyring from '@polkadot/keyring';
 import type { ApiPromise } from '@polkadot/api';
 import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
-import type { EventRecord } from '@polkadot/types/interfaces';
-import type { Vec } from '@polkadot/types-codec';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
-import { getApi, getBalance, signingOptions } from './chain';
+import { getApi, getBalance, openFreshApi, signingOptions } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
@@ -19,6 +17,7 @@ import { assertCanClearMetadata, assertCanLockMint, assertDecimalsShown, assertP
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
+import { findInBlock, readFinalBlock, submissionOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
@@ -284,14 +283,6 @@ async function signingPair(accountId: string) {
   return { account, pair };
 }
 
-function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule: unknown; toString(): string }): string {
-  if (error.isModule) {
-    const meta = api.registry.findMetaError(error.asModule as Parameters<ApiPromise['registry']['findMetaError']>[0]);
-    return `${meta.section}.${meta.name}`;
-  }
-  return error.toString();
-}
-
 interface StageOutcome {
   status: TransferStatus;
   blockHash: string | null;
@@ -302,7 +293,8 @@ interface StageOutcome {
 
 async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
   await upsertHistory({ ...entry, fee: (previousFee + estimatedFee).toString() });
-  const outcome = await new Promise<StageOutcome>((resolve) => {
+  let unreadBlock: string | undefined;
+  let outcome = await new Promise<StageOutcome>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
     const finish = (value: StageOutcome) => {
@@ -320,25 +312,27 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
       }
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
-      if (submission.dispatchError) {
-        finish({ status: 'failed', blockHash, fee: estimatedFee.toString(), error: dispatchErrorText(api, submission.dispatchError) });
+      const result = submissionOutcome(api, submission);
+      if (!result) {
+        unreadBlock = blockHash;
+        finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString() });
         return;
       }
-      if (!submission.events.some(({ event }: any) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash, fee: estimatedFee.toString(), error: 'Finalized transaction has no success event' });
-        return;
-      }
-      const feeEvent = submission.events.find(({ event }: any) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      finish({ status: 'finalized', blockHash, fee: feeEvent?.event.data[1]?.toString() || estimatedFee.toString() });
+      finish({ ...result, blockHash, fee: result.fee || estimatedFee.toString() });
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
     }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null, fee: estimatedFee.toString() }));
   });
+  if (unreadBlock) {
+    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    if (read) outcome = { status: read.status, blockHash: read.blockHash, fee: read.fee || estimatedFee.toString(), error: read.error };
+  }
   const fee = (previousFee + BigInt(outcome.fee)).toString();
   let blockNumber: number | undefined;
   if (outcome.blockHash) blockNumber = (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber();
-  const finalEntry = { ...entry, ...outcome, fee, blockNumber, lastCheckedNumber: blockNumber ?? entry.lastCheckedNumber };
+  // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
+  const finalEntry = { ...entry, ...outcome, blockHash: outcome.blockHash ?? unreadBlock ?? null, fee, blockNumber, lastCheckedNumber: blockNumber ?? entry.lastCheckedNumber };
   await upsertHistory(finalEntry);
   return { ...outcome, fee, blockNumber };
 }
@@ -434,7 +428,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'burn') {
     const plan = await zeroTransferPlan(api, preview.assetId, BigInt(preview.amount), account.accountId);
     if (plan.zeroTouchRequired) {
-      const touchOutcome = await signStage(api, pair, plan.touch, base, plan.touchFee);
+      const touchOutcome = await signStage(api, pair, plan.touch, { ...base, preparatory: true }, plan.touchFee);
       if (touchOutcome.status !== 'finalized') return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
       const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee, BigInt(touchOutcome.fee));
       return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
@@ -445,7 +439,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'transfer' && preview.recipientTouchRequired) {
     const touch = (api.tx.assets as any).touchOther!(preview.assetId, preview.recipient!);
     const touchFee = await paymentFee(touch, account.accountId);
-    const touchOutcome = await signStage(api, pair, touch, base, touchFee);
+    const touchOutcome = await signStage(api, pair, touch, { ...base, preparatory: true }, touchFee);
     if (touchOutcome.status !== 'finalized') return { operation: 'transfer', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
     const transfer = (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
     const transferFee = await paymentFee(transfer, account.accountId);
@@ -530,28 +524,26 @@ export async function submitPendingMetadata(accountId: string, historyId: string
 }
 
 async function reconcileEntry(api: ApiPromise, entry: AssetHistoryEntry): Promise<void> {
+  const settle = async (blockHash: string) => {
+    const read = await readFinalBlock(openFreshApi, blockHash, entry.hash);
+    const combinedFee = (BigInt(entry.previousFee || '0') + BigInt(read.fee || entry.fee)).toString();
+    // A finalized first transaction is not the whole operation: a created asset still needs its metadata, and after
+    // opening the recipient's balance the transfer itself was never sent.
+    const status: AssetHistoryEntry['status'] = read.status === 'failed' ? 'failed'
+      : entry.preparatory ? 'dropped'
+        : entry.operation === 'create' && entry.stage === 'create' ? 'metadataRequired' : 'finalized';
+    await upsertHistory({ ...entry, blockHash, blockNumber: read.blockNumber, status, fee: combinedFee, error: read.error, lastCheckedNumber: read.blockNumber });
+  };
+  // Known to be in this final block; only its result is still to be read.
+  if (entry.status === 'pending' && entry.blockHash) return settle(entry.blockHash);
   const finalizedHash = await api.rpc.chain.getFinalizedHead();
   const finalizedHeader = await api.rpc.chain.getHeader(finalizedHash);
   const finalizedNumber = finalizedHeader.number.toNumber();
   let checked = entry.lastCheckedNumber ?? 0;
   const scanUntil = reconciliationScanUntil(finalizedNumber, entry.expiresAfter);
   for (let number = checked + 1; number <= scanUntil; number += 1) {
-    const blockHash = await api.rpc.chain.getBlockHash(number);
-    const block = await api.rpc.chain.getBlock(blockHash);
-    const extrinsicIndex = block.block.extrinsics.findIndex((item) => item.hash.toHex() === entry.hash);
-    if (extrinsicIndex >= 0) {
-      const at = await api.at(blockHash);
-      const records = await at.query.system!.events!() as unknown as Vec<EventRecord>;
-      const related = records.filter(({ phase }) => phase.isApplyExtrinsic && Number(phase.asApplyExtrinsic.toString()) === extrinsicIndex);
-      const failed = related.find(({ event }) => api.events.system!.ExtrinsicFailed!.is(event));
-      const feeEvent = related.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      const actualFee = feeEvent?.event.data[1]?.toString() || entry.fee;
-      const combinedFee = (BigInt(entry.previousFee || '0') + BigInt(actualFee)).toString();
-      const status: AssetHistoryEntry['status'] = failed ? 'failed' : entry.operation === 'create' && entry.stage === 'create' ? 'metadataRequired' : 'finalized';
-      const updated = { ...entry, blockHash: blockHash.toHex(), blockNumber: number, status, fee: combinedFee, error: failed ? dispatchErrorText(api, failed.event.data[0] as never) : undefined, lastCheckedNumber: number };
-      await upsertHistory(updated);
-      return;
-    }
+    const blockHash = (await api.rpc.chain.getBlockHash(number)).toHex();
+    if ((await findInBlock(api, blockHash, entry.hash)).index >= 0) return settle(blockHash);
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }

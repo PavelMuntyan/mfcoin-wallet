@@ -8,11 +8,12 @@ import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequ
 import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
-import { dispatchErrorText, getApi, signingOptions, spendableBalance, upsertHistory } from './chain';
+import { getApi, openFreshApi, signingOptions, spendableBalance, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure } from './submission';
+import { readFinalBlock, submissionOutcome, type EventsApi, type FinalOutcome } from './settlement';
 
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
 const MORTALITY_BLOCKS = 64;
@@ -208,7 +209,14 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   await upsertHistory(entry);
 
   const unknown = (): MultisendRowStatus[] => transfers.map(() => 'unknown');
-  const outcome = await new Promise<Outcome>((resolve) => {
+  // batchAll is atomic: when any payment fails the whole batch is reverted, nobody is paid
+  // and only the fee is charged. The error is the one of the failing payment.
+  const outcomeFrom = (at: EventsApi, { status, fee, error }: FinalOutcome, blockHash: string, events: Array<{ event: any }>): Outcome => ({
+    status, blockHash, fee: fee || preview.fee, error,
+    ...(status === 'failed' ? { itemsCompleted: 0, rowStatus: transfers.map((): MultisendRowStatus => 'notPaid') } : rowStatusFromEvents(at, events, account.accountId, preview.assetId, transfers))
+  });
+  let unreadBlock: string | undefined;
+  let outcome = await new Promise<Outcome>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
     const finish = (value: Outcome) => {
@@ -227,20 +235,13 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
       }
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
-      const events = submission.events as Array<{ event: any }>;
-      const feeEvent = events.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      const fee = feeEvent?.event.data[1]?.toString() || preview.fee;
-      if (submission.dispatchError) {
-        // batchAll is atomic: when any payment fails the whole batch is reverted, nobody is paid
-        // and only the fee is charged. The error is the one of the failing payment.
-        finish({ status: 'failed', blockHash, fee, error: dispatchErrorText(api, submission.dispatchError), itemsCompleted: 0, rowStatus: transfers.map(() => 'notPaid') });
+      const result = submissionOutcome(api, submission);
+      if (!result) {
+        unreadBlock = blockHash;
+        finish({ status: 'pending', blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown() });
         return;
       }
-      if (!events.some(({ event }) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash, fee, error: 'Finalized transaction has no success event', itemsCompleted: 0, rowStatus: unknown() });
-        return;
-      }
-      finish({ status: 'finalized', blockHash, fee, ...rowStatusFromEvents(api, events, account.accountId, preview.assetId, transfers) });
+      finish(outcomeFrom(api, result, blockHash, submission.events));
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
@@ -250,7 +251,12 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
     });
   });
 
-  await upsertHistory({ ...entry, status: outcome.status, blockHash: outcome.blockHash, fee: outcome.fee, error: outcome.error });
+  if (unreadBlock) {
+    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    if (read) outcome = outcomeFrom(read.at, read, read.blockHash, read.events);
+  }
+  // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
+  await upsertHistory({ ...entry, status: outcome.status, blockHash: outcome.blockHash ?? unreadBlock ?? null, fee: outcome.fee, error: outcome.error });
   return { ...preview, hash: entry.hash, ...outcome };
 }
 

@@ -42,6 +42,7 @@ export interface HistoryEntry {
   amount: string;
   fee: string;
   hash: string;
+  /** On a pending entry: the final block that has the transaction, while its result could not be read yet. */
   blockHash: string | null;
   blockNumber?: number;
   kind?: string;
@@ -161,6 +162,9 @@ export interface AssetHistoryEntry {
   previousFee?: string;
   hash: string;
   createHash?: string;
+  /** The first of two transactions, which only opens the recipient's token balance: the operation itself comes after it. */
+  preparatory?: boolean;
+  /** On a pending entry: the final block that has the transaction, while its result could not be read yet. */
   blockHash: string | null;
   blockNumber?: number;
   status: AssetTransferStatus;

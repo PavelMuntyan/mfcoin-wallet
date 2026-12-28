@@ -3,14 +3,16 @@ import type { ApiPromise } from '@polkadot/api';
 import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
+import type { HistoryEntry } from '../shared/chain';
 import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
 import { assertWalletNetwork, TREASURY_ACCOUNT } from '../shared/network';
 import { getAccountById, getState } from './accounts';
-import { getApi, getBalance, signingOptions } from './chain';
+import { getApi, getBalance, openFreshApi, signingOptions, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure } from './submission';
+import { readFinalBlock, submissionOutcome, type FinalOutcome } from './settlement';
 
 // MF Life digital signature (MFSIG-1). The wallet builds the remark from validated identifiers; nothing else
 // can be signed through these requests.
@@ -59,18 +61,17 @@ export async function previewSignature(request: SignatureRequest): Promise<Signa
   return { remark, fee: fee.toString(), certificateFee: certificateFee.toString(), treasury, nativeTotal: nativeTotal.toString(), remaining: remaining.toString() };
 }
 
-function dispatchErrorText(api: ApiPromise, error: any): string {
-  if (error.isModule) {
-    const meta = api.registry.findMetaError(error.asModule);
-    return `${meta.section}.${meta.name}`;
-  }
-  return error.toString();
-}
-
 type Outcome = Pick<SignatureResult, 'status' | 'blockHash' | 'error'>;
 
+function outcomeIn(blockHash: string, { status, error }: FinalOutcome): Outcome {
+  return { status, blockHash, ...(error ? { error } : {}) };
+}
+
+/** How the transaction is listed in the history if its result cannot be read at once. */
+type HistoryView = Pick<HistoryEntry, 'recipient' | 'amount' | 'fee' | 'kind'>;
+
 /** Signs one reviewed transaction with the account's key and waits until it is final. Every check comes before this. */
-export async function signAndFinalize(api: ApiPromise, account: { id: string; accountId: string }, extrinsic: any): Promise<Outcome & { extrinsicHash: string }> {
+export async function signAndFinalize(api: ApiPromise, account: { id: string; accountId: string }, extrinsic: any, view: HistoryView): Promise<Outcome & { extrinsicHash: string }> {
   await assertNoAlarm();
   const secret = await readSecret(account.id, account.accountId);
   await waitReady();
@@ -78,6 +79,7 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
   const signingHash = await api.rpc.chain.getBlockHash();
   const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
+  let unreadBlock: string | undefined;
   const outcome = await new Promise<Outcome>(resolve => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
@@ -93,15 +95,25 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
       if (submission.isError) return finish({ status: 'dropped', blockHash: null, error: `Transaction submission failed: ${submission.status.type}` });
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
-      if (submission.dispatchError) return finish({ status: 'failed', blockHash, error: dispatchErrorText(api, submission.dispatchError) });
-      if (!submission.events.some(({ event }: any) => api.events.system!.ExtrinsicSuccess!.is(event))) return finish({ status: 'failed', blockHash, error: 'Finalized transaction has no success event' });
-      finish({ status: 'finalized', blockHash });
+      const result = submissionOutcome(api, submission);
+      if (!result) {
+        unreadBlock = blockHash;
+        return finish({ status: 'pending', blockHash: null });
+      }
+      finish(outcomeIn(blockHash, result));
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
     }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null }));
   });
-  return { ...outcome, extrinsicHash: signed.hash.toHex() as string };
+  const extrinsicHash = signed.hash.toHex() as string;
+  if (unreadBlock) {
+    const read = await readFinalBlock(openFreshApi, unreadBlock, extrinsicHash).catch(() => undefined);
+    if (read) return { ...outcomeIn(read.blockHash, read), extrinsicHash };
+    // Still unread: a pending history entry holds the account and reconcilePending reads the block again.
+    await upsertHistory({ ...view, sender: account.accountId, hash: extrinsicHash, blockHash: unreadBlock, status: 'pending', timestamp: Date.now() });
+  }
+  return { ...outcome, extrinsicHash };
 }
 
 async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTreasury?: string): Promise<SignatureResult> {
@@ -112,7 +124,9 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
   const { remark, extrinsic, treasury } = await buildExtrinsic(api, request);
   if (remark !== preview.remark) throw new Error('The signed text changed after preview');
   if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
-  const outcome = await signAndFinalize(api, account, extrinsic);
+  const outcome = await signAndFinalize(api, account, extrinsic, treasury
+    ? { recipient: treasury, amount: preview.certificateFee, fee: preview.fee }
+    : { recipient: null, amount: preview.fee, fee: preview.fee, kind: 'withdraw' });
   const blockNumber = outcome.blockHash ? (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber() : undefined;
   return { kind: request.kind, certificate: request.certificate, remark, fee: preview.fee, ...outcome, blockNumber };
 }

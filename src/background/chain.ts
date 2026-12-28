@@ -1,8 +1,7 @@
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import Keyring from '@polkadot/keyring';
 import { u8aToHex } from '@polkadot/util';
-import type { Vec } from '@polkadot/types-codec';
-import type { AccountInfo, EventRecord, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
+import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
@@ -14,6 +13,7 @@ import { validateHistoryPage } from './explorer-validation';
 import { awaitsReconciliation, reconciliationExpired, reconciliationScanUntil } from './reconcile';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure } from './submission';
+import { findInBlock, readFinalBlock, submissionOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
@@ -104,23 +104,32 @@ async function connectEndpoint(endpoint: string): Promise<ApiPromise> {
   }
 }
 
-async function connectApi(): Promise<ApiPromise> {
+async function connectFirst(): Promise<{ api: ApiPromise; index: number; endpoint: string }> {
   let lastError: unknown;
   for (let step = 0; step < RPC_ENDPOINTS.length; step += 1) {
     const index = (preferredEndpoint + step) % RPC_ENDPOINTS.length;
     const endpoint = RPC_ENDPOINTS[index]!;
     try {
-      const api = await connectEndpoint(endpoint);
-      preferredEndpoint = index;
-      activeEndpoint = endpoint;
-      return api;
+      return { api: await connectEndpoint(endpoint), index, endpoint };
     } catch (error) {
       lastError = error;
       if (RPC_ENDPOINTS.length > 1) console.warn('MFCoin RPC endpoint skipped', endpoint, String((error as { message?: unknown } | undefined)?.message ?? error));
     }
   }
-  activeEndpoint = undefined;
   throw lastError instanceof Error ? lastError : new Error(`${NETWORK_LABEL} RPC did not respond. Try again in a moment.`);
+}
+
+async function connectApi(): Promise<ApiPromise> {
+  activeEndpoint = undefined;
+  const { api, index, endpoint } = await connectFirst();
+  preferredEndpoint = index;
+  activeEndpoint = endpoint;
+  return api;
+}
+
+/** A separate connection with metadata loaded now, for reading a block the shared connection could not. The caller closes it. */
+export async function openFreshApi(): Promise<ApiPromise> {
+  return (await connectFirst()).api;
 }
 
 export async function getApi(retry = true): Promise<ApiPromise> {
@@ -264,40 +273,21 @@ export async function upsertHistory(entry: HistoryEntry): Promise<void> {
   await storageSet({ [HISTORY_KEY]: history.slice(0, 100) });
 }
 
-export function dispatchErrorText(api: ApiPromise, error: { isModule: boolean; asModule: unknown; toString(): string }): string {
-  if (error.isModule) {
-    const meta = api.registry.findMetaError(error.asModule as Parameters<ApiPromise['registry']['findMetaError']>[0]);
-    return `${meta.section}.${meta.name}`;
-  }
-  return error.toString();
-}
-
-async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<void> {
+async function reconcileEntry(api: ApiPromise, entry: HistoryEntry, connectFresh: () => Promise<ApiPromise>): Promise<void> {
+  const settle = async (blockHash: string) => {
+    const { status, fee, error, blockNumber } = await readFinalBlock(connectFresh, blockHash, entry.hash);
+    await upsertHistory({ ...entry, blockHash, status, fee: fee || entry.fee, error, lastCheckedNumber: blockNumber });
+  };
+  // Known to be in this final block; only its result is still to be read.
+  if (entry.status === 'pending' && entry.blockHash) return settle(entry.blockHash);
   const finalizedHash = await api.rpc.chain.getFinalizedHead();
   const finalizedHeader = await api.rpc.chain.getHeader(finalizedHash);
   const finalizedNumber = finalizedHeader.number.toNumber();
   let checked = entry.lastCheckedNumber ?? 0;
   const scanUntil = reconciliationScanUntil(finalizedNumber, entry.expiresAfter);
   for (let number = checked + 1; number <= scanUntil; number += 1) {
-    const blockHash = await api.rpc.chain.getBlockHash(number);
-    const block = await api.rpc.chain.getBlock(blockHash);
-    const extrinsicIndex = block.block.extrinsics.findIndex((item) => item.hash.toHex() === entry.hash);
-    if (extrinsicIndex >= 0) {
-      const at = await api.at(blockHash);
-      const records = await at.query.system!.events!() as unknown as Vec<EventRecord>;
-      const related = records.filter(({ phase }) => phase.isApplyExtrinsic && Number(phase.asApplyExtrinsic.toString()) === extrinsicIndex);
-      const failed = related.find(({ event }) => api.events.system!.ExtrinsicFailed!.is(event));
-      const feeEvent = related.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      await upsertHistory({
-        ...entry,
-        blockHash: blockHash.toHex(),
-        status: failed ? 'failed' : 'finalized',
-        fee: feeEvent?.event.data[1]?.toString() || entry.fee,
-        error: failed ? dispatchErrorText(api, failed.event.data[0] as never) : undefined,
-        lastCheckedNumber: number
-      });
-      return;
-    }
+    const blockHash = (await api.rpc.chain.getBlockHash(number)).toHex();
+    if ((await findInBlock(api, blockHash, entry.hash)).index >= 0) return settle(blockHash);
     checked = number;
     if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
   }
@@ -305,14 +295,15 @@ async function reconcileEntry(api: ApiPromise, entry: HistoryEntry): Promise<voi
   await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
 }
 
-export async function reconcilePending(connect: () => Promise<ApiPromise> = getApi): Promise<void> {
+export async function reconcilePending(connect: () => Promise<ApiPromise> = getApi, connectFresh: () => Promise<ApiPromise> = openFreshApi): Promise<void> {
   if (reconciling) return;
   const pending = awaitsReconciliation(await readHistory());
   if (!pending.length) return;
   reconciling = true;
   try {
     const api = await connect();
-    for (const entry of pending) await reconcileEntry(api, entry);
+    // One entry that cannot be read yet stays as it is and does not hold up the others.
+    for (const entry of pending) await reconcileEntry(api, entry, connectFresh).catch(() => undefined);
   } catch {
     return;
   } finally {
@@ -365,7 +356,8 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   };
   await upsertHistory(entry);
 
-  const outcome = await new Promise<{ status: TransferStatus; blockHash: string | null; fee: string; error?: string }>((resolve) => {
+  let unreadBlock: string | undefined;
+  let outcome = await new Promise<{ status: TransferStatus; blockHash: string | null; fee: string; error?: string }>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
     const finish = (value: { status: TransferStatus; blockHash: string | null; fee: string; error?: string }) => {
@@ -383,33 +375,26 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
         return;
       }
       if (!submission.isFinalized) return;
-      if (submission.dispatchError) {
-        finish({
-          status: 'failed',
-          blockHash: submission.status.asFinalized.toHex(),
-          fee: preview.fee,
-          error: dispatchErrorText(api, submission.dispatchError)
-        });
+      const blockHash = submission.status.asFinalized.toHex();
+      const result = submissionOutcome(api, submission);
+      if (!result) {
+        unreadBlock = blockHash;
+        finish({ status: 'pending', blockHash: null, fee: preview.fee });
         return;
       }
-      if (!submission.events.some(({ event }) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash: submission.status.asFinalized.toHex(), fee: preview.fee, error: 'Finalized transaction has no success event' });
-        return;
-      }
-      const feeEvent = submission.events.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      finish({
-        status: 'finalized',
-        blockHash: submission.status.asFinalized.toHex(),
-        fee: feeEvent?.event.data[1]?.toString() || preview.fee
-      });
+      finish({ ...result, blockHash, fee: result.fee || preview.fee });
     }).then((stop) => {
       unsubscribe = stop;
       if (settled) stop();
     }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null, fee: preview.fee }));
   });
 
-  const finalEntry = { ...entry, ...outcome };
-  await upsertHistory(finalEntry);
+  if (unreadBlock) {
+    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    if (read) outcome = { status: read.status, blockHash: read.blockHash, fee: read.fee || preview.fee, error: read.error };
+  }
+  // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
+  await upsertHistory({ ...entry, ...outcome, blockHash: outcome.blockHash ?? unreadBlock ?? null });
   return {
     ...preview,
     hash: entry.hash,
