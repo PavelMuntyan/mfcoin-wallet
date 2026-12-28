@@ -4,8 +4,9 @@ import { sendChainRequest } from './api';
 import { batchAssetTitle, formatAsset, formatMfc, shortHash, tokenTabLabel, tokenText } from './format';
 import { friendlyError, pendingError } from './messages';
 import ReviewRecipients from './ReviewRecipients';
+import CheckCard, { useOpenWith } from './CheckCard';
 import type { PublicAccount } from '../shared/accounts';
-import type { AssetBalances, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult } from '../shared/chain';
+import type { AssetBalances, CheckView, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult, MultisendRowStatus } from '../shared/chain';
 import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
@@ -15,11 +16,30 @@ interface Props {
   account: PublicAccount;
   /** Another transaction of this account is still pending. */
   hasPending: boolean;
+  /** Batches a node refused, newest first. */
+  checks: CheckView[];
+  reloadChecks(): Promise<CheckView[]>;
+  onCloseCheck(hash: string): Promise<void>;
   onSent(): Promise<void> | void;
 }
 
+function StatusRows({ rows, status, decimals }: { rows: Array<{ address: string; accountId: string; amount: string }>; status(index: number): MultisendRowStatus | 'checking'; decimals: number }) {
+  const words = { paid: 'Paid', notPaid: 'Not paid', unknown: 'Check', checking: 'Checking' };
+  return (
+    <ol className="multisend-review-list multisend-status-list">
+      {rows.map((row, index) => (
+        <li key={`${row.accountId}-${index}`} data-status={status(index)}>
+          <code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code>
+          <strong>{formatUnits(row.amount, decimals)}</strong>
+          <small>{words[status(index)]}</small>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** Roadmap item 14: one batch transaction (utility.batchAll) that pays up to 100 recipients in MFC or one token. */
-export default function MultisendPanel({ account, hasPending, onSent }: Props) {
+export default function MultisendPanel({ account, hasPending, checks, reloadChecks, onCloseCheck, onSent }: Props) {
   const [assets, setAssets] = useState<CommunityAsset[]>([]);
   const [assetId, setAssetId] = useState<number | null>(null);
   const [mode, setMode] = useState<'rows' | 'csv'>('rows');
@@ -33,6 +53,9 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const nextKey = useRef(2);
   const generation = useRef(0);
+  const checking = checks.some((check) => check.state === 'checking');
+  const panel = useOpenWith(checks);
+  const returned = useRef('');
 
   useEffect(() => {
     generation.current += 1;
@@ -45,6 +68,16 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
       .then((response) => { if (current === generation.current) setAssets(response.data.assets.filter((asset) => !asset.destroyed && BigInt(asset.balance || '0') > 0n)); })
       .catch(() => undefined);
   }, [account.id]);
+
+  // A batch that no block has comes back to the form once; it is reviewed and signed again.
+  useEffect(() => {
+    const [last] = checks;
+    if (last?.state !== 'notIncluded' || last.superseded || !last.rows || returned.current === last.hash || filled.length) return;
+    returned.current = last.hash;
+    setAssetId(last.assetId ?? null);
+    setMode('rows');
+    setRows(last.rows.map((row) => ({ key: nextKey.current++, address: row.address, amount: formatUnits(row.amount, last.decimals ?? MFC_DECIMALS) })));
+  }, [checks[0]?.hash, checks[0]?.state]);
 
   const selected = assetId === null ? null : assets.find((asset) => asset.assetId === assetId);
   const decimals = selected ? selected.decimals : MFC_DECIMALS;
@@ -123,9 +156,12 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
     try {
       const response = await sendChainRequest<MultisendResult>({ type: 'chain.multisendSubmit', request: { accountId: account.id, input: requestInput(), maxFee: preview.fee, confirmedPreview: preview, password } });
       if (current !== generation.current) return;
-      setResult(response.data);
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      if (current !== generation.current) return;
+      // A refused batch has its own card.
+      setResult(refused ? undefined : response.data);
       setPreview(undefined);
-      if (response.data.status === 'finalized') setRows([{ key: nextKey.current++, address: '', amount: '' }]);
+      if (refused || response.data.status === 'finalized') setRows([{ key: nextKey.current++, address: '', amount: '' }]);
       await onSent();
     } catch (caught) {
       if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Batch send failed');
@@ -144,9 +180,16 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
   const errorMessage = error && <p className="form-error" role="alert">{friendlyError(error)}</p>;
 
   return (
-    <details className="send-panel multisend-panel">
-      <summary>Send to many</summary>
+    <details className="send-panel multisend-panel" ref={panel}>
+      <summary>Send to many{checking && <span className="badge">Checking</span>}</summary>
       <div className="multisend-content">
+        {checks.map((check) => (
+          <div className="multisend-result" key={check.hash}>
+            <CheckCard check={check} onClose={() => void onCloseCheck(check.hash)} />
+            {check.rows && <StatusRows rows={check.rows} decimals={check.decimals ?? MFC_DECIMALS} status={(index) => check.state === 'checking' ? 'checking' : check.rowStatus?.[index] ?? 'unknown'} />}
+          </div>
+        ))}
+        {!checking && <>
         <p className="multisend-intro">One transaction pays up to {MULTISEND_MAX_RECIPIENTS} recipients. It is all or nothing: if one payment cannot be made, nobody is paid and only the fee is charged.</p>
 
         <div className="account-tabs multisend-assets" role="tablist" aria-label="Batch asset">
@@ -228,18 +271,11 @@ export default function MultisendPanel({ account, hasPending, onSent }: Props) {
               <a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a>
             </p>
             {result.error && <p className="form-error" role="alert">{result.status === 'pending' ? pendingError(result.error) : friendlyError(result.error)}</p>}
-            <ol className="multisend-review-list multisend-status-list">
-              {result.rows.map((row, index) => (
-                <li key={`${row.accountId}-${index}`} data-status={result.rowStatus[index]}>
-                  <code title={row.address}>{row.address.slice(0, 12)}…{row.address.slice(-6)}</code>
-                  <strong>{formatUnits(row.amount, result.decimals)}</strong>
-                  <small>{result.rowStatus[index] === 'paid' ? 'Paid' : result.rowStatus[index] === 'notPaid' ? 'Not paid' : 'Check'}</small>
-                </li>
-              ))}
-            </ol>
+            <StatusRows rows={result.rows} decimals={result.decimals} status={(index) => result.rowStatus[index]!} />
             <p className="multisend-hint">Fee {formatMfc(result.fee)} · tx {shortHash(result.hash)}</p>
           </div>
         )}
+        </>}
       </div>
     </details>
   );

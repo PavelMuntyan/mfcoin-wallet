@@ -5,6 +5,7 @@ import type { DigitalAsset, DigitalAssetsResult } from '../shared/digital-assets
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import { sendDappRequest } from './dapp-api';
 import { ConfirmSigning } from './ConfirmSigning';
+import CheckCard, { useChecks } from './CheckCard';
 import { formatAsset, formatMfcExact, recipientDisplay, shortHash, tokenText } from './format';
 
 interface Props {
@@ -112,6 +113,10 @@ export default function DappRequestPanel({ id, state }: Props) {
   const [digitalResult, setDigitalResult] = useState<DigitalAssetsResult>();
   const [confirmReady, setConfirmReady] = useState(false);
   const [proofIds, setProofIds] = useState<string[]>();
+  const [resultHash, setResultHash] = useState('');
+  const [resultError, setResultError] = useState('');
+  const { checks, reload: reloadChecks, close: closeCheck } = useChecks(state.accounts.find(account => account.id === pending?.account?.id)?.accountId);
+  const check = resultHash ? checks.find(candidate => candidate.hash === resultHash) : undefined;
 
   useEffect(() => {
     setConfirmReady(false);
@@ -132,13 +137,18 @@ export default function DappRequestPanel({ id, state }: Props) {
     setError('');
     if (approved) setPhase('signing');
     try {
-      const result = await sendDappRequest<{ status?: string }>('dapp.resolve', { id, approved, accountId, ...(pending?.kind === 'prove' ? { accountIds: proofIds } : {}), ...(password ? { password } : {}) });
+      const result = await sendDappRequest<{ status?: string; hash?: string; extrinsicHash?: string; error?: string }>('dapp.resolve', { id, approved, accountId, ...(pending?.kind === 'prove' ? { accountIds: proofIds } : {}), ...(password ? { password } : {}) });
       if (!approved) {
         backToWallet();
         return;
       }
       if (pending?.kind === 'signature') setSignatureResult(result as SignatureResult);
       if (pending?.kind === 'digital') setDigitalResult(result as DigitalAssetsResult);
+      if (pending?.kind !== 'connect' && pending?.kind !== 'prove') {
+        setResultHash(result.extrinsicHash || result.hash || '');
+        setResultError(result.error || '');
+        await reloadChecks().catch(() => undefined);
+      }
       setResultStatus(result.status || 'finalized');
       setPhase('complete');
     } catch (caught) {
@@ -147,6 +157,14 @@ export default function DappRequestPanel({ id, state }: Props) {
       setBusy(false);
     }
   }
+
+  // The node refused the transaction: the same card as in the wallet, which keeps it after this window is left.
+  if (phase === 'complete' && check) return (
+    <section className="onboarding dapp-confirmation">
+      <CheckCard check={check} onClose={() => void closeCheck(check.hash).then(backToWallet)} />
+      <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
+    </section>
+  );
 
   if (pending?.kind === 'prove') {
     if (phase === 'complete') return (
@@ -297,6 +315,15 @@ export default function DappRequestPanel({ id, state }: Props) {
       <span className="transaction-spinner" aria-hidden="true"></span>
       <h1>Signing and sending.</h1>
       <p className="intro" role="status">Keep this panel open. The transaction is being signed, broadcast and awaited until finalization. MF Tokens will advance when it completes.</p>
+    </section>
+  );
+
+  if (phase === 'complete' && pending && pending.kind !== 'connect' && resultStatus !== 'finalized' && resultStatus !== 'metadataRequired') return (
+    <section className="onboarding dapp-confirmation transaction-state">
+      <h1>{resultStatus === 'pending' ? 'Waiting for finalization.' : 'Transaction not completed.'}</h1>
+      <p className="intro" role="status">{resultError ? friendlyError(resultError) : 'Check the transaction in the Explorer before trying again.'}</p>
+      {resultHash && <div className="confirmation-address"><span>Transaction</span><code>{resultHash}</code></div>}
+      <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
     </section>
   );
 

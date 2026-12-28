@@ -4,18 +4,21 @@ import type { ApiPromise } from '@polkadot/api';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
-import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequestInput, MultisendResult, MultisendRowStatus, TransferStatus } from '../shared/chain';
+import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequestInput, MultisendResult, MultisendRowStatus, RefusedCheck, TransferStatus } from '../shared/chain';
 import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
-import { dispatchErrorText, getApi, signingOptions, spendableBalance, upsertHistory } from './chain';
+import { endpointOf, getApi, openFreshApi, signingOptions, spendableBalance, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
-import { submissionFailure } from './submission';
+import { submissionFailure, submissionGivenUp } from './submission';
+import { lifetime } from './lookup';
+import { readFinalBlock, rowStatusFromEvents, submissionOutcome, type EventsApi, type FinalOutcome } from './settlement';
+
+export { rowStatusFromEvents };
 
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
-const MORTALITY_BLOCKS = 64;
 
 function parseBatchAssetId(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -165,6 +168,7 @@ interface Outcome {
   blockHash: string | null;
   fee: string;
   error?: string;
+  refused?: RefusedCheck;
   itemsCompleted: number;
   rowStatus: MultisendRowStatus[];
 }
@@ -200,15 +204,21 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
     kind: 'multisend',
     status: 'pending',
     timestamp: Date.now(),
-    expiresAfter: signingNumber + MORTALITY_BLOCKS,
-    lastCheckedNumber: signingNumber - 1,
+    ...lifetime(extrinsic, signingNumber),
     recipients: preview.count,
     ...(preview.assetId !== null ? { assetId: preview.assetId, assetAmount: preview.total, assetSymbol: preview.symbol, assetDecimals: preview.decimals } : {})
   };
   await upsertHistory(entry);
 
   const unknown = (): MultisendRowStatus[] => transfers.map(() => 'unknown');
-  const outcome = await new Promise<Outcome>((resolve) => {
+  // batchAll is atomic: when any payment fails the whole batch is reverted, nobody is paid
+  // and only the fee is charged. The error is the one of the failing payment.
+  const outcomeFrom = (at: EventsApi, { status, fee, error }: FinalOutcome, blockHash: string, events: Array<{ event: any }>): Outcome => ({
+    status, blockHash, fee: fee || preview.fee, error,
+    ...(status === 'failed' ? { itemsCompleted: 0, rowStatus: transfers.map((): MultisendRowStatus => 'notPaid') } : rowStatusFromEvents(at, events, account.accountId, preview.assetId, transfers))
+  });
+  let unreadBlock: string | undefined;
+  let outcome = await new Promise<Outcome>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
     const finish = (value: Outcome) => {
@@ -222,58 +232,33 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
 
     void extrinsic.send((submission: any) => {
       if (submission.isError) {
-        finish({ status: 'dropped', blockHash: null, fee: preview.fee, error: `Transaction submission failed: ${submission.status.type}`, itemsCompleted: 0, rowStatus: transfers.map(() => 'notPaid') });
+        finish({ ...submissionGivenUp(submission.status.type, endpointOf(api)), blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown() });
         return;
       }
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
-      const events = submission.events as Array<{ event: any }>;
-      const feeEvent = events.find(({ event }) => api.events.transactionPayment!.TransactionFeePaid!.is(event));
-      const fee = feeEvent?.event.data[1]?.toString() || preview.fee;
-      if (submission.dispatchError) {
-        // batchAll is atomic: when any payment fails the whole batch is reverted, nobody is paid
-        // and only the fee is charged. The error is the one of the failing payment.
-        finish({ status: 'failed', blockHash, fee, error: dispatchErrorText(api, submission.dispatchError), itemsCompleted: 0, rowStatus: transfers.map(() => 'notPaid') });
+      const result = submissionOutcome(api, submission);
+      if (!result) {
+        unreadBlock = blockHash;
+        finish({ status: 'pending', blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown() });
         return;
       }
-      if (!events.some(({ event }) => api.events.system!.ExtrinsicSuccess!.is(event))) {
-        finish({ status: 'failed', blockHash, fee, error: 'Finalized transaction has no success event', itemsCompleted: 0, rowStatus: unknown() });
-        return;
-      }
-      finish({ status: 'finalized', blockHash, fee, ...rowStatusFromEvents(api, events, account.accountId, preview.assetId, transfers) });
+      finish(outcomeFrom(api, result, blockHash, submission.events));
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => {
-      const failure = submissionFailure(error);
-      finish({ ...failure, blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: failure.status === 'dropped' ? transfers.map((): MultisendRowStatus => 'notPaid') : unknown() });
-    });
+    }).catch((error: unknown) => finish({ ...submissionFailure(error, endpointOf(api)), blockHash: null, fee: preview.fee, itemsCompleted: 0, rowStatus: unknown() }));
   });
 
-  await upsertHistory({ ...entry, status: outcome.status, blockHash: outcome.blockHash, fee: outcome.fee, error: outcome.error });
-  return { ...preview, hash: entry.hash, ...outcome };
-}
-
-/** Each row is marked paid only when its own Transfer event (same sender, recipient and amount) is in the block. */
-export function rowStatusFromEvents(api: Pick<ApiPromise, 'events'>, events: Array<{ event: any }>, sender: string, assetId: number | null, transfers: Array<{ accountId: string; amount: bigint }>): { itemsCompleted: number; rowStatus: MultisendRowStatus[] } {
-  const itemsCompleted = events.filter(({ event }) => (api.events as any).utility?.ItemCompleted?.is(event)).length;
-  const paid: string[] = [];
-  for (const { event } of events) {
-    if (assetId === null && (api.events as any).balances?.Transfer?.is(event)) {
-      const [from, to, amount] = event.data;
-      if (from.toHex() === sender) paid.push(`${to.toHex()}:${amount.toString()}`);
-    } else if (assetId !== null && (api.events as any).assets?.Transferred?.is(event)) {
-      const [id, from, to, amount] = event.data;
-      if (Number(id.toString()) === assetId && from.toHex() === sender) paid.push(`${to.toHex()}:${amount.toString()}`);
-    }
+  if (unreadBlock) {
+    const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
+    if (read) outcome = outcomeFrom(read.at, read, read.blockHash, read.events);
   }
-  const rowStatus = transfers.map(({ accountId, amount }): MultisendRowStatus => {
-    const index = paid.indexOf(`${accountId}:${amount.toString()}`);
-    if (index < 0) return 'unknown';
-    paid.splice(index, 1);
-    return 'paid';
-  });
-  return { itemsCompleted, rowStatus };
+  // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
+  await upsertHistory({ ...entry, status: outcome.status, blockHash: outcome.blockHash ?? unreadBlock ?? null, fee: outcome.fee, error: outcome.error,
+    ...(outcome.refused ? { refused: { ...outcome.refused, rows: preview.rows.map(({ address, accountId, amount }) => ({ address, accountId, amount })) } } : {}) });
+  const { refused: _refused, ...result } = outcome;
+  return { ...preview, hash: entry.hash, ...result };
 }
 
 export async function multisend(accountId: string, input: MultisendRequestInput, maxFee: string, confirmedPreview?: MultisendPreview): Promise<MultisendResult> {

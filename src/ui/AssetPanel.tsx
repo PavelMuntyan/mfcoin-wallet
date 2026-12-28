@@ -4,9 +4,11 @@ import { sendChainRequest } from './api';
 import { AlarmNotice } from './ProvenNotices';
 import { assetProofText, formatAsset, formatMfc, isEmptyAssetBalance, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
-import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, HistoryDirection, ProvenAssetView } from '../shared/chain';
+import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CheckView, HistoryDirection, ProvenAssetView } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
+import { formatUnits } from '../shared/multisend';
 import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
+import CheckCard, { historyStatus, useOpenWith } from './CheckCard';
 import { assetHistoryDirection } from '../background/asset-history';
 
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
@@ -19,7 +21,17 @@ const OPERATIONS: { id: AssetOperation; label: string }[] = [
 ];
 const NO_AMOUNT = new Set<AssetOperation>(['freeze', 'thaw']);
 
-export default function AssetPanel({ account }: { account: PublicAccount }) {
+interface Props {
+  account: PublicAccount;
+  /** Any refused transaction of this account is still being checked. */
+  checking: boolean;
+  /** Token operations a node refused, newest first. */
+  checks: CheckView[];
+  reloadChecks(): Promise<CheckView[]>;
+  onCloseCheck(hash: string): Promise<void>;
+}
+
+export default function AssetPanel({ account, checking, checks, reloadChecks, onCloseCheck }: Props) {
   const [operation, setOperation] = useState<AssetOperation>('create');
   const [balances, setBalances] = useState<AssetBalances>({ assets: [], supported: true, truncated: false });
   const [open, setOpen] = useState(false);
@@ -49,7 +61,11 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   const history = historyPage?.assetEvents || [];
   const emptyCount = balances.assets.filter((asset) => isEmptyAssetBalance(asset.balance)).length;
   const visibleAssets = showEmpty ? balances.assets : balances.assets.filter((asset) => !isEmptyAssetBalance(asset.balance));
-  const hasPending = history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
+  const ownChecking = checks.some((check) => check.state === 'checking');
+  const checkStates = checks.map(({ hash, state }) => `${hash}:${state}`).join();
+  const panel = useOpenWith(checks);
+  const returned = useRef('');
+  const hasPending = checking || history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
@@ -72,6 +88,27 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
     const timer = setInterval(() => void refresh(), 15_000);
     return () => clearInterval(timer);
   }, [hasPending, account.id]);
+
+  // The result of a check changes the history and the balances. An operation that no block has comes back to the form once.
+  useEffect(() => {
+    if (!checkStates) return;
+    void refresh();
+    const [last] = checks;
+    if (!last || last.superseded || !['notIncluded', 'notSent'].includes(last.state) || last.stage === 'metadata' || returned.current === last.hash) return;
+    const known = OPERATIONS.find((item) => item.id === last.operation);
+    if (!known || amount || recipient || name || symbol) return;
+    returned.current = last.hash;
+    changeOperation(known.id);
+    if (known.id === 'create') {
+      setName(last.name || '');
+      setSymbol(last.symbol || '');
+      setDecimals(last.decimals ?? 12);
+      return;
+    }
+    setAssetId(String(last.assetId));
+    if (!NO_AMOUNT.has(known.id)) setAmount(formatUnits(last.amount, last.decimals ?? 0));
+    if (known.id === 'transfer') setRecipient(recipientDisplay(last.recipient!).address);
+  }, [checkStates]);
 
   // Only while somebody looks. One question for all of them.
   useEffect(() => {
@@ -215,10 +252,14 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
         ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, password } })
         : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
       if (generation !== requestGeneration.current) return;
-      setResult(response.data);
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      if (generation !== requestGeneration.current) return;
+      // A refused operation has its own card.
+      setResult(refused ? undefined : response.data);
       setPreview(undefined);
       setMetadataId('');
-      if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : response.data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : response.data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
+      if (refused) { setAmount(''); setRecipient(''); setName(''); setSymbol(''); }
+      else if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : response.data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : response.data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
       else if (response.data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${response.data.error ? ` (${pendingError(response.data.error)})` : ''}. Use Review metadata below to finish.`);
       else if (response.data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
       else setError('Asset transaction was not finalized successfully. Review its history before trying again.');
@@ -240,9 +281,10 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
   const noticeMessage = notice && <p className={noticeClass(notice)} role="status">{notice}</p>;
 
   return (
-    <details className="assets-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Community assets</summary>
+    <details className="assets-panel" ref={panel} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Community assets{ownChecking && <span className="badge">Checking</span>}</summary>
       <div className="assets-content">
+        {checks.map((check) => <CheckCard key={check.hash} check={check} onClose={() => void onCloseCheck(check.hash)} />)}
         {!balances.supported ? (
           <p className="watch-note">This runtime does not support community assets yet.</p>
         ) : (
@@ -265,7 +307,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
           </>
         )}
 
-        {account.kind !== 'watchOnly' && balances.supported && (
+        {account.kind !== 'watchOnly' && balances.supported && !ownChecking && (
           <div className="asset-operations">
             <div className="account-tabs" role="tablist" aria-label="Asset operations">
               {OPERATIONS.map((item) => <button key={item.id} type="button" role="tab" aria-selected={operation === item.id} onClick={() => changeOperation(item.id)}>{item.label}</button>)}
@@ -320,7 +362,7 @@ export default function AssetPanel({ account }: { account: PublicAccount }) {
           {history.length ? history.slice(0, 5).map((entry) => (
             <article className="history-row" key={entry.id || entry.hash}>
               <span className="history-amount">{historyAmount(entry)}</span>
-              <small>#{entry.assetId} · {entry.status}</small>
+              <small>#{entry.assetId} · {historyStatus(entry)}</small>
               <button className="history-copy" type="button" title="Copy Explorer link" aria-label="Copy Explorer link" onClick={() => void copyHistoryLink(entry)}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Link copied</span>}

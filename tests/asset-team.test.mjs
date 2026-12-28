@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
+import { blake2AsHex } from '@polkadot/util-crypto';
 import { TypeRegistry, Metadata, expandMetadata } from '@polkadot/types';
 
 // Preview and signing of a token operation with real calls of the Main Net metadata; only the node is replaced.
@@ -28,7 +29,7 @@ await build({
       export { importPrivateKey } from './src/background/accounts';`
   },
   outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], logLevel: 'error',
-  define: { 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_GENESIS_HASH': JSON.stringify(GENESIS), 'process.env.MFCOIN_FINALITY_TIMEOUT_MS': '"150"' },
+  define: { 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_GENESIS_HASH': JSON.stringify(GENESIS), 'process.env.MFCOIN_FINALITY_TIMEOUT_MS': '"150"', 'process.env.MFCOIN_LOCK_TIMEOUT_MS': '"600000"' },
   plugins: [{
     name: 'fake-node',
     setup(b) {
@@ -37,6 +38,8 @@ await build({
         resolveDir: resolve('src/background'), loader: 'ts',
         contents: `export * from ${JSON.stringify(resolve('src/background/chain.ts'))};
           export const getApi = async () => globalThis.__teamNode;
+          export const openFreshApi = getApi;
+          export const openSecondApi = getApi;
           export const getBalance = async () => ({ free: '5000000000000', existentialDeposit: '1000000000' });`
       }));
     }
@@ -49,7 +52,8 @@ registry.setMetadata(metadata);
 const { tx } = expandMetadata(registry, metadata);
 
 const hex = (value) => ({ toHex: () => value });
-const HASH = `0x${'ab'.repeat(32)}`;
+const BYTES = '0x280401';
+const HASH = blake2AsHex(BYTES);
 const ADMIN = `0x${'44'.repeat(32)}`;
 const ZERO = `0x${'00'.repeat(32)}`;
 let team;
@@ -76,12 +80,13 @@ globalThis.__teamNode = {
     metadata: async () => ({ name: { toUtf8: () => 'Token' }, symbol: { toUtf8: () => 'TKN' }, decimals: { toNumber: () => 6 } })
   } },
   events: { system: { ExtrinsicSuccess: { is: (event) => event === 'success' }, ExtrinsicFailed: { is: () => false } }, transactionPayment: { TransactionFeePaid: { is: () => false } } },
-  at: async () => ({ query: { system: { events: async () => [] } } }),
+  at: async () => ({ events: globalThis.__teamNode.events, query: { system: { events: async () => [{ phase: { isApplyExtrinsic: true, asApplyExtrinsic: 0 }, event: 'success' }] } } }),
+  disconnect: async () => {},
   rpc: { chain: {
     getFinalizedHead: async () => hex(HASH),
     getHeader: async () => ({ number: { toNumber: () => 100 } }),
-    getBlockHash: async (number) => ({ number, toHex: () => `0x${'22'.repeat(32)}` }),
-    getBlock: async ({ number }) => ({ block: { extrinsics: (blocks[number] || []).map((hash) => ({ hash: hex(hash) })) } })
+    getBlockHash: async (number) => hex(`0xblock${number}`),
+    getBlock: { raw: async (hash) => ({ block: { header: { number: hash.slice('0xblock'.length) }, extrinsics: blocks[hash.slice('0xblock'.length)] || [] } }) }
   } }
 };
 after(() => api.lockVault());
@@ -115,9 +120,9 @@ test('a token operation one node refused is recorded when it is in a block after
   const preview = await api.previewAssetOperation(account.accountId, input);
   refuse = true;
   const { status } = await api.submitAssetOperation(account.id, input, preview.fee, preview);
-  assert.equal(status, 'dropped');
+  assert.equal(status, 'pending', 'the word of one node does not settle it');
   const latest = async () => (await api.getAssetHistory(account.accountId)).assetEvents[0];
-  blocks = { 100: [HASH] };
+  blocks = { 100: [BYTES] };
   for (let i = 0; i < 50 && (await latest()).status !== 'finalized'; i += 1) await new Promise((next) => setTimeout(next, 10));
   const entry = await latest();
   assert.deepEqual([entry.status, entry.blockNumber, entry.error], ['finalized', 100, undefined]);

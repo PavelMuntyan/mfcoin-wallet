@@ -151,6 +151,6 @@ test('the section in a browser: loads when opened, never mixes accounts, pages, 
 
 test('in the wallet the section stands between Community assets and History', () => {
   const panel = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
-  const places = ['<AssetPanel account={account} />', '<DigitalAssetsPanel account={account} />', '<summary>History</summary>'].map((part) => panel.indexOf(part));
+  const places = ['<AssetPanel account={account} ', '<DigitalAssetsPanel account={account} />', '<summary>History</summary>'].map((part) => panel.indexOf(part));
   assert.ok(places[0] > 0 && places[0] < places[1] && places[1] < places[2]);
 });

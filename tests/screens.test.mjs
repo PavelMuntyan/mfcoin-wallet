@@ -120,7 +120,7 @@ test('lists: only the number proven for the open account is without the mark', (
 test('the payment preview and the limits never use the number of the balance card', () => {
   const panel = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
   const part = (from, to) => panel.slice(panel.indexOf(from), panel.indexOf(to));
-  const sending = part('async function previewTransfer', 'const errorMessage') + part('<details className="send-panel">', 'Watch-only accounts cannot');
+  const sending = part('async function previewTransfer', 'const errorMessage') + part('<details className="send-panel"', 'Watch-only accounts cannot');
   assert.ok(sending.length > 3000);
   assert.doesNotMatch(sending, /\bproven\b|\bbalance\b/);
   assert.match(panel, /type: 'chain\.preview', request: \{ sender: account\.accountId, recipient: recipient\.trim\(\), amount \}/);
@@ -160,7 +160,8 @@ test('all networks: only the MFC number carries the mark, by the same rule as in
 test('the large spinner belongs to the full-screen state only', () => {
   const styles = readFileSync('public/styles.css', 'utf8');
   const sizes = styles.split('\n').filter((line) => /transaction-spinner \{[^}]*width: \d+px/.test(line));
-  assert.equal(sizes.length, 2);
   assert.match(sizes[0], /^\.transaction-spinner \{ width: 16px/);
-  assert.match(sizes[1], /^\.transaction-state \.transaction-spinner \{.*width: 42px/);
+  const large = sizes.filter((line) => !/width: 16px/.test(line));
+  assert.equal(large.length, 1);
+  assert.match(large[0], /^\.transaction-state \.transaction-spinner \{.*width: 42px/);
 });
