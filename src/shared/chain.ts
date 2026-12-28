@@ -35,6 +35,48 @@ export interface TransferResult extends TransferPreview {
   error?: string;
 }
 
+/** A signed transaction that a node did not accept. Another node may still include it, so its blocks are checked. */
+export interface RefusedCheck {
+  /** `notSent`: only the first of two transactions was included. */
+  state: 'checking' | 'notIncluded' | 'included' | 'failed' | 'notSent';
+  /** What the node said, in short. */
+  answer: string;
+  hint?: string;
+  /** The RPC endpoint that refused: the last check goes through another one. */
+  endpoint?: string;
+  /** The user closed the final card. */
+  closed?: boolean;
+  /** Batch sends: the rows as they were signed. */
+  rows?: Array<{ address: string; accountId: string; amount: string }>;
+  rowStatus?: MultisendRowStatus[];
+}
+
+/** A refused transaction as the wallet shows it. */
+export interface CheckView extends Omit<RefusedCheck, 'endpoint' | 'closed'> {
+  kind: 'transfer' | 'multisend' | 'asset' | 'document' | 'certificate' | 'digital';
+  hash: string;
+  timestamp: number;
+  checked: number;
+  total: number;
+  /** The blocks cannot be read now; the check goes on when they can. */
+  offline: boolean;
+  blockNumber?: number;
+  error?: string;
+  /** Account ID (hex). */
+  recipient?: string | null;
+  /** In base units of MFC, or of the asset if there is one. */
+  amount: string;
+  recipients?: number;
+  operation?: AssetOperation;
+  stage?: AssetHistoryEntry['stage'];
+  assetId?: number;
+  name?: string;
+  symbol?: string;
+  decimals?: number;
+  /** The account signed something later, so this one is not offered again. */
+  superseded?: boolean;
+}
+
 export interface HistoryEntry {
   id?: string;
   sender: string | null;
@@ -49,8 +91,13 @@ export interface HistoryEntry {
   status: TransferStatus;
   timestamp: number;
   error?: string;
+  /** The blocks that can include the transaction, both ends counted. */
+  firstBlock?: number;
   expiresAfter?: number;
   lastCheckedNumber?: number;
+  refused?: RefusedCheck;
+  /** A signature or record requested by a site. */
+  request?: 'document' | 'certificate' | 'digital';
   /** Batch sends (kind 'multisend'): number of recipients and the token, if not MFC. */
   recipients?: number;
   assetId?: number;
@@ -170,8 +217,11 @@ export interface AssetHistoryEntry {
   status: AssetTransferStatus;
   timestamp: number;
   error?: string;
+  /** The blocks that can include the transaction, both ends counted. */
+  firstBlock?: number;
   expiresAfter?: number;
   lastCheckedNumber?: number;
+  refused?: RefusedCheck;
 }
 
 export interface AssetHistoryPage {
@@ -237,6 +287,8 @@ export type ChainRequest =
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
   | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
+  | { type: 'chain.checks'; request: { accountId: string } }
+  | { type: 'chain.closeCheck'; request: { accountId: string; hash: string } }
   | { type: 'chain.assets'; request: { accountId: string } }
   | { type: 'chain.assetPreview'; request: { sender: string; input: AssetOperationInput } }
   | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview; password: string } }

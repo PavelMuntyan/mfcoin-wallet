@@ -3,20 +3,20 @@ import type { ApiPromise } from '@polkadot/api';
 import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
-import type { HistoryEntry } from '../shared/chain';
+import type { HistoryEntry, RefusedCheck } from '../shared/chain';
 import { SIGNATURE_CERTIFICATE_FEE, signatureRemark, signatureRemarkArg, type SignaturePreview, type SignatureRequest, type SignatureResult } from '../shared/dapp';
 import { assertWalletNetwork, TREASURY_ACCOUNT } from '../shared/network';
 import { getAccountById, getState } from './accounts';
-import { getApi, getBalance, openFreshApi, signingOptions, upsertHistory } from './chain';
+import { endpointOf, getApi, getBalance, openFreshApi, signingOptions, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
-import { submissionFailure } from './submission';
+import { submissionFailure, submissionGivenUp } from './submission';
+import { lifetime } from './lookup';
 import { readFinalBlock, submissionOutcome, type FinalOutcome } from './settlement';
 
 // MF Life digital signature (MFSIG-1). The wallet builds the remark from validated identifiers; nothing else
 // can be signed through these requests.
-const MORTALITY_BLOCKS = 64;
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
 
 /** The signing account of this wallet with the given address; watch-only accounts never qualify. */
@@ -67,8 +67,8 @@ function outcomeIn(blockHash: string, { status, error }: FinalOutcome): Outcome 
   return { status, blockHash, ...(error ? { error } : {}) };
 }
 
-/** How the transaction is listed in the history if its result cannot be read at once. */
-type HistoryView = Pick<HistoryEntry, 'recipient' | 'amount' | 'fee' | 'kind'>;
+/** How the transaction is listed in the history, which holds the account until it is settled. */
+type HistoryView = Pick<HistoryEntry, 'recipient' | 'amount' | 'fee' | 'kind' | 'request'>;
 
 /** Signs one reviewed transaction with the account's key and waits until it is final. Every check comes before this. */
 export async function signAndFinalize(api: ApiPromise, account: { id: string; accountId: string }, extrinsic: any, view: HistoryView): Promise<Outcome & { extrinsicHash: string }> {
@@ -78,9 +78,14 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
   const signingHash = await api.rpc.chain.getBlockHash();
+  const signingNumber = (await api.rpc.chain.getHeader(signingHash)).number.toNumber();
   const signed = await extrinsic.signAsync(pair, signingOptions(api, signingHash));
+  const extrinsicHash = signed.hash.toHex() as string;
+  const entry: HistoryEntry = { ...view, sender: account.accountId, hash: extrinsicHash, blockHash: null, status: 'pending', timestamp: Date.now(), ...lifetime(signed, signingNumber) };
+  await upsertHistory(entry);
   let unreadBlock: string | undefined;
-  const outcome = await new Promise<Outcome>(resolve => {
+  let refused: RefusedCheck | undefined;
+  let outcome = await new Promise<Outcome>(resolve => {
     let unsubscribe: (() => void) | undefined;
     let settled = false;
     const finish = (value: Outcome) => {
@@ -92,7 +97,10 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
     };
     const timeout = setTimeout(() => finish({ status: 'pending', blockHash: null }), FINALITY_TIMEOUT_MS);
     void signed.send((submission: any) => {
-      if (submission.isError) return finish({ status: 'dropped', blockHash: null, error: `Transaction submission failed: ${submission.status.type}` });
+      if (submission.isError) {
+        refused = submissionGivenUp(submission.status.type, endpointOf(api)).refused;
+        return finish({ status: 'pending', blockHash: null });
+      }
       if (!submission.isFinalized) return;
       const blockHash = submission.status.asFinalized.toHex();
       const result = submissionOutcome(api, submission);
@@ -104,15 +112,18 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null }));
+    }).catch((failure: unknown) => {
+      const { status, error, refused: refusal } = submissionFailure(failure, endpointOf(api));
+      refused = refusal;
+      finish({ status, blockHash: null, ...(error ? { error } : {}) });
+    });
   });
-  const extrinsicHash = signed.hash.toHex() as string;
   if (unreadBlock) {
     const read = await readFinalBlock(openFreshApi, unreadBlock, extrinsicHash).catch(() => undefined);
-    if (read) return { ...outcomeIn(read.blockHash, read), extrinsicHash };
-    // Still unread: a pending history entry holds the account and reconcilePending reads the block again.
-    await upsertHistory({ ...view, sender: account.accountId, hash: extrinsicHash, blockHash: unreadBlock, status: 'pending', timestamp: Date.now() });
+    if (read) outcome = outcomeIn(read.blockHash, read);
   }
+  // Still pending: the entry holds the account and is looked up in the blocks by reconcilePending.
+  await upsertHistory({ ...entry, ...outcome, blockHash: outcome.blockHash ?? unreadBlock ?? null, ...(refused && outcome.status === 'pending' ? { refused } : {}) });
   return { ...outcome, extrinsicHash };
 }
 
@@ -125,8 +136,8 @@ async function signAndWait(request: SignatureRequest, maxFee: string, reviewedTr
   if (remark !== preview.remark) throw new Error('The signed text changed after preview');
   if ((treasury ?? null) !== (reviewedTreasury ?? preview.treasury ?? null)) throw new Error('The Treasury account changed after review; review the request again');
   const outcome = await signAndFinalize(api, account, extrinsic, treasury
-    ? { recipient: treasury, amount: preview.certificateFee, fee: preview.fee }
-    : { recipient: null, amount: preview.fee, fee: preview.fee, kind: 'withdraw' });
+    ? { recipient: treasury, amount: preview.certificateFee, fee: preview.fee, request: 'certificate' }
+    : { recipient: null, amount: preview.fee, fee: preview.fee, kind: 'withdraw', request: 'document' });
   const blockNumber = outcome.blockHash ? (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber() : undefined;
   return { kind: request.kind, certificate: request.certificate, remark, fee: preview.fee, ...outcome, blockNumber };
 }

@@ -1,6 +1,7 @@
 // Plain words for technical errors, only for display. The errors themselves (and every check
 // that raises them) stay as they are; nothing here may be used to decide what happens next.
 import { ADDRESS_HRP } from '../shared/network';
+import { nodeErrorText } from '../shared/node-error';
 
 const NO_CONNECTION = 'Cannot reach the MFCoin network. Check your internet connection and try again.';
 const amountPlusFee = (what: string, deposit: string) => `Not enough MFC. You need ${what}, and ${deposit} MFC must stay on the account.`;
@@ -18,7 +19,8 @@ const PLAIN: [RegExp, (match: RegExpMatchArray) => string][] = [
 ];
 
 /** The text to show for an error. A prefix such as «Row 2: » or «Batch fee …: » is kept. */
-export function friendlyError(message: string): string {
+export function friendlyError(raw: string): string {
+  const message = nodeErrorText(raw);
   for (const [pattern, plain] of PLAIN) {
     const match = message.match(pattern);
     if (match) return message.replace(pattern, () => plain(match));

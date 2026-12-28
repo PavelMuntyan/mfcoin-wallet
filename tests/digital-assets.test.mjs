@@ -39,6 +39,8 @@ await build({
         resolveDir: resolve('src/background'), loader: 'ts',
         contents: `export * from ${JSON.stringify(resolve('src/background/chain.ts'))};
           export const getApi = async () => globalThis.__node.api;
+          export const openFreshApi = getApi;
+          export const openSecondApi = getApi;
           export const getBalance = async () => ({ free: globalThis.__node.free, existentialDeposit: '1000000000' });`
       }));
     }
@@ -284,8 +286,8 @@ test('a pending transaction of the account, and a network with two histories, st
   assert.match(source, /export async function signAndFinalize\([^\n]+\n  await assertNoAlarm\(\);\n  const secret = await readSecret/);
 });
 
-test('pending, failed and dropped are reported as for document signatures', async () => {
-  const expected = { silent: ['pending', undefined, null], failed: ['failed', /BadOrigin/, `0x${'cd'.repeat(32)}`], refused: ['dropped', /network refused the transaction \(1010/, null] };
+test('pending, failed and refused are reported as for document signatures', async () => {
+  const expected = { silent: ['pending', undefined, null], failed: ['failed', /BadOrigin/, `0x${'cd'.repeat(32)}`], refused: ['pending', undefined, null] };
   for (const [outcome, [status, error, blockHash]] of Object.entries(expected)) {
     node.outcome = outcome;
     const { answer, id } = await opened('mfc_submitDigitalAssets', { address: main.address, assets: many(1) });
@@ -295,6 +297,8 @@ test('pending, failed and dropped are reported as for document signatures', asyn
     assert.equal(result.blockHash, blockHash);
     assert.equal(result.extrinsicHash, `0x${'ab'.repeat(32)}`);
     error ? assert.match(result.error, error) : assert.equal(result.error, undefined);
+    // Pending and refused hold the account; every transaction of this test has the same hash.
+    values.delete('mfcoin.history.v1.mainnet');
   }
 });
 

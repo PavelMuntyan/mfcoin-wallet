@@ -6,6 +6,8 @@ import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exp
 import { deleteHistoryForAccount, getBalance, getBalances, getHistory, previewTransfer, transfer } from './background/chain';
 import { WALLET_NETWORK } from './shared/network';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
+import { closeCheck, getChecks } from './background/checks';
+import { nodeErrorText } from './shared/node-error';
 import { multisend, previewMultisend } from './background/multisend';
 import { allowOnePayment, getProvenAssets, getProvenBalance } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
@@ -106,6 +108,12 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
       case 'chain.history':
         data = await getHistory(request.request.accountId, request.request.direction, request.request.cursor);
         break;
+      case 'chain.checks':
+        data = await getChecks(request.request.accountId);
+        break;
+      case 'chain.closeCheck':
+        data = await closeCheck(request.request.accountId, request.request.hash);
+        break;
       case 'chain.assets':
         data = await getAssets(request.request.accountId);
         break;
@@ -141,7 +149,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
     }
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Chain request failed' };
+    return { ok: false, error: error instanceof Error ? nodeErrorText(error.message) : 'Chain request failed' };
   }
 }
 
@@ -168,7 +176,7 @@ async function handleDapp(request: DappRequest, senderUrl?: string): Promise<Dap
   try {
     return { ok: true, data: await handleDappRequest(request, senderUrl) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Provider request failed' };
+    return { ok: false, error: error instanceof Error ? nodeErrorText(error.message) : 'Provider request failed' };
   }
 }
 
@@ -177,7 +185,7 @@ async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknow
     if (request.type === 'dapp.getPending') return { ok: true, data: await getPendingDappRequest(request.request.id) };
     return { ok: true, data: await resolveDappRequest(request.request.id, request.request.approved, request.request.accountId, request.request.accountIds, request.request.password) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Confirmation failed' };
+    return { ok: false, error: error instanceof Error ? nodeErrorText(error.message) : 'Confirmation failed' };
   }
 }
 

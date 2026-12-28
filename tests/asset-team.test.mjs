@@ -39,6 +39,7 @@ await build({
         contents: `export * from ${JSON.stringify(resolve('src/background/chain.ts'))};
           export const getApi = async () => globalThis.__teamNode;
           export const openFreshApi = getApi;
+          export const openSecondApi = getApi;
           export const getBalance = async () => ({ free: '5000000000000', existentialDeposit: '1000000000' });`
       }));
     }
@@ -119,7 +120,7 @@ test('a token operation one node refused is recorded when it is in a block after
   const preview = await api.previewAssetOperation(account.accountId, input);
   refuse = true;
   const { status } = await api.submitAssetOperation(account.id, input, preview.fee, preview);
-  assert.equal(status, 'dropped');
+  assert.equal(status, 'pending', 'the word of one node does not settle it');
   const latest = async () => (await api.getAssetHistory(account.accountId)).assetEvents[0];
   blocks = { 100: [BYTES] };
   for (let i = 0; i < 50 && (await latest()).status !== 'finalized'; i += 1) await new Promise((next) => setTimeout(next, 10));

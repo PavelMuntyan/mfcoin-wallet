@@ -1,5 +1,6 @@
 import type { ApiPromise } from '@polkadot/api';
 import { blake2AsHex } from '@polkadot/util-crypto';
+import type { MultisendRowStatus } from '../shared/chain';
 
 // What a final block says about one transaction. When a runtime upgrade is in the same block, polkadot.js may replace the
 // metadata of the open connection before it decodes that block: the events are then missing (with internalError set).
@@ -76,4 +77,26 @@ export async function readFinalBlock(connect: () => Promise<ApiPromise>, blockHa
   } finally {
     await api.disconnect().catch(() => undefined);
   }
+}
+
+/** Each row is marked paid only when its own Transfer event (same sender, recipient and amount) is in the block. */
+export function rowStatusFromEvents(api: Pick<ApiPromise, 'events'>, events: Array<{ event: any }>, sender: string, assetId: number | null, transfers: Array<{ accountId: string; amount: bigint }>): { itemsCompleted: number; rowStatus: MultisendRowStatus[] } {
+  const itemsCompleted = events.filter(({ event }) => (api.events as any).utility?.ItemCompleted?.is(event)).length;
+  const paid: string[] = [];
+  for (const { event } of events) {
+    if (assetId === null && (api.events as any).balances?.Transfer?.is(event)) {
+      const [from, to, amount] = event.data;
+      if (from.toHex() === sender) paid.push(`${to.toHex()}:${amount.toString()}`);
+    } else if (assetId !== null && (api.events as any).assets?.Transferred?.is(event)) {
+      const [id, from, to, amount] = event.data;
+      if (Number(id.toString()) === assetId && from.toHex() === sender) paid.push(`${to.toHex()}:${amount.toString()}`);
+    }
+  }
+  const rowStatus = transfers.map(({ accountId, amount }): MultisendRowStatus => {
+    const index = paid.indexOf(`${accountId}:${amount.toString()}`);
+    if (index < 0) return 'unknown';
+    paid.splice(index, 1);
+    return 'paid';
+  });
+  return { itemsCompleted, rowStatus };
 }

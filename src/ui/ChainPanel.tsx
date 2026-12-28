@@ -8,6 +8,9 @@ import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import DigitalAssetsPanel from './DigitalAssetsPanel';
 import MultisendPanel from './MultisendPanel';
+import CheckCard, { historyStatus, useChecks, useOpenWith } from './CheckCard';
+import { recipientDisplay } from './format';
+import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import { AlarmNotice, UpdateNotice } from './ProvenNotices';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, TransferPreview, TransferResult } from '../shared/chain';
@@ -55,7 +58,14 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
   /** Counts edits of the send form: a preview belongs only to the fields it was asked for. */
   const formRevision = useRef(0);
   const history = historyPage?.balanceEvents || [];
-  const hasPending = history.some((entry) => entry.sender === account.accountId && entry.status === 'pending');
+  const { checks, checking, reload: reloadChecks, close: closeCheck } = useChecks(account.accountId);
+  const sendChecks = checks.filter((check) => check.kind === 'transfer');
+  const requestChecks = checks.filter((check) => check.kind === 'document' || check.kind === 'certificate' || check.kind === 'digital');
+  const sendChecking = sendChecks.some((check) => check.state === 'checking');
+  const sendPanel = useOpenWith(sendChecks);
+  const returned = useRef('');
+  const checkStates = checks.map(({ hash, state }) => `${hash}:${state}`).join();
+  const hasPending = checking || history.some((entry) => entry.sender === account.accountId && entry.status === 'pending');
   const resultHistoryStatus = result ? history.find((entry) => entry.hash === result.hash)?.status : undefined;
   const resultStatus = resultHistoryStatus || result?.status;
   const transactionPending = submitting || resultStatus === 'pending';
@@ -85,9 +95,26 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
 
   useEffect(() => {
     if (!hasPending) return;
-    const timer = setInterval(() => void loadHistory(), 15_000);
+    const timer = setInterval(() => { void loadHistory(); void reloadChecks().catch(() => undefined); }, 15_000);
     return () => clearInterval(timer);
   }, [hasPending, account.id]);
+
+  // The result of a check changes the history and the balance.
+  useEffect(() => {
+    if (!checkStates || account.network !== WALLET_NETWORK) return;
+    void loadHistory();
+    void loadBalance();
+  }, [checkStates]);
+
+  // A payment that no block has comes back to the form once; it is reviewed and signed again.
+  useEffect(() => {
+    const [last] = sendChecks;
+    if (last?.state !== 'notIncluded' || last.superseded || returned.current === last.hash || recipient || amount) return;
+    returned.current = last.hash;
+    formRevision.current += 1;
+    setRecipient(recipientDisplay(last.recipient!).address);
+    setAmount(formatUnits(last.amount, MFC_DECIMALS));
+  }, [checkStates]);
 
   async function loadProven(generation: number) {
     setProven(undefined);
@@ -171,12 +198,16 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
     try {
       const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, password } });
       if (generation !== requestGeneration.current) return;
-      setResult(response.data);
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      if (generation !== requestGeneration.current) return;
+      // A refused payment has its own card.
+      setResult(refused ? undefined : response.data);
       setPreview(undefined);
       setRecipient('');
       setAmount('');
       // A finalized payment is shown once, by the result block below the form.
-      if (response.data.error) setError(response.data.error);
+      if (refused) setError('');
+      else if (response.data.error) setError(response.data.error);
       else if (response.data.status === 'pending') setNotice('Transaction submitted. Waiting for finalization; do not submit it again.');
       else if (response.data.status === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
       else if (response.data.status !== 'finalized') setError('Transaction was included but failed. Review the history before trying again.');
@@ -219,8 +250,12 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
       )}
 
       {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK ? (
-        <details className="send-panel">
-          <summary>Send MFC</summary>
+        <>
+        {requestChecks.map((check) => <CheckCard key={check.hash} check={check} onClose={() => void closeCheck(check.hash)} />)}
+        <details className="send-panel" ref={sendPanel}>
+          <summary>Send MFC{sendChecking && <span className="badge">Checking</span>}</summary>
+          {sendChecks.map((check) => <CheckCard key={check.hash} check={check} onClose={() => void closeCheck(check.hash)} />)}
+          {!sendChecking && <>
           {hasPending && !transactionPending && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
           <form className="form-stack" onSubmit={previewTransfer} noValidate>
             <label>Recipient address<input value={recipient} onChange={(event) => { const { value } = event.target; editForm(() => setRecipient(value)); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
@@ -243,16 +278,18 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
           )}
           {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Transaction is on its way. Waiting for finalization…</p>}
           {finalizedResult && <p className={`transaction-result${resultStatus === 'failed' ? ' is-failed' : ''}`}><span>{resultStatus === 'finalized' ? '✓ Transaction finalized' : '! Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
+          </>}
         </details>
+        </>
       ) : (
         <p className="watch-note">{account.kind === 'watchOnly' ? 'Watch-only accounts cannot sign transactions.' : 'Account network does not match this wallet build.'}</p>
       )}
 
       {account.kind !== 'watchOnly' && account.network === WALLET_NETWORK && (
-        <MultisendPanel account={account} hasPending={hasPending} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
+        <MultisendPanel account={account} hasPending={hasPending} checks={checks.filter((check) => check.kind === 'multisend')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
       )}
 
-      {account.network === WALLET_NETWORK && <AssetPanel account={account} />}
+      {account.network === WALLET_NETWORK && <AssetPanel account={account} checking={checking} checks={checks.filter((check) => check.kind === 'asset')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} />}
 
       {account.network === WALLET_NETWORK && <DigitalAssetsPanel account={account} />}
 
@@ -264,7 +301,7 @@ export default function ChainPanel({ account, onChange, onDeleted }: Props) {
             <div className="history-list">
               {history.map((entry) => (
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
-                  <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{entry.status}</span></div>
+                  <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{historyStatus(entry)}</span></div>
                   {entry.kind && entry.kind !== 'transfer' && entry.kind !== 'multisend' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
                   {entry.error && <p className="history-error">{friendlyError(entry.error)}</p>}
                   <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>

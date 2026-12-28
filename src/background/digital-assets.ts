@@ -49,7 +49,7 @@ export async function submitDigitalAssets(request: DigitalAssetsRequest, maxFee:
     const { fee } = await previewDigitalAssets(request);
     if (BigInt(fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
     const api = await getApi();
-    const outcome = await signAndFinalize(api, account, buildDigitalAssetsExtrinsic(api, request), { recipient: null, amount: fee, fee, kind: 'withdraw' });
+    const outcome = await signAndFinalize(api, account, buildDigitalAssetsExtrinsic(api, request), { recipient: null, amount: fee, fee, kind: 'withdraw', request: 'digital' });
     // The result is already known here: a failed lookup of the block number must not hide it from the site.
     const blockNumber = outcome.blockHash
       ? await api.rpc.chain.getHeader(outcome.blockHash).then((header) => header.number.toNumber()).catch(() => undefined)

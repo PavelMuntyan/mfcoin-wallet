@@ -4,25 +4,25 @@ import type { RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
-import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, TransferStatus } from '../shared/chain';
+import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CommunityAsset, HistoryDirection, RefusedCheck, TransferStatus } from '../shared/chain';
 import { getAccountById } from './accounts';
-import { getApi, getBalance, openFreshApi, signingOptions } from './chain';
+import { endpointOf, getApi, getBalance, markUnreadable, openFreshApi, openSecondApi, signingOptions } from './chain';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
-import { awaitsReconciliation, reconciliationExpired, reconciliationScanUntil } from './reconcile';
+import { awaitsReconciliation } from './reconcile';
+import { lifetime, lookUp } from './lookup';
 import { normalizeAssetHistory } from './asset-history';
 import { assertCanClearMetadata, assertCanLockMint, assertDecimalsShown, assertPreviewMatches } from './asset-confirmation';
 import { assertProjectLinks } from '../shared/text';
 import { ADDRESS_HRP, assertWalletNetwork, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
-import { submissionFailure } from './submission';
-import { findInBlock, readFinalBlock, submissionOutcome } from './settlement';
+import { submissionFailure, submissionGivenUp } from './submission';
+import { readFinalBlock, submissionOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 
 const EXPLORER_URL = process.env.MFCOIN_EXPLORER_URL || 'https://mf.life/api/explorer';
 const HISTORY_KEY = networkStorageKey('mfcoin.assets.history.v1');
-const MORTALITY_BLOCKS = 64;
 const FINALITY_TIMEOUT_MS = Number(process.env.MFCOIN_FINALITY_TIMEOUT_MS || 90_000);
 const MAX_U128 = (1n << 128n) - 1n;
 let reconciling = false;
@@ -45,20 +45,38 @@ function storageSet(values: Record<string, unknown>): Promise<void> {
   });
 }
 
-async function readHistory(): Promise<AssetHistoryEntry[]> {
+export async function readAssetHistory(): Promise<AssetHistoryEntry[]> {
   const history = (await storageGet<AssetHistoryEntry[]>(HISTORY_KEY)) || [];
   return normalizeAssetHistory(history);
 }
+const readHistory = readAssetHistory;
+
+// One change at a time: a check of the blocks and an operation may both be writing.
+let writing: Promise<unknown> = Promise.resolve();
+function changeHistory(change: (history: AssetHistoryEntry[]) => AssetHistoryEntry[] | undefined): Promise<void> {
+  const next = writing.then(async () => {
+    const history = change(await readHistory());
+    if (history) await storageSet({ [HISTORY_KEY]: history });
+  });
+  writing = next.catch(() => undefined);
+  return next;
+}
 
 async function upsertHistory(entry: AssetHistoryEntry): Promise<void> {
-  const history = await readHistory();
-  const index = history.findIndex((candidate) => candidate.id === entry.id);
-  if (index >= 0 && history[index]!.status !== 'pending' && entry.status === 'pending'
-    && history[index]!.stage === entry.stage && history[index]!.hash === entry.hash) return;
-  if (index >= 0) history[index] = entry;
-  else history.unshift(entry);
-  history.sort((a, b) => b.timestamp - a.timestamp);
-  await storageSet({ [HISTORY_KEY]: history.slice(0, 100) });
+  await changeHistory((history) => {
+    const index = history.findIndex((candidate) => candidate.id === entry.id);
+    if (index >= 0 && history[index]!.status !== 'pending' && entry.status === 'pending'
+      && history[index]!.stage === entry.stage && history[index]!.hash === entry.hash) return undefined;
+    if (index >= 0) history[index] = entry;
+    else history.unshift(entry);
+    history.sort((a, b) => b.timestamp - a.timestamp);
+    return history.slice(0, 100);
+  });
+}
+
+/** Changes an entry as it is stored now, unless it was settled or went on to its next transaction meanwhile. */
+export async function patchAssetHistory(hash: string, status: AssetHistoryEntry['status'], patch: (entry: AssetHistoryEntry) => Partial<AssetHistoryEntry>): Promise<void> {
+  await changeHistory((history) => history.map((entry) => entry.hash === hash && entry.status === status ? { ...entry, ...patch(entry) } : entry));
 }
 
 function parseAssetId(value: string | undefined): number {
@@ -289,6 +307,7 @@ interface StageOutcome {
   blockNumber?: number;
   fee: string;
   error?: string;
+  refused?: RefusedCheck;
 }
 
 async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
@@ -307,7 +326,7 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
     const timeout = setTimeout(() => finish({ status: 'pending', blockHash: null, fee: estimatedFee.toString() }), FINALITY_TIMEOUT_MS);
     void extrinsic.send((submission: any) => {
       if (submission.isError) {
-        finish({ status: 'dropped', blockHash: null, fee: estimatedFee.toString(), error: `Transaction submission failed: ${submission.status.type}` });
+        finish({ ...submissionGivenUp(submission.status.type, endpointOf(api)), blockHash: null, fee: estimatedFee.toString() });
         return;
       }
       if (!submission.isFinalized) return;
@@ -322,7 +341,7 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
     }).then((stop: () => void) => {
       unsubscribe = stop;
       if (settled) stop();
-    }).catch((error: unknown) => finish({ ...submissionFailure(error), blockHash: null, fee: estimatedFee.toString() }));
+    }).catch((error: unknown) => finish({ ...submissionFailure(error, endpointOf(api)), blockHash: null, fee: estimatedFee.toString() }));
   });
   if (unreadBlock) {
     const read = await readFinalBlock(openFreshApi, unreadBlock, entry.hash).catch(() => undefined);
@@ -332,7 +351,9 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
   let blockNumber: number | undefined;
   if (outcome.blockHash) blockNumber = (await api.rpc.chain.getHeader(outcome.blockHash)).number.toNumber();
   // Still unread: the entry keeps the block, stays pending and is read again by reconcilePending.
-  const finalEntry = { ...entry, ...outcome, blockHash: outcome.blockHash ?? unreadBlock ?? null, fee, blockNumber, lastCheckedNumber: blockNumber ?? entry.lastCheckedNumber };
+  // A finalized first step is not the operation: the entry is finalized only by the second one, even if that is never signed.
+  const status = entry.preparatory && outcome.status === 'finalized' ? 'dropped' : outcome.status;
+  const finalEntry = { ...entry, ...outcome, status, blockHash: outcome.blockHash ?? unreadBlock ?? null, fee, blockNumber, lastCheckedNumber: blockNumber ?? entry.lastCheckedNumber };
   await upsertHistory(finalEntry);
   return { ...outcome, fee, blockNumber };
 }
@@ -347,8 +368,8 @@ async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']
     hash: signed.hash.toHex(),
     createHash: entry.operation === 'create' && entry.stage === 'create' ? signed.hash.toHex() : entry.createHash,
     status: 'pending' as const,
-    expiresAfter: signingNumber + MORTALITY_BLOCKS,
-    lastCheckedNumber: signingNumber - 1
+    refused: undefined,
+    ...lifetime(signed, signingNumber)
   };
   return sendStage(api, signed, stageEntry, estimatedFee, previousFee);
 }
@@ -524,49 +545,45 @@ export async function submitPendingMetadata(accountId: string, historyId: string
 }
 
 async function reconcileEntry(api: ApiPromise, entry: AssetHistoryEntry): Promise<void> {
-  const settle = async (blockHash: string) => {
-    const read = await readFinalBlock(openFreshApi, blockHash, entry.hash);
-    const combinedFee = (BigInt(entry.previousFee || '0') + BigInt(read.fee || entry.fee)).toString();
-    // A finalized first transaction is not the whole operation: a created asset still needs its metadata, and after
-    // opening the recipient's balance the transfer itself was never sent.
-    const status: AssetHistoryEntry['status'] = read.status === 'failed' ? 'failed'
-      : entry.preparatory ? 'dropped'
-        : entry.operation === 'create' && entry.stage === 'create' ? 'metadataRequired' : 'finalized';
-    await upsertHistory({ ...entry, blockHash, blockNumber: read.blockNumber, status, fee: combinedFee, error: read.error, lastCheckedNumber: read.blockNumber });
-  };
-  // Known to be in this final block; only its result is still to be read.
-  if (entry.status === 'pending' && entry.blockHash) return settle(entry.blockHash);
-  const finalizedHash = await api.rpc.chain.getFinalizedHead();
-  const finalizedHeader = await api.rpc.chain.getHeader(finalizedHash);
-  const finalizedNumber = finalizedHeader.number.toNumber();
-  let checked = entry.lastCheckedNumber ?? 0;
-  const scanUntil = reconciliationScanUntil(finalizedNumber, entry.expiresAfter);
-  for (let number = checked + 1; number <= scanUntil; number += 1) {
-    const blockHash = (await api.rpc.chain.getBlockHash(number)).toHex();
-    if ((await findInBlock(api, blockHash, entry.hash)).index >= 0) return settle(blockHash);
-    checked = number;
-    if (checked % 8 === 0) await upsertHistory({ ...entry, lastCheckedNumber: checked });
+  const patch = (change: (current: AssetHistoryEntry) => Partial<AssetHistoryEntry>) => patchAssetHistory(entry.hash, entry.status, change);
+  const result = await lookUp(api, entry, { fresh: openFreshApi, second: openSecondApi }, (lastCheckedNumber) => patch(() => ({ lastCheckedNumber })));
+  if (result.state === 'missing') {
+    await patch(({ refused, stage, previousFee, fee }) => ({
+      // The asset exists; its metadata can be signed again.
+      ...(stage === 'metadata' ? { status: 'metadataRequired', fee: previousFee || fee } : { status: 'dropped' }),
+      ...(refused ? { refused: { ...refused, state: 'notIncluded' } } : {})
+    }));
+  } else if (result.state === 'read') {
+    const { read } = result;
+    const failed = read.status === 'failed';
+    await patch((current) => ({
+      blockHash: read.blockHash,
+      blockNumber: read.blockNumber,
+      // A finalized first transaction is not the whole operation: a created asset still needs its metadata, and after
+      // opening the recipient's balance the transfer itself was never sent.
+      status: failed ? 'failed' : current.preparatory ? 'dropped' : current.operation === 'create' && current.stage === 'create' ? 'metadataRequired' : 'finalized',
+      fee: (BigInt(current.previousFee || '0') + BigInt(read.fee || current.fee)).toString(),
+      error: read.error,
+      lastCheckedNumber: read.blockNumber,
+      ...(current.refused ? { refused: { ...current.refused, state: failed ? 'failed' : current.preparatory ? 'notSent' : 'included' } } : {})
+    }));
   }
-  const status = reconciliationExpired(finalizedNumber, entry.expiresAfter) ? 'dropped' : entry.status;
-  await upsertHistory({ ...entry, status, lastCheckedNumber: checked });
 }
 
-async function reconcilePending(): Promise<void> {
+export async function reconcilePendingAssets(): Promise<void> {
   if (reconciling) return;
-  const pending = awaitsReconciliation(await readHistory()).filter((entry) => !isAccountActive(entry.walletId || entry.accountId));
-  if (!pending.length) return;
   reconciling = true;
+  let pending: AssetHistoryEntry[] = [];
   try {
+    pending = awaitsReconciliation(await readHistory()).filter((entry) => !isAccountActive(entry.walletId || entry.accountId));
+    if (!pending.length) return;
     const api = await getApi();
     for (const entry of pending) {
-      try {
-        await reconcileEntry(api, entry);
-      } catch (error) {
-        if (entry.status === 'pending') await upsertHistory({ ...entry, error: error instanceof Error ? error.message : 'Pending reconciliation is temporarily unavailable' });
-      }
+      await reconcileEntry(api, entry).then(() => markUnreadable(entry.hash, false), () => markUnreadable(entry.hash, true));
     }
   } catch {
     // RPC unavailable: retry on the next 15-second tick instead of raising an unhandled rejection.
+    for (const entry of pending) markUnreadable(entry.hash, true);
   } finally {
     reconciling = false;
   }
@@ -612,7 +629,7 @@ function mapExplorerEvent(event: any, accountId: string): AssetHistoryEntry {
 }
 
 export async function getAssetHistory(accountId: string, direction?: HistoryDirection, cursor?: string): Promise<AssetHistoryPage> {
-  void reconcilePending();
+  void reconcilePendingAssets();
   const local = (await readHistory()).filter((entry) => entry.accountId === accountId);
   const params = new URLSearchParams({ limit: '30' });
   if (direction && cursor) params.set(direction, cursor);
@@ -635,7 +652,7 @@ export async function getAssetHistory(accountId: string, direction?: HistoryDire
 }
 
 export async function deleteAssetHistoryForAccount(accountId: string): Promise<void> {
-  await storageSet({ [HISTORY_KEY]: (await readHistory()).filter((entry) => entry.accountId !== accountId) });
+  await changeHistory((history) => history.filter((entry) => entry.accountId !== accountId));
 }
 
-setInterval(() => { void reconcilePending(); }, 15_000);
+setInterval(() => { void reconcilePendingAssets(); }, 15_000);

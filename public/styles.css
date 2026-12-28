@@ -546,3 +546,25 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .da-content a.secondary-button { text-align: center; text-decoration: none; }
 .chain-panel .da-note, .wallet-shell .da-content > p.form-error, .da-content .pagination-controls { padding: 0; margin: 0; }
 .wallet-shell .da-content > p.form-error { padding: 10px 12px; }
+/* A refused transaction: checking the blocks, then the result until it is closed */
+.chain-panel summary .badge { margin-left: auto; }
+.tx-check { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 11px; color: var(--text); background: var(--panel-soft); font-size: 13px; line-height: 1.5; text-align: left; }
+.send-panel > .tx-check { margin: 0 16px 16px; }
+.wallet-shell .tx-check p { margin: 0; overflow-wrap: anywhere; }
+.tx-check-title { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 750; }
+.tx-check .tx-check-small { color: var(--muted); font-size: 12px; }
+.tx-check.is-failed { border-color: var(--danger); background: var(--danger-soft); }
+.tx-check.is-failed .tx-check-title { color: var(--danger); }
+.tx-check.is-done { border-color: var(--accent); background: var(--accent-soft); }
+.tx-check.is-done .tx-check-title { color: var(--accent); }
+.tx-check-mark { flex: 0 0 18px; height: 18px; border-radius: 50%; font-size: 12px; font-weight: 900; line-height: 18px; text-align: center; }
+.is-failed .tx-check-mark { color: var(--bg); background: var(--danger); }
+.is-done .tx-check-mark { color: var(--accent-contrast); background: var(--accent); }
+.tx-check-bar { height: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.tx-check-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.tx-check-time { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tx-check-time span { color: var(--muted); }
+.tx-check .secondary-button { justify-self: start; width: auto; padding: 9px 16px; font-size: 13px; }
+.tx-check .transaction-link { font-size: 12px; }
+.tx-check .transaction-spinner { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; border-width: 2px; }
+.dapp-confirmation > .tx-check + .primary-button { width: 100%; margin-top: 16px; }
