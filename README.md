@@ -1,6 +1,6 @@
 # MFCoin Wallet
 
-A lightweight, English-only, non-custodial browser wallet for the MFCoin community. The trusted core supports MFChain and a narrowly restricted MF Tokens provider, not unrelated chains or arbitrary dApps.
+A lightweight, English-only, non-custodial browser wallet for the MFCoin community. The trusted core signs only for MFChain and for a narrowly restricted MF Tokens provider, not for other chains or arbitrary dApps. Other networks are view only.
 
 ## Security boundaries
 
@@ -32,6 +32,8 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Asset operations revalidate the account, network, public key, genesis, issuer or balance and a user-approved fee cap in the background. Pending operations are bounded by their mortal expiry and never rebroadcast automatically.
 - The MF Tokens provider supports create (with metadata in the same approval), mint, transfer, burn, freeze, unfreeze, turning additional mint off and clearing the token details. The last two are not permanent: the asset owner keeps the right to appoint an issuer and to set the details again. Token logo, website and X fields are not available on Main Net (runtime 125 has no asset-metadata pallet for them). Creation keeps its history ID so a retry cannot create a duplicate asset.
 - Digital Assets records requested by mf.life pages: see [Digital Assets provider methods](#digital-assets-provider-methods).
+- Other networks, view only: addresses of the account's own seed phrase and native balances on 18 networks (Bitcoin, Litecoin, Dogecoin, six EVM chains, Solana, Cosmos, Tron, TON, NEAR, Aptos, Sui, Hedera, Polkadot). Addresses are derived on the device. Balances are off until the user allows them, because third-party public services then see the IP address and the addresses asked. `npm run test:multichain-live` checks these services.
+- Android app: a view-only list of the Digital Assets recorded by the address.
 - Settings with password-gated seed/private-key export, timed reveal, clipboard copy and account deletion.
 - One-click copying of the public 32-byte AccountId (Hex) for mining, alongside the canonical receive address and without exposing account secrets.
 - MF Life visual language, dark theme by default and a light-theme toggle.
@@ -40,7 +42,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 ## Deliberately deferred
 
 - Arbitrary dApp connections and arbitrary external signing.
-- EVM, TON, Cardano, Bitcoin and unrelated chains.
+- Sending on other networks (Bitcoin, EVM chains, TON and others). Their addresses and native balances are view only.
 - Swaps until a reviewed protocol or pallet exists.
 - Hardware wallets, proxies and advanced multisig workflows.
 
