@@ -270,13 +270,27 @@ export async function getBalances(accountIds: string[]): Promise<Record<string, 
   return Object.fromEntries(ids.map((id, index) => [id, spendableBalance(accounts[index]!).toString()]));
 }
 
+const ZERO_ACCOUNT = `0x${'00'.repeat(32)}`;
+
+/**
+ * The first payment to an account without MFC must reach the existential deposit: below it the chain
+ * refuses the transfer and still takes the fee. Same rule as in Multisend.
+ */
+export function assertRecipientCanReceive(recipient: AccountInfo, amount: bigint, existentialDeposit: bigint): void {
+  const held = BigInt(recipient.data.free.toString()) + BigInt(recipient.data.reserved.toString());
+  if (held === 0n && amount < existentialDeposit) throw new Error(`A new account needs at least ${formatMfc(existentialDeposit)} MFC`);
+}
+
 async function createPreview(sender: string, recipient: string, amount: string): Promise<TransferPreview> {
   const decodedRecipient = decodeAddress(recipient);
   if (decodedRecipient.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);
+  // Nobody holds the key of the all-zero account: MFC sent there is lost for good.
+  if (decodedRecipient.accountId.toLowerCase() === ZERO_ACCOUNT) throw new Error('This is the zero (burn) address. MFC sent there is lost for good');
   const amountBase = parseMfcAmount(amount);
   const api = await getApi();
-  const [account, extrinsic] = await Promise.all([
+  const [account, recipientAccount, extrinsic] = await Promise.all([
     api.query.system!.account!(sender) as Promise<AccountInfo>,
+    api.query.system!.account!(decodedRecipient.accountId) as Promise<AccountInfo>,
     api.tx.balances!.transferKeepAlive!(decodedRecipient.accountId, amountBase)
   ]);
   const dispatchInfo = await extrinsic.paymentInfo(sender) as RuntimeDispatchInfo;
@@ -289,6 +303,7 @@ async function createPreview(sender: string, recipient: string, amount: string):
   if (remaining < existentialDeposit) {
     throw new Error(`Insufficient balance for amount, fee and the ${formatMfc(existentialDeposit)} MFC existential deposit`);
   }
+  assertRecipientCanReceive(recipientAccount, amountBase, existentialDeposit);
 
   return {
     recipient: decodedRecipient.accountId,

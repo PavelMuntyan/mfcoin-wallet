@@ -71,6 +71,10 @@ test('project links with invisible characters or spaces are refused, not altered
     assert.throws(() => text.assertProjectLinks('', `@mf${char}`), /X handle must not contain/);
   }
   assert.throws(() => text.assertProjectLinks('http://mf.life', ''), /must start with https:\/\//);
+  for (const url of ['https://mf.life@other.example', 'https://mf.life:x@other.example/a', 'https://@other.example', 'https://', 'https://[']) {
+    assert.throws(() => text.assertProjectLinks(url, ''), /plain https:\/\/ address/, url);
+  }
+  assert.doesNotThrow(() => text.assertProjectLinks('https://mf.life/@team?a=b@c', ''));
   assert.throws(() => text.assertProjectLinks('', 'mfcoin'), /must start with @/);
   assert.throws(() => text.assertProjectLinks('', '@'), /must start with @/);
   assert.throws(() => text.assertProjectLinks(`https://${'a'.repeat(250)}`, ''), /too long/);

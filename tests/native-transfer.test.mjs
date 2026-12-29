@@ -55,3 +55,20 @@ test('a fee answer for fields that were edited meanwhile is not shown', () => {
   assert.ok(panel.includes('editForm(() => setRecipient(value))') && panel.includes('editForm(() => setAmount(value))'));
   assert.ok(panel.includes('confirmedPreview: preview, password }'));
 });
+
+test('native transfer refuses the zero address and a first payment the chain would refuse', async () => {
+  const require = createRequire(import.meta.url);
+  globalThis.chrome = { runtime: {}, storage: { local: { get: (_key, done) => done({}), set: (_values, done) => done() } } };
+  const chain = require(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
+  const { encodeAddress } = require(`${process.env.MFC_TEST_BUILD}/dapp-test-api.cjs`);
+  // Refused before any connection is opened.
+  await assert.rejects(chain.previewTransfer('sender', encodeAddress('tmfcx', `0x${'00'.repeat(32)}`), '1'), /zero \(burn\) address/);
+  const account = (free, reserved = 0n) => ({ data: { free, reserved } });
+  const deposit = 1_000_000_000n;
+  assert.throws(() => chain.assertRecipientCanReceive(account(0n), deposit - 1n, deposit), /A new account needs at least 0\.001 MFC/);
+  assert.doesNotThrow(() => chain.assertRecipientCanReceive(account(0n), deposit, deposit));
+  assert.doesNotThrow(() => chain.assertRecipientCanReceive(account(deposit), 1n, deposit));
+  assert.doesNotThrow(() => chain.assertRecipientCanReceive(account(0n, deposit), 1n, deposit));
+  // The rule is part of the preview, which is also made again right before signing.
+  assert.ok(/async function createPreview[\s\S]*?assertRecipientCanReceive\(recipientAccount, amountBase, existentialDeposit\);[\s\S]*?\n}/.test(background));
+});

@@ -25,6 +25,16 @@ export function hasInvisibleText(value: string): boolean {
   return NOT_VISIBLE.test(value);
 }
 
+/** «https://mf.life@other.example» opens other.example: no name or password before the host (same rule as mf.life/tokens). */
+function isPlainHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !/^https:\/\/[^/?#\\]*@/i.test(value);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Project website and X handle are written on chain as given, so they are refused rather than
  * cleaned: what the user reviews must be exactly what is signed. Neither a URL nor an X handle
@@ -35,5 +45,6 @@ export function assertProjectLinks(website: string, xHandle: string): void {
   if (xHandle && (xHandle.length < 2 || !xHandle.startsWith('@'))) throw new Error('X handle must start with @');
   if (hasInvisibleText(website)) throw new Error('Project website must not contain spaces, line breaks or invisible characters');
   if (hasInvisibleText(xHandle)) throw new Error('X handle must not contain spaces, line breaks or invisible characters');
+  if (website && !isPlainHttpsUrl(website)) throw new Error('Project website must be a plain https:// address without a user name or password');
   if (new TextEncoder().encode(website).length > 256 || new TextEncoder().encode(xHandle).length > 64) throw new Error('Project link is too long');
 }
