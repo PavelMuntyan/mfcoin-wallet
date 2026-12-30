@@ -69,3 +69,11 @@ test('native transfer refuses a first payment the chain would refuse', async () 
   // The rule is part of the preview, which is also made again right before signing.
   assert.ok(/async function createPreview[\s\S]*?assertRecipientCanReceive\(recipientAccount, amountBase, existentialDeposit\);[\s\S]*?\n}/.test(background));
 });
+
+test('a payment that ends after the form stopped waiting: «waiting for finalization» goes, a dropped payment is said in the form', () => {
+  const effect = panel.slice(panel.indexOf('// «Waiting for finalization» ends'), panel.indexOf('// A payment that no block has comes back'));
+  assert.match(effect, /if \(!resultHistoryStatus \|\| resultHistoryStatus === 'pending'\) return;\n    setNotice\(''\);/);
+  assert.match(effect, /=== 'finalized'\) setError\(''\);/);
+  assert.match(effect, /=== 'dropped'\) setError\('Transaction expired or was dropped\. Review it before trying again\.'\);/);
+  assert.match(effect, /\}, \[resultHistoryStatus\]\);/);
+});

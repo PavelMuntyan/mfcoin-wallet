@@ -106,6 +106,14 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     void loadBalance();
   }, [checkStates]);
 
+  // «Waiting for finalization» ends with the waiting, also when the answer comes later from the history.
+  useEffect(() => {
+    if (!resultHistoryStatus || resultHistoryStatus === 'pending') return;
+    setNotice('');
+    if (resultHistoryStatus === 'finalized') setError('');
+    if (resultHistoryStatus === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
+  }, [resultHistoryStatus]);
+
   // A payment that no block has comes back to the form once; it is reviewed and signed again.
   useEffect(() => {
     const [last] = sendChecks;
