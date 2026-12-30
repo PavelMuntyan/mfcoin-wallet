@@ -14,8 +14,6 @@ import assert from 'node:assert/strict';
 //  [TWC-COIN] same commit, tests/common/CoinAddressDerivationTests.cpp: private key 0x4646…46 → address per coin
 //  [HARDHAT] Hardhat Network default accounts: «test test test test test test test test test test test junk»,
 //           account #0 at m/44'/60'/0'/0/0 (hardhat.org docs, «Hardhat Network reference / accounts»)
-//  [HIERO] hiero-ledger/hiero-sdk-js test/unit/Mnemonic.js (bc4bc7e836f96a1bc097365e06c97586d733be40),
-//           MNEMONIC_12_WORD_STRING, toStandardEd25519PrivateKey("", 0) = m/44'/3030'/0'/0'/0'
 //  [SUBKEY] paritytech/polkadot-sdk substrate/bin/utils/subkey/README.md (e7a14dc004d2ad9e4be2faea85d134503c3b04cf):
 //           «hotel forest jar hover kite …» sr25519 public key; `subkey vanity --network polkadot` 1bob… address
 
@@ -52,8 +50,6 @@ test('[TWC-SWIFT] shoot island… → every chain at the popular-wallet default 
   assert.equal(addresses.near.address, '0c91f6106ff835c0195d5388565a2d69e25038a7e23d26198f85caf6594117ec');
   assert.equal(addresses.aptos.address, '0x07968dab936c1bad187c60ce4082f307d030d780e91e694ae03aef16aba73f30');
   assert.equal(addresses.sui.address, '0xada112cfb90b44ba889cc5d39ac2bf46281e4a91f7919c693bcd9b8323e81ed2');
-  // Hedera is not compared here: Trust Wallet uses m/44'/3030'/0'/0'/0 (last index not hardened), while the
-  // Hedera SDK, HashPack and this wallet use m/44'/3030'/0'/0'/0' — see the [HIERO] test.
   // Trust Wallet's Solana default is m/44'/501'/0'; we show it as the «also check» address.
   assert.equal(addresses.solana.alternates[0].address, '2bUBiBNZyD29gP1oV6de7nxowMLoDBtopMMTGgMvjG5m');
 });
@@ -82,16 +78,6 @@ test('[TWC-TON] stuff diamond… → TON v4R2 at m/44\'/607\'/0\'', async () => 
 test('[HARDHAT] test…junk → EVM m/44\'/60\'/0\'/0/0 (MetaMask path)', async () => {
   const addresses = byChain(await derive.deriveAddresses('test test test test test test test test test test test junk', ANY_ACCOUNT));
   assert.equal(addresses.ethereum.address, '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266');
-});
-
-test('[HIERO] finish furnace… → Hedera ed25519 m/44\'/3030\'/0\'/0\'/0\' (Hedera SDK standard)', async () => {
-  const addresses = byChain(await derive.deriveAddresses('finish furnace tomorrow wine mass goose festival air palm easy region guilt', ANY_ACCOUNT));
-  assert.equal(addresses.hedera.address, '2d047ff02a2091f860633f849ea2024b23e7803cfd628c9bdd635010cbd782d3');
-  assert.equal(addresses.hedera.forms.alias, '0.0.302a300506032b65700321002d047ff02a2091f860633f849ea2024b23e7803cfd628c9bdd635010cbd782d3');
-  const { mnemonicToSeedSync } = await import('@scure/bip39');
-  const key = derive.slip10Ed25519(mnemonicToSeedSync('finish furnace tomorrow wine mass goose festival air palm easy region guilt'), "m/44'/3030'/0'/0'/0'");
-  assert.equal(Buffer.from(key.privateKey).toString('hex'), '020487611f3167a68482b0f4aacdeb02cc30c52e53852af7b73779f67eeca3c5');
-  assert.equal(Buffer.from(key.chainCode).toString('hex'), '48c89d67e9920e443f09d2b14525213ff83b245c8b98d63747ea0801e6d0ff3f');
 });
 
 test('[SLIP10] ed25519 test vector 1', () => {
@@ -124,7 +110,6 @@ test('[TWC-COIN] private key 0x4646…46 → address encodings per chain', () =>
   assert.equal(derive.tonV4R2Address(ed).nonBounceable, 'UQAoYT8nMLfeNh6h0uIoK_wLm9JkvxiGxJDr6GRXJGu2Zked');
   assert.equal(derive.aptosAddress(ed), '0xce2fd04ac9efa74f17595e5785e847a2399d7e637f5e8179244f76191f653276');
   assert.equal(derive.suiAddress(ed), '0x870deb25d5c0a4d7250d52d5cd58dacca2d51eb2a120a979b13384cd52e21e1b');
-  assert.equal(derive.hederaAlias(ed), '0.0.302a300506032b6570032100ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148');
 });
 
 test('[SUBKEY] Polkadot: the MFC sr25519 key (no path) in SS58 format 0', async () => {
@@ -150,7 +135,7 @@ test('only a plain English BIP-39 phrase is accepted; derivation suffixes are re
 
 test('derived output has public data only', async () => {
   const addresses = await derive.deriveAddresses(ABANDON, ANY_ACCOUNT);
-  assert.equal(addresses.length, 18);
+  assert.equal(addresses.length, 17);
   const text = JSON.stringify(addresses);
   assert.ok(!/abandon/.test(text));
   for (const entry of addresses) assert.deepEqual(Object.keys(entry).filter((key) => /priv|secret|seed|mnemonic/i.test(key)), []);

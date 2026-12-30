@@ -33,8 +33,7 @@ export const PATHS = {
   ton: "m/44'/607'/0'",
   near: "m/44'/397'/0'",
   aptos: "m/44'/637'/0'/0'/0'",
-  sui: "m/44'/784'/0'/0'/0'",
-  hedera: "m/44'/3030'/0'/0'/0'"
+  sui: "m/44'/784'/0'/0'/0'"
 } as const;
 
 const EVM_CHAINS: ExternalChain[] = ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base', 'avalanche'];
@@ -144,8 +143,6 @@ export const nearImplicitAccount = (publicKey: Uint8Array): string => hex(public
 /** Single-key ed25519 authentication key (scheme 0x00); equal to the address unless the key was rotated. */
 export const aptosAddress = (publicKey: Uint8Array): string => `0x${hex(sha3_256(concat(publicKey, Uint8Array.of(0x00))))}`;
 export const suiAddress = (publicKey: Uint8Array): string => `0x${hex(blake2b(concat(Uint8Array.of(0x00), publicKey), { dkLen: 32 }))}`;
-/** Hedera has no address derived from the key: it is the key; `0.0.<DER>` is the alias form. */
-export const hederaAlias = (publicKey: Uint8Array): string => `0.0.302a300506032b6570032100${hex(publicKey)}`;
 
 // ---------- TON wallet v4R2 ----------
 
@@ -221,7 +218,6 @@ export async function deriveAddresses(phrase: string, mfcAccountId: string): Pro
     const near = ed25519PublicKey(seed, PATHS.near);
     const aptos = ed25519PublicKey(seed, PATHS.aptos);
     const sui = ed25519PublicKey(seed, PATHS.sui);
-    const hedera = ed25519PublicKey(seed, PATHS.hedera);
     return [
       {
         chain: 'bitcoin', address: segwitAddress('bc', btc), path: PATHS.bitcoin, curve: 'secp256k1',
@@ -240,7 +236,6 @@ export async function deriveAddresses(phrase: string, mfcAccountId: string): Pro
       { chain: 'near', address: nearImplicitAccount(near), path: PATHS.near, curve: 'ed25519' },
       { chain: 'aptos', address: aptosAddress(aptos), path: PATHS.aptos, curve: 'ed25519' },
       { chain: 'sui', address: suiAddress(sui), path: PATHS.sui, curve: 'ed25519' },
-      { chain: 'hedera', address: hex(hedera), path: PATHS.hedera, curve: 'ed25519', forms: { alias: hederaAlias(hedera) } },
       { chain: 'polkadot', address: polkadotAddress(mfcAccountId), path: 'sr25519 (no path), same key as the MFC account', curve: 'sr25519' }
     ];
   } finally {

@@ -30,7 +30,6 @@ const ADDRESSES = {
   near: '0c91f6106ff835c0195d5388565a2d69e25038a7e23d26198f85caf6594117ec',
   aptos: '0x07968dab936c1bad187c60ce4082f307d030d780e91e694ae03aef16aba73f30',
   sui: '0xada112cfb90b44ba889cc5d39ac2bf46281e4a91f7919c693bcd9b8323e81ed2',
-  hedera: '2d047ff02a2091f860633f849ea2024b23e7803cfd628c9bdd635010cbd782d3',
   polkadot: '1bobYxBPjZWRPbVo35aSwci1u5Zmq8P6J2jpa4kkudBZMqE'
 };
 

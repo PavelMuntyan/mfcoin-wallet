@@ -19,7 +19,6 @@ export interface Endpoint {
 export interface ParsedBalance {
   amount: bigint;
   pending?: bigint;
-  accountIds?: string[];
   details?: Record<string, bigint>;
 }
 
@@ -76,7 +75,7 @@ function rpcResult(batch: unknown, id: number): unknown {
 
 // ---------- parsers (pure; tested with recorded responses) ----------
 
-type Parser = (text: string, endpoint: Endpoint, address: string) => ParsedBalance;
+type Parser = (text: string, endpoint: Endpoint) => ParsedBalance;
 
 export const parsers: Record<string, Parser> = {
   esplora(text) {
@@ -144,19 +143,6 @@ export const parsers: Record<string, Parser> = {
     const total = body.data.address?.balance?.totalBalance;
     return { amount: total === undefined || total === null ? 0n : unsigned(total, 'balance') };
   },
-  hederaMirror(text, _endpoint, address) {
-    const body = parseJsonLossless(text);
-    if (!Array.isArray(body.accounts)) throw new Error('Endpoint error');
-    const live = body.accounts.filter((account: any) => account.deleted !== true);
-    const accountIds = live.map((account: any) => {
-      // The account must be held by the key we asked for; anything else is a wrong answer, not our account.
-      if (account.key?._type !== 'ED25519' || typeof account.key.key !== 'string' || account.key.key.toLowerCase() !== address.toLowerCase()) throw new Error('Account of another key');
-      if (typeof account.account !== 'string' || !/^\d+\.\d+\.\d+$/.test(account.account)) throw new Error('Unexpected account id');
-      return account.account as string;
-    });
-    const amount = live.reduce((sum: bigint, account: any) => sum + unsigned(account.balance?.balance, 'balance'), 0n);
-    return { amount, accountIds };
-  },
   substrate(text, endpoint) {
     const batch = parseJsonLossless(text);
     if (rpcResult(batch, 1) !== endpoint.genesis) throw new Error('Endpoint serves another chain');
@@ -190,7 +176,6 @@ const ADDRESS_PATTERNS: Record<ExternalChain, RegExp> = {
   near: /^[0-9a-f]{64}$/,
   aptos: /^0x[0-9a-f]{64}$/,
   sui: /^0x[0-9a-f]{64}$/,
-  hedera: /^[0-9a-f]{64}$/,
   polkadot: new RegExp(`^1${BASE58}{44,47}$`)
 };
 
@@ -236,7 +221,6 @@ export function buildRequest(endpoint: Endpoint, address: string): Request {
       url: endpoint.url,
       body: { query: 'query($a: SuiAddress!) { chainIdentifier address(address: $a) { balance(coinType: "0x2::sui::SUI") { totalBalance } } }', variables: { a: address } }
     };
-    case 'hederaMirror': return { url: `${endpoint.url}/accounts?account.publickey=${path}&balance=true&limit=25&order=asc` };
     case 'substrate': return { url: endpoint.url, body: [rpc(1, 'chain_getBlockHash', [0]), rpc(2, 'state_getStorage', [systemAccountKey(address)])] };
     default: throw new Error(`Unknown endpoint kind ${endpoint.kind}`);
   }
@@ -306,7 +290,7 @@ export async function fetchNativeBalance(chain: ExternalChain, address: string, 
       const text = await request(endpoint, address, deps);
       const parse = parsers[endpoint.kind];
       if (!parse) throw new Error('No parser');
-      const parsed = parse(text, endpoint, address);
+      const parsed = parse(text, endpoint);
       const balance: NativeBalance = {
         chain,
         address,
@@ -316,7 +300,6 @@ export async function fetchNativeBalance(chain: ExternalChain, address: string, 
         source: new URL(endpoint.url).origin,
         fetchedAt: deps.now(),
         ...(parsed.pending === undefined ? {} : { pending: parsed.pending.toString() }),
-        ...(parsed.accountIds === undefined ? {} : { accountIds: parsed.accountIds }),
         ...(parsed.details === undefined ? {} : { details: Object.fromEntries(Object.entries(parsed.details).map(([key, value]) => [key, value.toString()])) })
       };
       results.set(cacheKey, balance);

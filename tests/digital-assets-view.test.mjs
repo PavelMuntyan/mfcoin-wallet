@@ -79,8 +79,9 @@ test('a banned asset shows no picture and no text, even if the answer still carr
   assert.equal(view.assetSummary(entry), 'Image is hidden');
   assert.equal(parse({ state: 'pending', name: null, license: null, contentCid: null, previewUrl: null }).assets[0].state, 'pending');
   const [shown] = parse({}).assets;
-  assert.equal(view.assetSummary(shown), '5 tokens · CC BY 4.0');
-  assert.equal(view.assetSummary({ ...shown, quantity: 1 }), '1 token · CC BY 4.0');
+  assert.equal(view.assetSummary(shown), 'Quantity 5 · CC BY 4.0');
+  assert.equal(view.assetSummary({ ...shown, quantity: 1200 }), 'Quantity 1,200 · CC BY 4.0');
+  assert.equal(view.assetSummary({ ...shown, quantity: null }), 'CC BY 4.0');
   assert.equal(view.assetDate(new Date(2026, 11, 28, 7, 4).getTime(), true), '28 Dec 2026, 07:04');
 });
 

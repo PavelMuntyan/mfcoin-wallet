@@ -3,7 +3,7 @@ import { sendChainRequest } from './api';
 import type { PublicAccount } from '../shared/accounts';
 import type { DigitalAssetEntry, DigitalAssetList } from '../shared/digital-asset-list';
 import { EXPLORER_WEB_URL } from '../shared/network';
-import { assetDate, assetSummary, assetTitle, hasDigitalAssetsView, imageNote, shortId, tokenCount } from './digital-assets-view';
+import { assetDate, assetSummary, assetTitle, hasDigitalAssetsView, imageNote, quantityText, shortId } from './digital-assets-view';
 
 /** Android app only: the Digital Assets this address recorded. Nothing can be created or signed here. */
 export default function DigitalAssetsPanel({ account }: { account: PublicAccount }) {
@@ -85,7 +85,7 @@ function AssetDetail({ asset, onBack }: { asset: DigitalAssetEntry; onBack(): vo
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => { back.current?.focus(); }, []);
   const facts: [string, string, string?][] = [];
-  if (asset.state === 'ok') facts.push(['Tokens', tokenCount(asset.quantity)], ['Licence', asset.license], ...asset.attributes.map(({ name, value }): [string, string] => [name || '—', value || '—']));
+  if (asset.state === 'ok') facts.push(['Quantity', quantityText(asset.quantity)], ['Licence', asset.license], ...asset.attributes.map(({ name, value }): [string, string] => [name || '—', value || '—']));
   facts.push(['Recorded', assetDate(asset.timestamp, true)]);
   facts.push(asset.contentCid ? ['CID', shortId(asset.contentCid, 7, 5), asset.contentCid] : ['Metadata CID', shortId(asset.metadataCid, 7, 5), asset.metadataCid]);
   facts.push(['SHA-256', shortId(asset.contentSha256, 6, 4), asset.contentSha256]);

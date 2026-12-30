@@ -12,6 +12,7 @@ globalThis.localStorage = {
 const { installWebChrome } = require(`${process.env.MFC_TEST_BUILD}/chrome-shim.cjs`);
 installWebChrome();
 const api = require(`${process.env.MFC_TEST_BUILD}/multichain-test-api.cjs`);
+const view = require(`${process.env.MFC_TEST_BUILD}/multichain-view.cjs`);
 after(() => api.lockVault());
 
 const PHRASE = 'shoot island position soft burden budget tooth cruel issue economy destroy above';
@@ -54,7 +55,7 @@ test('only seed accounts get addresses; they match the vectors and are cached as
   }
   // From the cache, even after the vault locks.
   api.lockVault();
-  assert.equal((await api.getMultichainAddresses(seedId)).addresses.length, 18);
+  assert.equal((await api.getMultichainAddresses(seedId)).addresses.length, 17);
   await api.unlockVault('correct horse battery staple');
 });
 
@@ -76,6 +77,30 @@ test('balances: nothing goes out before the opt-in, and only derived addresses a
   await api.unlockVault('correct horse battery staple');
   await api.setBalancesOptIn(false);
   await assert.rejects(api.getNativeBalance('ton', ton), /turned off/);
+});
+
+// Upgrade from 0.7.33: the last version with Hedera, whose saved address list names it.
+test('upgrade: a saved list with a removed network loads without it, without the password, and is cleaned in storage', async () => {
+  const key = [...values.keys()].find((name) => name.includes('multichain.addresses'));
+  const saved = JSON.parse(values.get(key));
+  const current = saved[seedId].addresses;
+  const old = { chain: 'hedera', address: 'ab'.repeat(32), path: "m/44'/3030'/0'/0'/0'", curve: 'ed25519', forms: { alias: `0.0.302a300506032b6570032100${'ab'.repeat(32)}` } };
+  const other = { accountId: 'other', derivationVersion: 1, addresses: [old] };
+  values.set(key, JSON.stringify({ ...saved, [seedId]: { ...saved[seedId], addresses: [...current.slice(0, -1), old, ...current.slice(-1)] }, other }));
+  api.lockVault();
+  const result = await api.getMultichainAddresses(seedId);
+  assert.equal(result.supported, true);
+  assert.deepEqual(result.addresses, current);
+  const stored = JSON.parse(values.get(key));
+  assert.deepEqual(stored[seedId].addresses, current);
+  assert.deepEqual(stored.other, other, 'another account is cleaned when it is opened');
+  await api.unlockVault('correct horse battery staple');
+  await api.setBalancesOptIn(true);
+  const before = fetched.length;
+  await assert.rejects(api.getNativeBalance('hedera', old.address), /Unsupported chain/);
+  assert.equal(fetched.length, before);
+  await api.setBalancesOptIn(false);
+  assert.equal(view.effectiveView({ kind: 'seed' }, 'hedera'), 'mfc');
 });
 
 test('removing the cache forgets the addresses', async () => {

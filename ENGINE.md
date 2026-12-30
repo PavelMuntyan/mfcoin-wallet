@@ -1,6 +1,6 @@
 # Multi-chain view engine (phase 1: view only)
 
-The seed phrase of an MFC **seed** account also gives addresses on 18 other networks. The wallet shows
+The seed phrase of an MFC **seed** account also gives addresses on 17 other networks. The wallet shows
 those addresses and their native balances. It does not sign, send or import anything on those networks.
 This is the base for swaps later.
 
@@ -30,11 +30,10 @@ account removal).
   does not accept such phrases today (`mnemonicValidate` refuses them), so this only guards against that.
 - `ChainAddress` has these fields: `chain`, `address` (what to show and to query), `path`, `curve`, the
   optional `alternates[]` («also check» addresses: `label`, `path`, `address`) and the optional `forms`
-  (TON `raw`/`bounceable`, Hedera DER `alias`).
+  (TON `raw`/`bounceable`).
 - `NativeBalance` has these fields: `amount` is the exact integer in base units as a decimal string, plus
   `decimals` and `symbol`. The optional `pending` is the UTXO unconfirmed delta, which may be negative.
-  `accountIds` lists the Hedera accounts the mirror reports for the key (an answer with another key is refused). The
-  mirror can still be wrong, so the UI shows the ID as not verified and never offers it for receiving. `details` holds Polkadot `reserved`/`frozen` and
+  `details` holds Polkadot `reserved`/`frozen` and
   NEAR `locked`. `source` is the endpoint origin that answered. Format the amount with BigInt arithmetic,
   never with floats.
 - Errors come back as `{ ok: false, error }`:
@@ -44,7 +43,8 @@ account removal).
   - `<Chain>: no endpoint answered`.
 
 To derive the addresses, the vault must be unlocked and the password confirmed once per account. After that, the public addresses
-come from the cache, which is versioned by `DERIVATION_VERSION`.
+come from the cache, which is versioned by `DERIVATION_VERSION`. A cached address of a network that this version no
+longer has is dropped, and the password is not asked again.
 
 ## Derivation paths
 
@@ -66,7 +66,6 @@ SLIP-0010, which allows hardened steps only.
 | NEAR | `m/44'/397'/0'` | implicit account (hex of the key) | NEAR wallets, Trust | wallet-core |
 | Aptos | `m/44'/637'/0'/0'/0'` | `sha3(pk‖0x00)` | Petra, Trust | wallet-core |
 | Sui | `m/44'/784'/0'/0'/0'` | `blake2b(0x00‖pk)` | Sui Wallet/Slush, Suiet, Trust | wallet-core |
-| Hedera | `m/44'/3030'/0'/0'/0'` | ed25519 public key; the account ID comes from the mirror node | Hedera SDK `toStandardEd25519PrivateKey`, HashPack | hiero-sdk-js Mnemonic tests |
 | Polkadot | sr25519, no path (the MFC key itself) | SS58 prefix 0 | Polkadot.js, Talisman, SubWallet, Nova | subkey README |
 
 The sources and their commits are cited at the top of `tests/multichain-derive.test.mjs`.
@@ -96,7 +95,6 @@ the right network: EVM `eth_chainId`, Solana and Polkadot genesis hash, Sui chai
 | NEAR | free.rpc.fastnear.com | rpc.mainnet.near.org |
 | Aptos | fullnode.mainnet.aptoslabs.com/v1 | aptos-rest.publicnode.com/v1 |
 | Sui | graphql.mainnet.sui.io/graphql | — (JSON-RPC on public nodes is retired) |
-| Hedera | mainnet-public.mirrornode.hedera.com | mainnet.mirrornode.hedera.com |
 | Polkadot | polkadot-asset-hub-rpc.polkadot.io | asset-hub-polkadot-rpc.n.dwellir.com |
 
 Polkadot balances moved to Asset Hub (the issuance there is about 1.72 B DOT, and about 0.24 M DOT on the
@@ -128,15 +126,14 @@ Live check (opt-in, public test-vector addresses only): `MFC_LIVE=1 npm run test
 ## Not supported (phase 1)
 
 - Signing or sending on any other chain. Tokens (ERC-20, SPL, TRC-20, jettons, Cosmos IBC denoms). Staking
-  balances. NEAR named accounts. Aptos accounts whose key was rotated. Hedera ECDSA accounts.
+  balances. NEAR named accounts. Aptos accounts whose key was rotated.
 - Address index 0 of account 0 only. For BTC, LTC and DOGE the balance is the balance of that one address.
   Wallets that use change addresses and gap-limit scanning (Electrum, BlueWallet, Ledger) may hold more
   under other addresses.
 - Other phrases or keys for other chains cannot be imported. Private-key and watch-only MFC accounts get
   no multi-chain addresses. There is no BIP-39 passphrase («25th word»).
 - Other derivation schemes. Tonkeeper's own 24-word TON mnemonic, Ledger Live EVM `m/44'/60'/x'/0/0`,
-  Ledger Polkadot ed25519, and Trust Wallet's Hedera `m/44'/3030'/0'/0'/0` (non-hardened last step) and
-  Polkadot `m/44'/354'/…` ed25519 are all not shown.
+  Ledger Polkadot ed25519 and Trust Wallet's Polkadot `m/44'/354'/…` ed25519 are all not shown.
 - Testnets of other chains. A Testnet 2 build of the wallet still shows the main networks of other chains.
 
 ## UI (0.7.33)

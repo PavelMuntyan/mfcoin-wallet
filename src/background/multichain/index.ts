@@ -75,7 +75,10 @@ export async function getMultichainAddresses(id: string, password?: string): Pro
   const cache = await readCache();
   const cached = cache[id];
   if (cached && cached.accountId === account.accountId && cached.derivationVersion === DERIVATION_VERSION) {
-    return { supported: true, accountId: account.accountId, derivationVersion: DERIVATION_VERSION, addresses: cached.addresses };
+    // An address list saved by an earlier version may name a network this one no longer has: drop it, also from storage.
+    const addresses = cached.addresses.filter((entry) => EXTERNAL_CHAINS.includes(entry.chain));
+    if (addresses.length !== cached.addresses.length) await storageSet({ [ADDRESSES_KEY]: { ...cache, [id]: { ...cached, addresses } } });
+    return { supported: true, accountId: account.accountId, derivationVersion: DERIVATION_VERSION, addresses };
   }
 
   if (!isUnlocked()) throw new Error('Wallet is locked');

@@ -8,7 +8,7 @@ const view = require(`${process.env.MFC_TEST_BUILD}/multichain-view.cjs`);
 const { HDKey } = require('@scure/bip32');
 const { mnemonicToSeedSync } = require('@scure/bip39');
 
-const CHAINS = ['bitcoin', 'litecoin', 'dogecoin', 'ethereum', 'bsc', 'polygon', 'arbitrum', 'base', 'avalanche', 'solana', 'cosmos', 'tron', 'ton', 'near', 'aptos', 'sui', 'hedera', 'polkadot'];
+const CHAINS = ['bitcoin', 'litecoin', 'dogecoin', 'ethereum', 'bsc', 'polygon', 'arbitrum', 'base', 'avalanche', 'solana', 'cosmos', 'tron', 'ton', 'near', 'aptos', 'sui', 'polkadot'];
 const settings = (balancesOptIn, oneAtATime = true, prompted = balancesOptIn) => ({ balancesOptIn, oneAtATime, prompted });
 
 test('the network switcher is shown only for MFC seed accounts', () => {
@@ -19,6 +19,7 @@ test('the network switcher is shown only for MFC seed accounts', () => {
   assert.equal(view.effectiveView({ kind: 'privateKey' }, 'ethereum'), 'mfc');
   assert.equal(view.effectiveView({ kind: 'watchOnly' }, 'all'), 'mfc');
   assert.equal(view.effectiveView({ kind: 'seed' }, 'ethereum'), 'ethereum');
+  assert.equal(view.effectiveView({ kind: 'seed' }, 'all'), 'all');
 });
 
 test('the dashboard renders the switcher only through showsNetworkSwitcher and keeps no import path for other chains', () => {
@@ -91,13 +92,7 @@ test('amounts are formatted with BigInt, exactly, no USD', () => {
   assert.ok(!/USD|\$\{?price|parseFloat|Number\(balance/i.test(ui));
 });
 
-test('only an address derived on this device is offered for receiving; a looked-up Hedera account ID is not', () => {
-  assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, undefined), undefined);
-  assert.equal(view.receiveAddress({ chain: 'hedera', address: 'ab'.repeat(32) }, { accountIds: ['0.0.3000003'] }), undefined);
-  const ui = readFileSync('src/ui/Networks.tsx', 'utf8');
-  assert.ok(ui.includes('<span>Account ID · not verified</span>'));
-  assert.ok(!/copy\([^)]*accountId/i.test(ui) && !/useQr\([^)]*accountId/i.test(ui) && !/explorerUrl\([^)]*accountId/i.test(ui));
-  assert.equal(view.receiveAddress({ chain: 'ton', address: 'UQx' }), 'UQx');
+test('search finds a network by name or ticker', () => {
   assert.equal(view.matchesSearch('arbitrum', 'eth'), true, 'Arbitrum pays in ETH');
   assert.equal(view.matchesSearch('solana', 'eth'), false);
   assert.equal(view.matchesSearch('mfc', 'mfc'), true);
@@ -127,7 +122,7 @@ test('deriving needs the wallet password, once per account', async () => {
   assert.equal(result.supported, true);
   assert.equal(result.addresses.find((entry) => entry.chain === 'ethereum').address, '0x9858EfFD232B4033E47d90003D41EC34EcaEda94');
   // Then from the cache of public addresses, without the password.
-  assert.equal((await api.getMultichainAddresses(id)).addresses.length, 18);
+  assert.equal((await api.getMultichainAddresses(id)).addresses.length, CHAINS.length);
 });
 
 test('no private key, seed or phrase of any chain is persisted', async () => {

@@ -7,11 +7,9 @@ import { readFileSync } from 'node:fs';
 const balances = await import(`${process.env.MFC_TEST_BUILD}/balances.cjs`);
 const fixture = (name) => readFileSync(new URL(`./fixtures/multichain/${name}.txt`, import.meta.url), 'utf8');
 const endpoint = (chain, index = 0) => balances.ENDPOINTS[chain][index];
-// The key the recorded Hedera answer belongs to; the other parsers do not use the address.
-const HEDERA_KEY = '7ccac88d96fac1e47147f2861483b9133b6a1c225b078299ce68f7c84d43d6c2';
 const parse = (chain, index, name) => {
   const ep = endpoint(chain, index);
-  return balances.parsers[ep.kind](fixture(name), ep, HEDERA_KEY);
+  return balances.parsers[ep.kind](fixture(name), ep);
 };
 
 test('recorded answers parse to exact base units', () => {
@@ -36,16 +34,12 @@ test('recorded answers parse to exact base units', () => {
     ['aptos', 0, 'aptos', 11120868786n],
     ['sui', 0, 'sui', 32018584912n],
     ['sui', 0, 'sui-empty', 0n],
-    ['hedera', 0, 'hedera', 736933284932n],
-    ['hedera', 0, 'hedera-none', 0n],
     ['polkadot', 0, 'substrate-assethub', 214853105505165134n],
     ['polkadot', 0, 'substrate-empty', 0n]
   ];
   for (const [chain, index, name, amount] of cases) assert.equal(parse(chain, index, name).amount, amount, name);
   assert.equal(parse('bitcoin', 0, 'esplora-mempool').pending, 0n);
   assert.equal(parse('dogecoin', 0, 'blockcypher-doge').pending, 0n);
-  assert.deepEqual(parse('hedera', 0, 'hedera').accountIds, ['0.0.3000003']);
-  assert.deepEqual(parse('hedera', 0, 'hedera-none').accountIds, []);
   assert.equal(parse('near', 0, 'near').details.locked, 0n);
   const dot = parse('polkadot', 0, 'substrate-assethub');
   assert.equal(typeof dot.details.reserved, 'bigint');
@@ -87,8 +81,7 @@ test('addresses are checked per chain before any URL is built', () => {
     ['ethereum', '0x8f348F300873Fd5DA36950B2aC75a26584584feE'],
     ['ton', 'UQDgEMqToTacHic7SnvnPFmvceG5auFkCcAw0mSCvzvKUaT4'],
     ['polkadot', '1bobYxBPjZWRPbVo35aSwci1u5Zmq8P6J2jpa4kkudBZMqE'],
-    ['polkadot', '11WerYeaSuf8XNDpK17obhza7t8vuHTiQF1Y2h2ffKVLeF'], // a shorter one, about 1 in 10,000
-    ['hedera', '49eba62f64d0d941045595d9433e65d84ecc46bcdb1421de55e05fcf2d8357d5']
+    ['polkadot', '11WerYeaSuf8XNDpK17obhza7t8vuHTiQF1Y2h2ffKVLeF'] // a shorter one, about 1 in 10,000
   ]) assert.doesNotThrow(() => balances.assertAddressFormat(chain, address), chain);
   for (const [chain, address] of [
     ['bitcoin', '../address/x'],
@@ -154,36 +147,16 @@ test('fetch: 429, wrong chain and network errors fall through to the next endpoi
   assert.equal(down.calls.length, 2);
 });
 
-test('fetch: UTXO pending, Hedera account ids and Polkadot details come back as strings', async () => {
+test('fetch: UTXO pending and Polkadot details come back as strings', async () => {
   balances.resetBalanceState();
-  const { deps } = fakeDeps((url) => [200, url.includes('mirrornode') ? fixture('hedera') : url.includes('polkadot') ? fixture('substrate-assethub') : fixture('esplora-mempool')]);
+  const { deps } = fakeDeps((url) => [200, url.includes('polkadot') ? fixture('substrate-assethub') : fixture('esplora-mempool')]);
   const btc = await balances.fetchNativeBalance('bitcoin', 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', deps);
   assert.equal(btc.amount, '3974393');
   assert.equal(btc.pending, '0');
-  const hbar = await balances.fetchNativeBalance('hedera', '7ccac88d96fac1e47147f2861483b9133b6a1c225b078299ce68f7c84d43d6c2', deps);
-  assert.deepEqual(hbar.accountIds, ['0.0.3000003']);
-  assert.equal(hbar.amount, '736933284932');
   const dot = await balances.fetchNativeBalance('polkadot', '1bobYxBPjZWRPbVo35aSwci1u5Zmq8P6J2jpa4kkudBZMqE', deps);
   assert.equal(dot.amount, '214853105505165134');
   assert.equal(typeof dot.details.reserved, 'string');
   assert.equal(dot.decimals, 10);
-});
-
-test('fetch: a Hedera account of another key is a wrong answer, never our account', async () => {
-  const answer = (key, extra = {}) => JSON.stringify({ accounts: [{ account: '0.0.666', deleted: false, balance: { balance: 5 }, key, ...extra }], links: { next: null } });
-  const wrong = [
-    { _type: 'ED25519', key: 'ee'.repeat(32) }, { _type: 'ECDSA_SECP256K1', key: HEDERA_KEY }, { _type: 'ProtobufEncoded', key: `2a22${HEDERA_KEY}` },
-    { _type: 'ED25519' }, null, undefined
-  ];
-  for (const key of wrong) {
-    balances.resetBalanceState();
-    const { calls, deps } = fakeDeps(() => [200, answer(key)]);
-    await assert.rejects(balances.fetchNativeBalance('hedera', HEDERA_KEY, deps), /Hedera: no endpoint answered/, JSON.stringify(key));
-    assert.equal(calls.length, 2, 'the second mirror is asked too');
-  }
-  balances.resetBalanceState();
-  const { deps } = fakeDeps((url) => [200, url.includes('mainnet-public') ? answer(wrong[0]) : answer({ _type: 'ED25519', key: HEDERA_KEY.toUpperCase() }, { account: '0.0.777' })]);
-  assert.deepEqual((await balances.fetchNativeBalance('hedera', HEDERA_KEY, deps)).accountIds, ['0.0.777']);
 });
 
 test('fetch: calls to one host are spaced, and an answer is reused for 30 s', async () => {

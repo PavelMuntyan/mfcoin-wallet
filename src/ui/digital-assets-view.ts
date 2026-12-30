@@ -17,7 +17,7 @@ export function assetDate(timestamp: number | null, time = false): string {
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}${time ? `, ${two(date.getHours())}:${two(date.getMinutes())}` : ''}`;
 }
 
-export function tokenCount(quantity: number | null): string {
+export function quantityText(quantity: number | null): string {
   return quantity === null ? '—' : quantity.toLocaleString('en-US');
 }
 
@@ -34,7 +34,7 @@ export function imageNote(asset: DigitalAssetEntry, failed = false): string {
 
 export function assetSummary(asset: DigitalAssetEntry): string {
   if (asset.state !== 'ok') return imageNote(asset);
-  return `${asset.quantity === null ? '' : `${tokenCount(asset.quantity)} ${asset.quantity === 1 ? 'token' : 'tokens'} · `}${asset.license}`;
+  return `${asset.quantity === null ? '' : `Quantity ${quantityText(asset.quantity)} · `}${asset.license}`;
 }
 
 export function shortId(value: string, head: number, tail: number): string {

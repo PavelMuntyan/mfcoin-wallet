@@ -4,8 +4,7 @@
   "minIntervalMs": {
     "default": 250,
     "toncenter.com": 1100,
-    "api.blockcypher.com": 400,
-    "mainnet-public.mirrornode.hedera.com": 300
+    "api.blockcypher.com": 400
   },
   "chains": {
     "bitcoin": [
@@ -70,10 +69,6 @@
     ],
     "sui": [
       { "kind": "suiGraphql", "url": "https://graphql.mainnet.sui.io/graphql", "chainIdentifier": "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S" }
-    ],
-    "hedera": [
-      { "kind": "hederaMirror", "url": "https://mainnet-public.mirrornode.hedera.com/api/v1" },
-      { "kind": "hederaMirror", "url": "https://mainnet.mirrornode.hedera.com/api/v1" }
     ],
     "polkadot": [
       { "kind": "substrate", "url": "https://polkadot-asset-hub-rpc.polkadot.io", "genesis": "0x68d56f15f85d3136970ec16946040bc1752654e906147f7e43e9d539d7c3de2f" },

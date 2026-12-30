@@ -43,7 +43,6 @@ export const CHAIN_META: Record<ExternalChain, ChainMeta> = {
   near: { group: 'OTHER L1S', shape: 'hex', mono: 'NEAR', explorerName: 'nearblocks.io', explorerUrl: (a) => `https://nearblocks.io/address/${enc(a)}`, compat: 'implicit account · same as NEAR wallets, Trust Wallet' },
   aptos: { group: 'OTHER L1S', shape: 'hex', mono: 'APT', explorerName: 'explorer.aptoslabs.com', explorerUrl: (a) => `https://explorer.aptoslabs.com/account/${enc(a)}?network=mainnet`, compat: 'same as Petra, Trust Wallet' },
   sui: { group: 'OTHER L1S', shape: 'hex', mono: 'SUI', explorerName: 'suiscan.xyz', explorerUrl: (a) => `https://suiscan.xyz/mainnet/account/${enc(a)}`, compat: 'same as Slush, Suiet, Trust Wallet' },
-  hedera: { group: 'OTHER L1S', shape: 'hex', mono: 'HBAR', explorerName: 'hashscan.io', explorerUrl: (id) => `https://hashscan.io/mainnet/account/${enc(id)}`, compat: 'Ed25519 · same as HashPack, Hedera SDK' },
   polkadot: { group: 'POLKADOT', shape: 'diamond', mono: 'DOT', explorerName: 'assethub-polkadot.subscan.io', explorerUrl: (a) => `https://assethub-polkadot.subscan.io/account/${enc(a)}`, compat: 'same as Polkadot.js, Talisman, SubWallet, Nova' }
 };
 
@@ -63,9 +62,10 @@ export function showsNetworkSwitcher(account?: Pick<PublicAccount, 'kind'>): boo
   return account?.kind === 'seed';
 }
 
-/** The view to show for this account: anything but MFC falls back to MFC when the switcher is hidden. */
+/** The view to show for this account: MFC when the switcher is hidden, and for a network this version does not have. */
 export function effectiveView(account: Pick<PublicAccount, 'kind'> | undefined, view: NetworkView): NetworkView {
-  return showsNetworkSwitcher(account) ? view : 'mfc';
+  if (!showsNetworkSwitcher(account)) return 'mfc';
+  return view === 'all' || EXTERNAL_CHAINS.includes(view as ExternalChain) ? view : 'mfc';
 }
 
 /** Search by chain name or ticker, as in the preview; MFC matches «mfc» and «mfcoin». */
@@ -152,14 +152,6 @@ export function formatAmount(amount: string, decimals: number, symbol: string, m
 
 export function isZero(amount: string): boolean {
   return /^-?0+$/.test(amount);
-}
-
-/**
- * The address to receive on, always derived on this device. Hedera has none: its account ID is only what a public
- * service says and cannot be checked here, so it is shown as information, without Copy, QR or explorer link.
- */
-export function receiveAddress(entry: ChainAddress): string | undefined {
-  return entry.chain === 'hedera' ? undefined : entry.address;
 }
 
 export function shortChainAddress(address: string, head = 8, tail = 6): string {

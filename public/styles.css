@@ -499,9 +499,6 @@ html.side-panel { --side-panel-scale: 1; }
 .kv dd em { color: var(--muted); font-style: normal; }
 .kv-copy { font-size: 12px; text-align: left; }
 .note-test { border-left-color: var(--test); }
-.id-missing { display: grid; gap: 4px; margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 11px; background: var(--panel-soft); }
-.id-missing span { color: var(--muted); font-size: 11px; font-weight: 650; }
-.id-missing strong { font-size: 13px; }
 
 .sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(5, 6, 4, .62); }
 .wallet-shell[data-theme="light"] .sheet-backdrop { background: rgba(23, 27, 19, .42); }

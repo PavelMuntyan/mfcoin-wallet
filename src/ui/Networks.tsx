@@ -5,11 +5,11 @@ import { sendMultichainRequest } from './api';
 import { formatMfcShort } from './format';
 import type { PublicAccount } from '../shared/accounts';
 import type { ChainAddress, ExternalChain, MultichainSettings, NativeBalance } from '../shared/multichain';
-import { CHAIN_INFO } from '../shared/multichain';
+import { CHAIN_INFO, EXTERNAL_CHAINS } from '../shared/multichain';
 import { NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 import {
   balanceErrorText, CHAIN_GROUPS, CHAIN_META, formatAmount, formatUnits, GROUP_NOTE, isZero, LIST_FRESH_MS, matchesSearch,
-  receiveAddress, shortChainAddress, shownBalance, type BalanceState, type NetworkView
+  shortChainAddress, shownBalance, type BalanceState, type NetworkView
 } from './multichain-view';
 import type { MultichainModel } from './useMultichain';
 
@@ -55,12 +55,11 @@ export function NetworkIcon({ chain, size = 30 }: { chain: ExternalChain | 'mfc'
   );
 }
 
-function listBalance(chain: ExternalChain, state: BalanceState | undefined): { text: string; zero: boolean } | undefined {
+function listBalance(state: BalanceState | undefined): { text: string; zero: boolean } | undefined {
   if (state?.status === 'loading') return { text: '…', zero: true };
   if (state?.status === 'error') return { text: 'No answer', zero: true };
   const balance = shownBalance(state, Date.now(), LIST_FRESH_MS);
   if (!balance) return undefined;
-  if (chain === 'hedera' && !balance.accountIds?.length) return { text: 'No account', zero: true };
   return { text: formatAmount(balance.amount, balance.decimals, balance.symbol, 6), zero: isZero(balance.amount) };
 }
 
@@ -86,7 +85,7 @@ export function NetworkSwitcher({ view, open, model, mfcUnproven, onOpenChange, 
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { addresses, list, balances, mfcBalance } = model;
-  const total = 1 + (list?.length ?? 18);
+  const total = 1 + (list?.length ?? EXTERNAL_CHAINS.length);
 
   useEffect(() => {
     if (!open) { setQuery(''); return; }
@@ -180,12 +179,12 @@ export function NetworkSwitcher({ view, open, model, mfcUnproven, onOpenChange, 
                 <div key={group}>
                   <div className="network-group">{group}<small>{GROUP_NOTE[group]}</small></div>
                   {rows.map((entry) => {
-                    const shown = listBalance(entry.chain, balances[entry.chain]);
+                    const shown = listBalance(balances[entry.chain]);
                     const evm = group === 'EVM';
                     return (
                       <button key={entry.chain} className="network-option" type="button" role="option" aria-selected={view === entry.chain} onClick={() => choose(entry.chain)}>
                         <NetworkIcon chain={entry.chain} size={28} />
-                        <span className="network-option-copy"><strong>{CHAIN_INFO[entry.chain].name}</strong><small>{entry.chain === 'hedera' ? 'Account ID from a mirror node' : shortChainAddress(entry.address, evm ? 6 : 8, evm ? 4 : 6)}</small></span>
+                        <span className="network-option-copy"><strong>{CHAIN_INFO[entry.chain].name}</strong><small>{shortChainAddress(entry.address, evm ? 6 : 8, evm ? 4 : 6)}</small></span>
                         {shown && <span className={`network-option-balance${shown.zero ? ' zero' : ''}`}>{shown.text}</span>}
                         <span className="account-selected" aria-hidden="true">{view === entry.chain ? '✓' : ''}</span>
                       </button>
@@ -242,9 +241,8 @@ function BalanceBlock({ chain, state, settings, onRefresh, onAsk }: { chain: Ext
   const info = CHAIN_INFO[chain];
   const balance = shownBalance(state);
   const optedIn = Boolean(settings?.balancesOptIn);
-  const hedera = chain === 'hedera';
   let value: JSX.Element | string = '—';
-  if (balance && !(hedera && !balance.accountIds?.length)) {
+  if (balance) {
     const { whole, fraction } = formatUnits(balance.amount, balance.decimals);
     value = <>{whole}<small>{fraction ? `.${fraction}` : ''} {balance.symbol}</small></>;
   } else if (state?.status === 'loading') {
@@ -257,12 +255,12 @@ function BalanceBlock({ chain, state, settings, onRefresh, onAsk }: { chain: Ext
         <span>Available</span>
         {!optedIn
           ? <button className="text-button" type="button" onClick={onAsk}>Show balance</button>
-          : <button className="text-button" type="button" onClick={onRefresh} disabled={state?.status === 'loading'}>{hedera && balance && !balance.accountIds?.length ? 'Check again' : state?.status === 'error' ? 'Try again' : 'Refresh'}</button>}
+          : <button className="text-button" type="button" onClick={onRefresh} disabled={state?.status === 'loading'}>{state?.status === 'error' ? 'Try again' : 'Refresh'}</button>}
       </div>
       <strong className="balance-value" title={balance ? formatAmount(balance.amount, balance.decimals, balance.symbol) : ''}>{value}</strong>
       {!optedIn && <span>Balance not loaded. It needs a request to a third-party {info.name} service.</span>}
       {optedIn && state?.status === 'loading' && <span>Asking a public {info.name} service…</span>}
-      {optedIn && balance && <span>{hedera && !balance.accountIds?.length ? 'Checked' : 'Read'} on {hostOf(balance.source)} · {timeOf(balance.fetchedAt)}</span>}
+      {optedIn && balance && <span>Read on {hostOf(balance.source)} · {timeOf(balance.fetchedAt)}</span>}
       {optedIn && pending && <span>Unconfirmed: {pending.startsWith('-') ? '' : '+'}{formatAmount(pending, balance!.decimals, balance!.symbol)}</span>}
       {optedIn && state?.status === 'error' && <p className="form-error balance-error" role="alert">{balanceErrorText(chain, state.error)}</p>}
     </div>
@@ -288,12 +286,8 @@ function Advanced({ entry, balance }: { entry: ChainAddress; balance?: NativeBal
   }
   if (meta.group === 'EVM') rows.push(['Same address on', 'Ethereum, BNB Chain, Polygon, Arbitrum One, Base, Avalanche C-Chain']);
   if (entry.chain === 'ton') rows.push(['Wallet contract', <>v4R2 <em>· not Tonkeeper&apos;s own phrase format</em></>]);
-  if (entry.chain === 'hedera') {
-    rows.push(['Public key', <button className="text-button kv-copy" type="button" onClick={() => copy(entry.address, 'pk')}><code>{shortChainAddress(entry.address, 10, 8)}</code> {copied === 'pk' ? 'Copied' : 'Copy'}</button>]);
-  }
   for (const [form, value] of Object.entries(entry.forms || {})) {
-    if (entry.chain === 'hedera' && form !== 'alias') continue;
-    rows.push([form === 'raw' ? 'Raw address' : form === 'bounceable' ? 'Bounceable form' : form === 'alias' ? 'DER alias' : form, <button className="text-button kv-copy" type="button" onClick={() => copy(value, form)}><code>{shortChainAddress(value, 10, 8)}</code> {copied === form ? 'Copied' : 'Copy'}</button>]);
+    rows.push([form === 'raw' ? 'Raw address' : form === 'bounceable' ? 'Bounceable form' : form, <button className="text-button kv-copy" type="button" onClick={() => copy(value, form)}><code>{shortChainAddress(value, 10, 8)}</code> {copied === form ? 'Copied' : 'Copy'}</button>]);
   }
   for (const alternate of entry.alternates || []) {
     rows.push([`Also check · ${alternate.label}`, <><button className="text-button kv-copy" type="button" onClick={() => copy(alternate.address, alternate.path)}><code>{shortChainAddress(alternate.address, 10, 8)}</code> {copied === alternate.path ? 'Copied' : 'Copy'}</button> <em>· {alternate.path}</em></>]);
@@ -302,7 +296,6 @@ function Advanced({ entry, balance }: { entry: ChainAddress; balance?: NativeBal
     if (isZero(value)) continue;
     rows.push([key[0]!.toUpperCase() + key.slice(1), formatAmount(value, balance!.decimals, balance!.symbol)]);
   }
-  if (balance?.accountIds && balance.accountIds.length > 1) rows.push(['Other account IDs', balance.accountIds.slice(1).join(', ')]);
   rows.push(['Balance source', `Public ${info.name} service (third party), only when you allow it`]);
   return (
     <details>
@@ -326,9 +319,7 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
   const meta = CHAIN_META[chain];
   const state = model.balances[chain];
   const balance = shownBalance(state);
-  const receive = receiveAddress(entry);
-  const hederaId = chain === 'hedera' ? balance?.accountIds?.[0] : undefined;
-  const qr = useQr(receive);
+  const qr = useQr(entry.address);
   const { copied, copy } = useCopy();
   const receiveLabel = meta.group === 'EVM' && chain !== 'ethereum' ? `Receive ${info.symbol} on ${info.name}` : `Receive ${info.symbol}`;
 
@@ -341,37 +332,27 @@ export function ChainView({ account, entry, model, onAskPrivacy }: ChainViewProp
             <span className="account-card-copy"><span className="account-card-title">{account.name}</span><span className="account-card-meta">{info.name} · View only</span></span>
           </span>
         </div>
-        {chain === 'hedera' ? (
-          hederaId
-            ? <div className="id-missing"><span>Account ID · not verified</span><strong>{hederaId}</strong></div>
-            : <div className="id-missing"><span>Account ID</span><strong>{balance ? 'No Hedera account for this key yet' : 'Appears after a check on a Hedera mirror node'}</strong></div>
-        ) : (
-          <button className="address-button" type="button" onClick={() => copy(entry.address, 'card')} title={entry.address} aria-label={`Copy ${info.name} address`}>
-            {shortChainAddress(entry.address, 12, 8)} <span>{copied === 'card' ? 'Copied' : 'Copy'}</span>
-          </button>
-        )}
+        <button className="address-button" type="button" onClick={() => copy(entry.address, 'card')} title={entry.address} aria-label={`Copy ${info.name} address`}>
+          {shortChainAddress(entry.address, 12, 8)} <span>{copied === 'card' ? 'Copied' : 'Copy'}</span>
+        </button>
       </article>
       <section className="chain-panel">
         <BalanceBlock chain={chain} state={state} settings={model.settings} onRefresh={() => void model.fetchBalance(chain)} onAsk={onAskPrivacy} />
         {chain === 'ton' && <p className="update-notice note-test"><strong>Trust Wallet and Ledger format</strong><span>For the same seed phrase this TON address matches Trust Wallet and Ledger. Tonkeeper uses its own phrase format, so the same words can show a different address there.</span></p>}
-        {chain === 'hedera' && !hederaId && <p className="update-notice"><strong>An account ID appears only if one exists</strong><span>Hedera addresses are account IDs like 0.0.1234567. When an account for this key exists, its ID appears here.</span></p>}
-        {hederaId && <p className="update-notice"><strong>Do not receive HBAR on this ID yet</strong><span>The ID comes from a public Hedera service, and this wallet cannot check it. A wrong ID would send your HBAR to someone else.</span></p>}
         {chain === 'polkadot' && <p className="update-notice note-test"><strong>Same key as your MFC account</strong><span>Polkadot uses the Sr25519 key of this MFC account in another address format. Balances are read on Polkadot Asset Hub.</span></p>}
         {(meta.group === 'BITCOIN FAMILY') && <p className="update-notice"><strong>One address</strong><span>The balance is the balance of this one address. Wallets that use change addresses can hold more under other addresses of the same phrase.</span></p>}
-        {receive && <ViewOnlyNotice chain={chain} />}
-        {receive && (
-          <details className="receive-panel">
-            <summary>{receiveLabel}</summary>
-            <div className="receive-content">
-              {qr && <img className="receive-qr" src={qr} alt={`QR code for ${receive}`} />}
-              <code className="full-address">{receive}</code>
-              <div className="receive-actions">
-                <button className="secondary-button" type="button" onClick={() => copy(receive, 'receive')}>{copied === 'receive' ? 'Copied' : 'Copy address'}</button>
-                <a className="explorer-link" href={meta.explorerUrl(receive)} target="_blank" rel="noreferrer">Open in explorer ↗<small>{meta.explorerName}</small></a>
-              </div>
+        <ViewOnlyNotice chain={chain} />
+        <details className="receive-panel">
+          <summary>{receiveLabel}</summary>
+          <div className="receive-content">
+            {qr && <img className="receive-qr" src={qr} alt={`QR code for ${entry.address}`} />}
+            <code className="full-address">{entry.address}</code>
+            <div className="receive-actions">
+              <button className="secondary-button" type="button" onClick={() => copy(entry.address, 'receive')}>{copied === 'receive' ? 'Copied' : 'Copy address'}</button>
+              <a className="explorer-link" href={meta.explorerUrl(entry.address)} target="_blank" rel="noreferrer">Open in explorer ↗<small>{meta.explorerName}</small></a>
             </div>
-          </details>
-        )}
+          </div>
+        </details>
         <Advanced entry={entry} balance={balance} />
       </section>
     </section>
@@ -392,9 +373,9 @@ interface PortfolioProps {
 export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPrivacy, onLock }: PortfolioProps) {
   const [tab, setTab] = useState<'balance' | 'all'>('balance');
   const { list, balances, settings, mfcBalance, addresses } = model;
-  const total = 1 + (list?.length ?? 18);
+  const total = 1 + (list?.length ?? EXTERNAL_CHAINS.length);
   const loaded = list?.filter((entry) => shownBalance(balances[entry.chain])) || [];
-  const nonZero = list?.filter((entry) => { const b = shownBalance(balances[entry.chain]); return b && !isZero(b.amount) && !(entry.chain === 'hedera' && !b.accountIds?.length); }) || [];
+  const nonZero = list?.filter((entry) => { const b = shownBalance(balances[entry.chain]); return b && !isZero(b.amount); }) || [];
   const mfcHas = typeof mfcBalance === 'string' && !isZero(mfcBalance);
   const withBalanceCount = nonZero.length + (mfcHas ? 1 : 0);
   const anyLoaded = loaded.length > 0;
@@ -455,11 +436,11 @@ export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPriv
               <div className="network-group">{group}</div>
               {rows.map((entry) => {
                 const state = balances[entry.chain];
-                const amount = listBalance(entry.chain, state);
+                const amount = listBalance(state);
                 return (
                   <button className="portfolio-row" key={entry.chain} type="button" onClick={() => onSelect(entry.chain)}>
                     <NetworkIcon chain={entry.chain} size={30} />
-                    <span className="network-option-copy"><strong>{CHAIN_INFO[entry.chain].name}</strong><small>{entry.chain === 'hedera' ? 'Account ID from a mirror node' : shortChainAddress(entry.address)}</small></span>
+                    <span className="network-option-copy"><strong>{CHAIN_INFO[entry.chain].name}</strong><small>{shortChainAddress(entry.address)}</small></span>
                     <span className="portfolio-amount"><b className={!amount || amount.zero ? 'zero' : ''}>{amount ? amount.text : '—'}</b><span className="badges"><span className="badge">View only</span></span></span>
                   </button>
                 );

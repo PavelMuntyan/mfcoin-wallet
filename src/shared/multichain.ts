@@ -21,13 +21,12 @@ export type ExternalChain =
   | 'near'
   | 'aptos'
   | 'sui'
-  | 'hedera'
   | 'polkadot';
 
 export const EXTERNAL_CHAINS: readonly ExternalChain[] = [
   'bitcoin', 'litecoin', 'dogecoin',
   'ethereum', 'bsc', 'polygon', 'arbitrum', 'base', 'avalanche',
-  'solana', 'cosmos', 'tron', 'ton', 'near', 'aptos', 'sui', 'hedera',
+  'solana', 'cosmos', 'tron', 'ton', 'near', 'aptos', 'sui',
   'polkadot'
 ];
 
@@ -54,7 +53,6 @@ export const CHAIN_INFO: Record<ExternalChain, ChainInfo> = {
   near: { name: 'NEAR', symbol: 'NEAR', decimals: 24 },
   aptos: { name: 'Aptos', symbol: 'APT', decimals: 8 },
   sui: { name: 'Sui', symbol: 'SUI', decimals: 9 },
-  hedera: { name: 'Hedera', symbol: 'HBAR', decimals: 8 },
   polkadot: { name: 'Polkadot', symbol: 'DOT', decimals: 10 }
 };
 
@@ -67,13 +65,13 @@ export interface AlternateAddress {
 
 export interface ChainAddress {
   chain: ExternalChain;
-  /** The string to show and to pass to getNativeBalance. Hedera: the hex ed25519 public key (the account ID is looked up). */
+  /** The string to show and to pass to getNativeBalance. */
   address: string;
   /** BIP-32/SLIP-0010 path, or `sr25519 (no path)` for Polkadot. */
   path: string;
   curve: 'secp256k1' | 'ed25519' | 'sr25519';
   alternates?: AlternateAddress[];
-  /** Other forms of the same address (TON raw `0:…`, Hedera DER alias). */
+  /** Other forms of the same address (TON raw `0:…`). */
   forms?: Record<string, string>;
 }
 
@@ -93,8 +91,6 @@ export interface NativeBalance {
   /** Origin of the endpoint that answered. */
   source: string;
   fetchedAt: number;
-  /** Hedera: the account IDs found for the key (empty: no account yet). */
-  accountIds?: string[];
   /** Integer base-unit details that are not part of `amount` (Polkadot reserved/frozen, NEAR locked). */
   details?: Record<string, string>;
 }
