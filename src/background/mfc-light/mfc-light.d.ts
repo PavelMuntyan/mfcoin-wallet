@@ -24,7 +24,10 @@ export interface Options {
   /** Milliseconds for all requests to one node. Default 60000. */
   timeout?: number;
   signal?: AbortSignal;
-  /** Own transport: sends a JSON-RPC body and resolves to the text of the reply. */
+  /**
+   * Own transport: sends a JSON-RPC body and resolves to the text of the reply. The same body is sent once more after
+   * an error, unless the error has `refused: true`.
+   */
   send?: (url: string, body: string, signal: AbortSignal) => Promise<string>;
 }
 
@@ -91,6 +94,23 @@ export interface Payment {
   }[];
 }
 
+export interface Found {
+  /** The search looked at the blocks after `from`, up to `to`. It ends early after 20 blocks with a payment or 200 changes. */
+  from: number;
+  to: number;
+  /** Proven, the newest first. An empty list is NOT proven: a node can hide a payment. */
+  blocks: Payment[];
+  /** Blocks too long to be read. A payment can be in them. */
+  unread: number[];
+  /** The balance changes very often: where it grew by less than the amount, nobody has looked. */
+  skipped: boolean;
+  /**
+   * At some compared blocks the address had no account. The chain removes an account that is emptied, so a payment that
+   * was sent on completely can be missing here, also with an honest node. Tell this to the user if nothing was found.
+   */
+  noAccount: boolean;
+}
+
 export const NODES: { mainnet: string[]; testnet: string[] };
 export function load(source?: URL | string | BufferSource): Promise<WebAssembly.Module>;
 export function head(options?: Options): Promise<Answer<null>>;
@@ -102,4 +122,8 @@ export function balances(
   options?: Options,
 ): Promise<Answer<{ mfc: Balance[]; tokens: TokenBalance[] }>>;
 export function payment(address: string, block: number, options?: Options): Promise<Answer<Payment>>;
+export function find(
+  address: string,
+  options?: Options & { amount?: string; token?: number; blocks?: number },
+): Promise<Answer<Found>>;
 export function storage(key: string, options?: Options): Promise<Answer<string | null>>;

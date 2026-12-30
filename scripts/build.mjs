@@ -33,8 +33,8 @@ const define = {
   'process.env.MFCOIN_TREASURY_ACCOUNT': JSON.stringify(process.env.MFCOIN_TREASURY_ACCOUNT || '')
 };
 
-// mfc-light 0.4.2. Its README tells how to build the same file from source.
-const LIGHT_CLIENT_SHA256 = '59cc79aa887f9147296218ed3a00527adf8c107c7674e88782be38d81b5f26f9';
+// mfc-light 0.4.5. Its README tells how to build the same file from source.
+const LIGHT_CLIENT_SHA256 = '864358f5a81ea46ff4e675c56adf8fc8b5ceff5625b341630c9be4b6787bd5bb';
 if (createHash('sha256').update(readFileSync('public/mfc_light_web.wasm')).digest('hex') !== LIGHT_CLIENT_SHA256) {
   throw new Error('public/mfc_light_web.wasm is not the pinned light client');
 }

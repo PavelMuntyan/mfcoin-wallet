@@ -16,6 +16,9 @@ const MAX_REPLY = 2 << 20;
 /** For all replies of one node together. */
 const MAX_REPLIES = 8 << 20;
 
+/** Milliseconds. An HTTP request for which nothing has arrived in this time is sent once more, over a new connection. */
+const PATIENCE = 6_000;
+
 /** `kind`: request, rpc, malformed, finality, proof, runtime, stale or fork. */
 export class LightError extends Error {
   constructor(kind, message) {
@@ -38,6 +41,13 @@ export const balances = (addresses, tokens, options) =>
 
 /** What an address received in a block. An empty list is proven too. Only `kind` transfer and approved are payments. */
 export const payment = (address, block, options) => ask({ command: "payment", items: [address], block }, options);
+
+/**
+ * Looks for payments: `{amount, token, blocks}`, the amount in base units as text, the last 14,400 blocks (a day) if nothing is
+ * said. Every payment found is proven. That there are no others is not: a node can hide one.
+ */
+export const find = (address, { amount, blocks, token, ...options } = {}) =>
+  ask({ command: "find", items: [address], amount, blocks, token }, options);
 
 /** A raw storage value. */
 export const storage = (key, options) => ask({ command: "storage", items: [key] }, options);
@@ -78,10 +88,18 @@ async function ask(request, options = {}) {
     const timer = setTimeout(abort, timeout);
     signal?.addEventListener("abort", abort);
     let room = MAX_REPLIES;
-    const carry = send ?? (/^wss?:/i.test(urls[index]) ? dial(urls[index], stop.signal) : post);
+    const connect = () => send ?? (/^wss?:/i.test(urls[index]) ? dial(urls[index], stop.signal) : post);
+    let carry = connect();
     const reply = async (body) => {
       if (room < 0) return null;
-      const text = await carry(urls[index], body, stop.signal);
+      const used = carry;
+      // Only the own way over HTTP shows whether a reply is on its way. A WebSocket hands over whole messages: a slow
+      // link cannot be told from a lost reply there, and asking again would make it slower.
+      const text = await insist(body, stop.signal, used === post, (again, heard) => {
+        // One new connection for everything that waits on the old one, and for all that follows.
+        if (again && carry === used) carry = connect();
+        return carry(urls[index], body, stop.signal, heard);
+      });
       room -= text.length;
       return room < 0 ? null : text;
     };
@@ -110,6 +128,56 @@ async function ask(request, options = {}) {
   throw failure;
 }
 
+/**
+ * Asks, and once more if the connection breaks or, with `watch`, nothing arrives for a while. The first answer counts,
+ * also a late one to the first question. Asking twice does no harm: questions change nothing.
+ */
+function insist(body, signal, watch, ask) {
+  return new Promise((resolve, reject) => {
+    let open = 0;
+    let repeated = false;
+    let timer;
+    // When something arrived last, or a question was sent.
+    let last = performance.now();
+    const heard = () => (last = performance.now());
+    const end = (settle, value) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      settle(value);
+    };
+    const stop = () => end(reject, new Error("stopped"));
+    const attempt = async () => {
+      open++;
+      try {
+        end(resolve, await ask(repeated, heard));
+      } catch (error) {
+        open--;
+        // A refusal would be the same again.
+        if (!repeated && !error?.refused && !signal.aborted) repeat();
+        else if (!open) end(reject, error);
+      }
+    };
+    const repeat = () => {
+      if (repeated) return;
+      repeated = true;
+      heard();
+      attempt();
+    };
+    signal.addEventListener("abort", stop);
+    const check = () => {
+      if (performance.now() - last >= PATIENCE) {
+        if (!repeated) repeat();
+        // A silent batch is given up after its repetition: its requests can still be sent one by one.
+        else if (body.startsWith("[")) return stop();
+        else return;
+      }
+      timer = setTimeout(check, last + PATIENCE - performance.now() + 1);
+    };
+    attempt();
+    if (watch) check();
+  });
+}
+
 const aborted = (signal) =>
   new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", () => resolve())));
 
@@ -132,17 +200,19 @@ function open(module) {
   };
 }
 
-async function post(url, body, signal) {
+async function post(url, body, signal, heard) {
   const headers = { "content-type": "application/json" };
   // A node must not send the page to another address.
   const response = await fetch(url, { method: "POST", headers, body, signal, credentials: "omit", redirect: "error" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { refused: true });
+  heard?.();
   const decoder = new TextDecoder();
   const reader = response.body.getReader();
   let text = "";
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
+    heard?.();
     text += decoder.decode(value, { stream: true });
     if (text.length > MAX_REPLY) {
       await reader.cancel();
@@ -167,7 +237,8 @@ function dial(url, signal) {
       socket.onopen = () => resolve(socket);
       socket.onclose = () => {
         const error = new Error("the connection was closed");
-        reject(error);
+        // Without effect if it was open before. If not, nobody is there, and a second attempt would only be the same.
+        reject(Object.assign(new Error(error.message), { refused: true }));
         for (const one of waiting.values()) one.reject(error);
         waiting.clear();
       };
