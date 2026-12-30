@@ -24,6 +24,23 @@ test('a lost connection on a pending payment never asks to try again', () => {
   assert.match(text, /may still go through/);
 });
 
+test('a connection that breaks half-way is said in plain words, whatever the library calls it', () => {
+  const plain = 'Cannot reach the MFCoin network. Check your internet connection and try again.';
+  const broken = [
+    'FATAL: Unable to initialize the API: disconnected from wss://mf.life/mainnet-ws: 1006:: Abnormal Closure',
+    'disconnected from ws://127.0.0.1:9944: 1000:: Normal Closure',
+    'WebSocket is not connected\nFailed WS Request: {"method":"state_getMetadata","params":[]}'
+  ];
+  for (const raw of broken) {
+    assert.equal(friendlyError(raw), plain);
+    assert.match(pendingError(raw), /may still go through/);
+    assert.ok(!/try again/i.test(pendingError(raw)));
+  }
+  // Another reason not to start is not a lost connection.
+  const other = 'FATAL: Unable to initialize the API: Unsupported metadata version';
+  assert.equal(friendlyError(other), other);
+});
+
 test('pending and unfinished notices get no success mark', () => {
   assert.equal(noticeClass('Transaction submitted. Waiting for finalization; do not submit it again.'), 'form-info');
   assert.equal(noticeClass('Asset created, but its metadata was not set.'), 'form-info');

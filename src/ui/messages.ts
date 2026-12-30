@@ -1,7 +1,7 @@
 // Plain words for technical errors, only for display. The errors themselves (and every check
 // that raises them) stay as they are; nothing here may be used to decide what happens next.
 import { ADDRESS_HRP } from '../shared/network';
-import { nodeErrorText } from '../shared/node-error';
+import { CONNECTION_BROKEN, nodeErrorText } from '../shared/node-error';
 
 const NO_CONNECTION = 'Cannot reach the MFCoin network. Check your internet connection and try again.';
 const amountPlusFee = (what: string, deposit: string) => `Not enough MFC. You need ${what}, and ${deposit} MFC must stay on the account.`;
@@ -11,6 +11,8 @@ const PLAIN: [RegExp, (match: RegExpMatchArray) => string][] = [
   [/invalid bech32 character: .|expected mfcx or tmfcx/i, () => `This is not an MFCoin address. It starts with ${ADDRESS_HRP}1.`],
   [/balances\.InsufficientBalance.*/, () => 'Not enough MFC to cover this.'],
   [/.*(RPC did not respond|RPC connection was lost|No response received from RPC).*/, () => NO_CONNECTION],
+  // polkadot.js names the endpoint, and in a second line the request, when the connection breaks half-way.
+  [new RegExp(`[\\s\\S]*(${CONNECTION_BROKEN.source})[\\s\\S]*`), () => NO_CONNECTION],
   [/Insufficient balance for amount, fee and the ([\d.,]+) MFC existential deposit/, (m) => amountPlusFee('the amount + the fee', m[1]!)],
   [/Insufficient balance for the total, the fee and the ([\d.,]+) MFC existential deposit/, (m) => amountPlusFee('the total + the fee', m[1]!)],
   [/Insufficient MFC for the fee and the existential deposit/, () => amountPlusFee('MFC for the fee', '0.001')],

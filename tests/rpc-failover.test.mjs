@@ -81,3 +81,47 @@ test('getApi skips a dead endpoint and an endpoint of another chain, and uses th
   dead.close();
   foreign.close();
 });
+
+test('a balance read whose connection breaks half-way is asked once more; an error of the node itself is not', { timeout: 60_000 }, async () => {
+  const node = await fakeNode(PINNED);
+  let mode = 'break';
+  let asked = 0;
+  // The balance question: the first time the socket is cut before the answer.
+  node.on('connection', (socket) => {
+    const [answer] = socket.listeners('message');
+    socket.removeAllListeners('message');
+    socket.on('message', (data) => {
+      const { id, method } = JSON.parse(String(data));
+      if (!/^state_(getStorage|queryStorageAt|subscribeStorage)/.test(method)) return answer.call(socket, data);
+      asked += 1;
+      if (mode === 'break') { mode = 'answer'; return socket.terminate(); }
+      if (mode === 'always') return socket.terminate();
+      if (mode === 'refuse') return socket.send(JSON.stringify({ jsonrpc: '2.0', id, error: { code: 4003, message: 'State already discarded' } }));
+      const free = `0x${'00'.repeat(16)}${'0050d6dc010000000000000000000000'}${'00'.repeat(48)}`;
+      return method === 'state_subscribeStorage'
+        ? socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: 's1' })) || socket.send(JSON.stringify({ jsonrpc: '2.0', method: 'state_storage', params: { subscription: 's1', result: { block: PINNED, changes: [[JSON.parse(String(data)).params[0][0], free]] } } }))
+        : socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'state_getStorage' ? free : [{ block: PINNED, changes: [[JSON.parse(String(data)).params[0][0], free]] }] }));
+    });
+  });
+  process.env.MFCOIN_RPC_URL = `ws://127.0.0.1:${node.address().port}`;
+  process.env.MFCOIN_GENESIS_HASH = PINNED;
+  const modulePath = join(process.env.MFC_TEST_BUILD, 'chain.cjs');
+  delete require.cache[require.resolve(modulePath)];
+  const { getApi, getBalance } = require(modulePath);
+  const account = `0x${'42'.repeat(32)}`;
+
+  assert.equal((await getBalance(account)).free, '8000000000');
+  assert.equal(asked, 2, 'one question again after the break');
+
+  mode = 'always'; asked = 0;
+  await assert.rejects(getBalance(account), /disconnected from|WebSocket is not connected/);
+  assert.equal(asked, 2, 'never more than one repeat');
+
+  mode = 'refuse'; asked = 0;
+  await assert.rejects(getBalance(account), /State already discarded/);
+  assert.equal(asked, 1, 'a refusal of the node is shown at once');
+
+  await (await getApi()).disconnect();
+  for (const client of node.clients) client.terminate();
+  node.close();
+});

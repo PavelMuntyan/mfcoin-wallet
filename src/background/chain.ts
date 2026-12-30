@@ -17,6 +17,7 @@ import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkS
 import { submissionFailure, submissionGivenUp } from './submission';
 import { readFinalBlock, rowStatusFromEvents, submissionOutcome, type FinalBlockRead, type FinalOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
+import { CONNECTION_BROKEN } from '../shared/node-error';
 
 // Roadmap 27, step 1: a build may list several RPC endpoints (comma-separated). They are tried in
 // order, starting from the last one that worked; every endpoint must report the genesis pinned in
@@ -250,8 +251,21 @@ export function spendableBalance(account: AccountInfo): bigint {
   return free > frozen ? free - frozen : 0n;
 }
 
+/** For reading only: when the connection breaks half-way, the same question is asked once more over a new one. */
+async function readChain<T>(read: (api: ApiPromise) => Promise<T>): Promise<T> {
+  try {
+    return await read(await getApi());
+  } catch (error) {
+    if (!CONNECTION_BROKEN.test(String((error as { message?: unknown } | undefined)?.message ?? error))) throw error;
+    return read(await getApi());
+  }
+}
+
 export async function getBalance(accountId: string): Promise<BalanceView> {
-  const api = await getApi();
+  return readChain((api) => balanceOf(api, accountId));
+}
+
+async function balanceOf(api: ApiPromise, accountId: string): Promise<BalanceView> {
   const account = await api.query.system!.account!(accountId) as AccountInfo;
   // After the balance, not together with it: the block must not be older than the balance.
   const block = await api.rpc.chain.getHeader().then((header) => header.number.toNumber()).catch(() => undefined);
@@ -266,8 +280,7 @@ export async function getBalance(accountId: string): Promise<BalanceView> {
 export async function getBalances(accountIds: string[]): Promise<Record<string, string>> {
   const ids = [...new Set(accountIds)].slice(0, 100);
   if (!ids.length) return {};
-  const api = await getApi();
-  const accounts = await api.query.system!.account!.multi!(ids) as unknown as AccountInfo[];
+  const accounts = await readChain((api) => api.query.system!.account!.multi!(ids)) as unknown as AccountInfo[];
   return Object.fromEntries(ids.map((id, index) => [id, spendableBalance(accounts[index]!).toString()]));
 }
 
