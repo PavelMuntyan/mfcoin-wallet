@@ -16,6 +16,7 @@ import { awaitsReconciliation } from './reconcile';
 import { lifetime, lookUp, MORTALITY_BLOCKS, readResult } from './lookup';
 import { ADDRESS_HRP, assertWalletNetwork, GENESIS_HASH, NETWORK_LABEL, networkStorageKey, WALLET_NETWORK } from '../shared/network';
 import { submissionFailure, submissionGivenUp } from './submission';
+import { assertStartBlock } from './start-block';
 import { readFinalBlock, rowStatusFromEvents, submissionOutcome, type FinalBlockRead, type FinalOutcome } from './settlement';
 import { normalizeAmountInput } from '../shared/amount';
 import { CONNECTION_BROKEN } from '../shared/node-error';
@@ -90,6 +91,7 @@ export async function signingStart(api: ApiPromise, accountId: string): Promise<
   const best = await api.rpc.chain.getHeader();
   if (best.number.toNumber() - header.number.toNumber() > MAX_FINALITY_LAG) header = await headerOf(api, best.parentHash);
   const signingNumber = header.number.toNumber();
+  assertStartBlock(signingNumber, best.number.toNumber());
   const era = api.registry.createType('ExtrinsicEra', { current: signingNumber, period: MORTALITY_BLOCKS });
   const { nonce } = await api.query.system!.account!(accountId) as AccountInfo;
   return { signingNumber, options: { ...signingOptions(api, header.hash), era, nonce } };

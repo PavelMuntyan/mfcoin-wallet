@@ -20,6 +20,7 @@ await build({
     export { signatureVerify } from '@polkadot/util-crypto';
     export { TypeRegistry } from '@polkadot/types';
     export { signingStart, SIGNED_EXTENSIONS, CHAIN_TYPES } from './src/background/chain';
+    export { assertStartBlock, highestBlock } from './src/background/start-block';
     export { lifetime } from './src/background/lookup';` },
   outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], logLevel: 'error',
   define: { 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_GENESIS_HASH': JSON.stringify(GENESIS), 'process.env.MFCOIN_RPC_URL': '"wss://example.invalid"' }
@@ -28,7 +29,7 @@ const w = require(outfile);
 const metadata = `0x${gunzipSync(readFileSync(new URL('./fixtures/mainnet-125-metadata.scale.gz', import.meta.url))).toString('hex')}`;
 const zero = `0x${'00'.repeat(32)}`;
 const registry = new w.TypeRegistry();
-const BEST = 700_000;
+const BEST = 480_000;
 const headers = new Map();
 const hashes = {};
 for (let number = BEST - 20, parentHash = `0x${'aa'.repeat(32)}`; number <= BEST; number += 1) {
@@ -36,6 +37,14 @@ for (let number = BEST - 20, parentHash = `0x${'aa'.repeat(32)}`; number <= BEST
   parentHash = hashes[number] = registry.createType('Header', header).hash.toHex();
   headers.set(parentHash, header);
 }
+const claim = (number, parent = BEST - 1) => {
+  const header = { ...headers.get(hashes[BEST]), parentHash: hashes[parent], number: `0x${number.toString(16)}` };
+  hashes[number] = registry.createType('Header', header).hash.toHex();
+  headers.set(hashes[number], header);
+  return number;
+};
+/** The best block the node names. */
+let head = BEST;
 let final, lie, asked;
 const runtime = { specName: 'mfcoin', implName: 'mfcoin', authoringVersion: 1, specVersion: 125, implVersion: 1, apis: [['0xdf6acb689907609b', 5], ['0x37e397fc7c91f5e4', 2]], transactionVersion: 1, stateVersion: 1 };
 class Node extends EventEmitter {
@@ -54,7 +63,7 @@ class Node extends EventEmitter {
       case 'chain_getBlockHash': return params[0] === 0 ? GENESIS : hashes[BEST];
       case 'chain_getFinalizedHead': return hashes[final];
       case 'chain_getHeader': {
-        const header = headers.get(params[0] ?? hashes[BEST]);
+        const header = headers.get(params[0] ?? hashes[head]);
         return lie && params[0] ? { ...header, number: `0x${(Number(header.number) - 64).toString(16)}` } : header;
       }
       case 'state_getRuntimeVersion': return runtime;
@@ -109,4 +118,36 @@ test('after the start block and the nonce are read, signing asks the node nothin
   const { signed } = await sign();
   assert.equal(signed.nonce.toNumber(), 0);
   assert.deepEqual(asked, []);
+});
+
+test('a start block the network cannot have yet is refused before anything is signed', async () => {
+  lie = false; final = claim(4_000_000_000);
+  await assert.rejects(sign(), /names a block the network cannot have yet\. Nothing was signed/, 'above its own best block');
+  head = claim(4_000_000_001, final);
+  await assert.rejects(sign(), /cannot have yet/, 'with a best block to match');
+  final = BEST - 2;
+  await assert.rejects(sign(), /cannot have yet/, 'as the parent of such a best block');
+  head = BEST;
+  assert.equal((await sign()).signingNumber, final);
+});
+
+test('the limit follows the time, without a memory of its own', () => {
+  const day = 86_400_000; const now = Date.UTC(2026, 11, 31, 1, 53);
+  const real = (days) => 470_469 + days * 14_400; // a block every 6 s
+  // A new wallet, one that was not used for months, and one release that is a year old: the real chain always fits,
+  // also when blocks came 10 % faster all the time.
+  for (const days of [0, 1, 30, 120, 365]) {
+    const at = now + days * day;
+    w.assertStartBlock(real(days), real(days) + 1, at);
+    w.assertStartBlock(Math.floor(470_469 + days * 14_400 * 1.1), Infinity, at);
+    assert.ok(w.highestBlock(at) - real(days) <= 43_200 + days * 2_880, 'days, not years, above it');
+    assert.throws(() => w.assertStartBlock(w.highestBlock(at) + 1, Infinity, at), /cannot have yet/);
+  }
+  // Finality stands still for weeks: the start is then a block near the best one, and the same limit holds.
+  w.assertStartBlock(real(21) - 1, real(21), now + 21 * day);
+  // A clock that is two days behind changes nothing yet.
+  w.assertStartBlock(real(0), real(0), now - 2 * day);
+  assert.throws(() => w.assertStartBlock(101, 100, now), /cannot have yet/, 'above the best block');
+  // A private network: only the best block counts.
+  w.assertStartBlock(9_000_000, 9_000_000, now, `0x${'ee'.repeat(32)}`);
 });
