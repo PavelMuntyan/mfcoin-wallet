@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
@@ -21,12 +21,13 @@ test('technical errors are shown in plain words and row prefixes stay', () => {
 
 test('a transaction refused because of another one says where to look, also when that one is final', () => {
   const text = 'Another transaction of this account was started before this one. Check History first.';
-  // The very words of the background.
-  const source = ['transaction-lock', 'chain', 'multisend', 'assets', 'signature', 'digital-assets'].map((name) => readFileSync(`src/background/${name}.ts`, 'utf8')).join();
-  for (const raw of ['A transaction is already being signed for this account', 'A transaction is already pending for this account']) {
-    assert.ok(source.includes(`'${raw}'`), raw);
-    assert.equal(friendlyError(raw), text);
-  }
+  // Every such text the background throws, whatever it calls the transaction.
+  const source = readdirSync('src/background').filter((name) => name.endsWith('.ts')).map((name) => readFileSync(`src/background/${name}`, 'utf8')).join('\n');
+  const thrown = new Set([...source.matchAll(/Error\((['"`])([^\n]*?already (?:being signed|pending)[^\n]*?)\1\)/g)].map(([, , raw]) => raw));
+  // Only a site gets this one: about an open confirmation, not about a transaction.
+  assert.ok(thrown.delete('Another wallet confirmation is already pending'));
+  assert.ok(thrown.size >= 3, [...thrown].join());
+  for (const raw of thrown) assert.equal(friendlyError(raw), text, raw);
 });
 
 test('a lost connection on a pending payment never asks to try again', () => {
