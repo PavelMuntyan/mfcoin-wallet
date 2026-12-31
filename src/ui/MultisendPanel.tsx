@@ -61,6 +61,9 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     generation.current += 1;
     setPreview(undefined);
     setResult(undefined);
+    // An answer for the account before no longer ends these.
+    setBusy(false);
+    setSubmitting(false);
     setError('');
     setAssetId(null);
     const current = generation.current;

@@ -70,6 +70,8 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     const generation = ++requestGeneration.current;
     setPreview(undefined);
     setResult(undefined);
+    // An answer for the account before no longer ends these.
+    setBusy(false);
     setSubmitting(false);
     setError('');
     setLoadError('');

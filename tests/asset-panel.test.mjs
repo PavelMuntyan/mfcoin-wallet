@@ -38,3 +38,12 @@ test('a fee answer for a token form that was edited meanwhile is not shown', () 
   assert.ok(calculate.includes('if (generation === requestGeneration.current) setBusy(false);'));
   for (const field of ['setName', 'setSymbol', 'setDecimals', 'setAssetId', 'setAmount', 'setRecipient']) assert.ok(panel.includes(`editForm(() => ${field}(`), field);
 });
+
+test('another account never inherits the disabled buttons of a calculation or a signature', () => {
+  for (const [file, second] of [['AssetPanel', 'setSigning(false);'], ['ChainPanel', 'setSubmitting(false);'], ['MultisendPanel', 'setSubmitting(false);']]) {
+    const source = readFileSync(`src/ui/${file}.tsx`, 'utf8');
+    const end = source.indexOf('}, [account.id]);');
+    const effect = source.slice(source.lastIndexOf('useEffect(() => {', end), end);
+    assert.ok(effect.includes('setBusy(false);') && effect.includes(second) && effect.includes('setPreview(undefined);'), file);
+  }
+});

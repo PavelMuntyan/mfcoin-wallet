@@ -73,6 +73,9 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setPreview(undefined);
     setMetadataId('');
     setResult(undefined);
+    // An answer for the account before no longer ends these.
+    setBusy(false);
+    setSigning(false);
     setError('');
     setLoadError('');
     setHistoryError('');
