@@ -397,7 +397,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
                 <p>MFC balance after <strong>{formatMfc(preview.remaining)}</strong></p>
                 {burning
                   ? <ConfirmBurn key={preview.reviewId} amount={formatAsset(preview.amount, preview.decimals, tokenText(preview.symbol) || `#${preview.assetId}`)} busy={busy} disabled={hasPending} onConfirm={submit} />
-                  : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={(password) => submit(password)} />}
+                  : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />}
                 {errorMessage}
               </div>
             )}

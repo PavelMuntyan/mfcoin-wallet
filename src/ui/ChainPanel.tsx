@@ -354,7 +354,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
         {pendingNote}
         {preview.burn
           ? <ConfirmBurn key={preview.reviewId} amount={formatMfc(preview.amount)} busy={busy} disabled={hasPending} onConfirm={confirmTransfer} />
-          : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send ${formatMfc(preview.amount)}`} biometricLabel="Sign and send with biometrics" busyLabel="Signing and sending…" onConfirm={(password) => confirmTransfer(password)} />}
+          : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send ${formatMfc(preview.amount)}`} biometricLabel="Sign and send with biometrics" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />}
         {errorMessage}
         {noticeMessage}
         {transactionPending && <p className="transaction-progress" role="status">{progress}</p>}
