@@ -93,7 +93,7 @@ test('The background checks the password before every in-wallet transfer and tok
     assert.match(background, new RegExp(`case '${type.replace('.', '\\.')}':\\n\\s+await confirmPassword\\(request\\.request\\.password\\);`), type);
   }
   const assets = readFileSync('src/ui/AssetPanel.tsx', 'utf8');
-  assert.match(assets, /<ConfirmSigning busy=\{busy\} disabled=\{hasPending\}/);
+  assert.match(assets, /<ConfirmSigning key=\{preview\.reviewId\} busy=\{busy\} disabled=\{hasPending\}/);
 });
 
 test('D-09: signing through the dApp path (mf.life) also needs the password or biometrics', () => {

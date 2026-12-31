@@ -3,7 +3,7 @@ import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
 import { formatAsset, formatMfc, historyTitle, shortHash } from './format';
-import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
+import { formProblem, friendlyError, noticeClass, pendingError, reviewIsOver } from './messages';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import DigitalAssetsPanel from './DigitalAssetsPanel';
@@ -11,11 +11,11 @@ import MultisendPanel from './MultisendPanel';
 import BalanceCard from './BalanceCard';
 import { nextProof } from './balance-view';
 import CheckCard, { historyStatus, useChecks, useOpenWith } from './CheckCard';
-import { recipientDisplay } from './format';
+import { accountAddress } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import { BURN_WORD } from '../shared/chain';
-import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, TransferPreview, TransferResult } from '../shared/chain';
+import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, ReviewStamp, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
 interface Props {
@@ -39,7 +39,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
   const [historyPage, setHistoryPage] = useState<HistoryPage>();
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
-  const [preview, setPreview] = useState<TransferPreview>();
+  const [preview, setPreview] = useState<TransferPreview & ReviewStamp>();
   /** The word typed on the burn review; it belongs to one preview. */
   const [burnWord, setBurnWord] = useState('');
   const [result, setResult] = useState<TransferResult>();
@@ -120,7 +120,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     if (last?.state !== 'notIncluded' || last.superseded || returned.current === last.hash || recipient || amount) return;
     returned.current = last.hash;
     formRevision.current += 1;
-    setRecipient(recipientDisplay(last.recipient!).address);
+    setRecipient(accountAddress(last.recipient!));
     setAmount(formatUnits(last.amount, MFC_DECIMALS));
   }, [checkStates]);
 
@@ -185,7 +185,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     setNotice('');
     setResult(undefined);
     try {
-      const response = await sendChainRequest<TransferPreview>({ type: 'chain.preview', request: { sender: account.accountId, recipient: recipient.trim(), amount } });
+      const response = await sendChainRequest<TransferPreview & ReviewStamp>({ type: 'chain.preview', request: { sender: account.accountId, recipient: recipient.trim(), amount } });
       if (current()) setPreview(response.data);
     } catch (caught) {
       if (current()) {
@@ -205,7 +205,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     setError('');
     setNotice('');
     try {
-      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount } } : {}), password } });
+      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } });
       if (generation !== requestGeneration.current) return;
       const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
       if (generation !== requestGeneration.current) return;
@@ -222,7 +222,10 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
       else if (response.data.status !== 'finalized') setError('Transaction was included but failed. Review the history before trying again.');
       await Promise.all([loadBalance(generation), loadHistory(undefined, generation)]);
     } catch (caught) {
-      if (generation === requestGeneration.current) setError(caught instanceof Error ? caught.message : 'Transfer failed');
+      if (generation === requestGeneration.current) {
+        if (reviewIsOver(caught)) setPreview(undefined);
+        setError(caught instanceof Error ? caught.message : 'Transfer failed');
+      }
     } finally {
       if (generation === requestGeneration.current) {
         setBusy(false);
@@ -269,14 +272,14 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
               {preview.burn && <div className="burn-warning" role="alert"><p>These MFC will be destroyed for good. Nobody can return them.</p></div>}
               <div className={`confirmation-address${preview.burn ? ' burn-recipient' : ''}`}><span>{preview.burn ? 'Burn address' : 'Recipient'} · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
               <p>{preview.burn ? 'Burn' : 'Amount'} <strong>{formatMfc(preview.amount)}</strong></p>
-              <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
+              <p>{preview.burn ? 'Network fee' : 'Fee cap checked again before signing'} <strong>{formatMfc(preview.fee)}</strong></p>
               <p>Total <strong>{formatMfc(preview.total)}</strong></p>
               <p>Remaining <strong>{formatMfc(preview.remaining)}</strong></p>
               {preview.burn
-                ? <ConfirmSigning busy={busy} disabled={hasPending || burnWord !== BURN_WORD} label={`Burn ${formatMfc(preview.amount)}`} biometricLabel="Burn with biometrics" busyLabel="Signing and burning…" danger onConfirm={confirmTransfer}>
+                ? <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending || burnWord !== BURN_WORD} label={`Burn ${formatMfc(preview.amount)}`} biometricLabel="Burn with biometrics" busyLabel="Signing and burning…" danger onConfirm={confirmTransfer}>
                   <label>Type {BURN_WORD} to confirm<input value={burnWord} onChange={(event) => setBurnWord(event.target.value)} placeholder={BURN_WORD} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} /></label>
                 </ConfirmSigning>
-                : <ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />}
+                : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />}
               {errorMessage}
               {noticeMessage}
             </div>

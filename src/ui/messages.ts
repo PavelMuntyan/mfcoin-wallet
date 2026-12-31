@@ -1,5 +1,6 @@
 // Plain words for technical errors, only for display. The errors themselves (and every check
 // that raises them) stay as they are; nothing here may be used to decide what happens next.
+import { REVIEW_OVER } from '../shared/chain';
 import { ADDRESS_HRP } from '../shared/network';
 import { CONNECTION_BROKEN, nodeErrorText } from '../shared/node-error';
 
@@ -21,6 +22,9 @@ const PLAIN: [RegExp, (match: RegExpMatchArray) => string][] = [
 ];
 
 /** The text to show for an error. A prefix such as «Row 2: » or «Batch fee …: » is kept. */
+/** The background no longer has this review: the card goes away and the form is there again. */
+export const reviewIsOver = (error: unknown): boolean => error instanceof Error && error.message === REVIEW_OVER;
+
 export function friendlyError(raw: string): string {
   const message = nodeErrorText(raw);
   for (const [pattern, plain] of PLAIN) {

@@ -94,6 +94,9 @@ export function shortHash(hash: string): string {
 
 // D-03: recipients are shown as the address users know, never as a raw hex AccountId,
 // and a transfer to the all-zero account is shown as an explicit burn.
+/** The address itself, also of the zero account: for a field that is read again as an address. */
+export const accountAddress = (accountId: string): string => encodeAddress(ADDRESS_HRP, accountId);
+
 export function recipientDisplay(accountId: string): { burn: boolean; label: string; address: string } {
   if (isBurn(accountId)) {
     return { burn: true, label: 'Burn (destroyed for good)', address: 'Unspendable all-zero account — nobody can ever move these units' };

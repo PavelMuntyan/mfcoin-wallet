@@ -14,14 +14,16 @@ await build({
     import { renderToStaticMarkup } from 'react-dom/server';
     import CheckCard from './src/ui/CheckCard';
     import { ConfirmSigning } from './src/ui/ConfirmSigning';
-    export { historyTitle } from './src/ui/format';
+    export { accountAddress, historyTitle } from './src/ui/format';
+    export { createConfirmGate } from './src/ui/confirm-gate';
+    export { issueReview } from './src/background/reviews';
+    export { transfer } from './src/background/chain';
     export { pendingError } from './src/ui/messages';
     export const card = (check) => renderToStaticMarkup(<CheckCard check={check} onClose={() => {}} />);
     export const confirm = (props) => renderToStaticMarkup(<ConfirmSigning {...props} onConfirm={() => {}} />);` },
   outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], jsx: 'automatic', logLevel: 'error'
 });
-const { historyTitle, pendingError, card, confirm } = require(outfile);
-const chain = require(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
+const { historyTitle, pendingError, card, confirm, accountAddress, createConfirmGate, issueReview, transfer } = require(outfile);
 const { encodeAddress } = require(`${process.env.MFC_TEST_BUILD}/dapp-test-api.cjs`);
 const read = (file) => readFileSync(file, 'utf8');
 
@@ -30,40 +32,55 @@ const OTHER = `0x${'33'.repeat(32)}`;
 const zero = encodeAddress('tmfcx', ZERO);
 const other = encodeAddress('tmfcx', OTHER);
 const ONE = '1000000000000';
-const reviewed = (change = {}) => ({ burn: true, recipient: ZERO, amount: ONE, fee: '1', total: '1000000000001', free: '9000000000000', remaining: '7999999999999', ...change });
-const word = (change = {}) => ({ word: 'BURN', amount: ONE, ...change });
-// An unknown account: whatever passes the checks of the review stops there, before any key or connection.
-const send = (to, amount, confirmed, burn) => chain.transfer('no-such-account', to, amount, '1', confirmed, burn);
+const payment = { recipient: ZERO, amount: ONE, fee: '1', total: '1000000000001', free: '9000000000000', remaining: '7999999999999' };
+// Reviews as the background gives them out. An unknown account: whatever passes the checks stops there, before any key or connection.
+const burning = () => issueReview('payment', OTHER, { ...payment, burn: true });
+const paying = () => issueReview('payment', ZERO, { ...payment, recipient: OTHER });
+const send = (to, amount, review, burn) => transfer('no-such-account', to, amount, '1', review, burn);
+const word = (review, change = {}) => ({ word: 'BURN', amount: review.amount, reviewId: review.reviewId, ...change });
 
 test('an ordinary payment request never reaches the zero account', async () => {
-  await assert.rejects(send(zero, '1', reviewed()), /zero \(burn\) address/);
-  await assert.rejects(send(zero, '1', reviewed(), null), /zero \(burn\) address/);
-  await assert.rejects(send(zero, '1', reviewed({ burn: undefined })), /zero \(burn\) address/);
-  await assert.rejects(send(zero, '1', reviewed({ burn: undefined }), word()), /zero \(burn\) address/);
-  await assert.rejects(send(zero, '1', undefined, word()), /Review the payment before signing/);
+  const review = burning();
+  await assert.rejects(send(zero, '1', review), /zero \(burn\) address/);
+  await assert.rejects(send(zero, '1', review, null), /zero \(burn\) address/);
+  const unmarked = issueReview('payment', OTHER, payment);
+  await assert.rejects(send(zero, '1', unmarked, word(unmarked)), /zero \(burn\) address/);
+  await assert.rejects(send(zero, '1', undefined, word(review)), /already used or has expired/);
+});
+
+test('native transfer signs only the recipient and amount that were reviewed', async () => {
+  const review = paying();
+  await assert.rejects(send(other, '100', review), /changed after review/);
+  await assert.rejects(send(encodeAddress('tmfcx', `0x${'22'.repeat(32)}`), '1', review), /changed after review/);
+  await assert.rejects(send(other, '1', undefined), /Review the payment again/);
+  // The same payment, however the amount is written, goes on to the next check.
+  for (const amount of ['1', '1.0', '1,00']) await assert.rejects(send(other, amount, review), /Account not found/);
 });
 
 test('only the exact word confirms a burn', async () => {
+  const review = burning();
   for (const wrong of ['', 'burn', 'Burn', 'BURN ', ' BURN', 'BURNN', undefined, true, ['BURN']]) {
-    await assert.rejects(send(zero, '1', reviewed(), word({ word: wrong })), /Type BURN to confirm/, String(wrong));
+    await assert.rejects(send(zero, '1', review, word(review, { word: wrong })), /Type BURN to confirm/, String(wrong));
   }
-  await assert.rejects(send(zero, '1', reviewed(), word()), /Account not found/);
+  await assert.rejects(send(zero, '1', review, word(review)), /Account not found/);
 });
 
-test('the confirmation belongs to one review: another amount or recipient is refused', async () => {
-  await assert.rejects(send(zero, '100', reviewed(), word()), /changed after review/);
-  await assert.rejects(send(zero, '100', reviewed({ amount: '100000000000000' }), word()), /changed after review/);
-  await assert.rejects(send(zero, '1', reviewed(), word({ amount: undefined })), /changed after review/);
-  await assert.rejects(send(other, '1', reviewed(), word()), /changed after review/);
-  await assert.rejects(send(zero, '1', reviewed({ recipient: OTHER }), word()), /changed after review/);
-  await assert.rejects(send(other, '1', reviewed({ recipient: OTHER }), word()), /not a burn/);
-  await assert.rejects(send(other, '1', reviewed({ recipient: OTHER, burn: undefined }), word()), /not a burn/);
+test('the confirmation belongs to one review: another amount, recipient or review is refused', async () => {
+  const review = burning();
+  await assert.rejects(send(zero, '100', review, word(review)), /changed after review/);
+  await assert.rejects(send(zero, '1', review, word(review, { amount: undefined })), /changed after review/);
+  await assert.rejects(send(zero, '1', review, word(review, { reviewId: burning().reviewId })), /belongs to another review/);
+  await assert.rejects(send(zero, '1', review, word(review, { reviewId: undefined })), /belongs to another review/);
+  await assert.rejects(send(other, '1', review, word(review)), /changed after review/);
+  const plain = paying();
+  await assert.rejects(send(zero, '1', plain, word(plain)), /changed after review/);
+  await assert.rejects(send(other, '1', plain, word(plain)), /not a burn/);
 });
 
 test('right before signing the new preview must agree with the confirmation; the password is asked as always', () => {
   const background = read('src/background/chain.ts');
   const unlocked = background.slice(background.indexOf('async function transferUnlocked'), background.indexOf('export async function transfer('));
-  const guard = unlocked.indexOf('if (Boolean(preview.burn) !== burnConfirmed) throw');
+  const guard = unlocked.indexOf('if (Boolean(preview.burn) !== Boolean(review.preview.burn)) throw');
   assert.ok(guard > 0 && guard < unlocked.indexOf('readSecret('));
   assert.ok(unlocked.indexOf('Fee increased after preview') < unlocked.indexOf('readSecret('));
   assert.match(background, /isBurn\(decodedRecipient\.accountId\) \? \{ burn: true as const \}/);
@@ -86,11 +103,13 @@ test('the burn button is off without the word and is the danger button', () => {
   assert.match(html, /<button class="danger-button" type="submit" disabled="">Burn 5 MFC/);
   assert.match(confirm({ busy: false, label: 'Sign and send', busyLabel: '…' }), /class="primary-button" type="submit"/);
   const signing = read('src/ui/ConfirmSigning.tsx');
-  assert.ok(signing.includes('if (!password || busy || disabled) return;'));
-  assert.ok(signing.includes('disabled={busy || disabled} onClick={useBiometrics}'));
+  assert.ok(signing.includes('if (!password || busy || disabled || prompting) return;'));
+  assert.ok(signing.includes('disabled={busy || disabled || prompting || !password}'));
+  assert.ok(signing.includes('disabled={busy || disabled || prompting} onClick={useBiometrics}'));
   const panel = read('src/ui/ChainPanel.tsx');
   assert.ok(panel.includes('disabled={hasPending || burnWord !== BURN_WORD}'));
   assert.ok(panel.includes("useEffect(() => { setBurnWord(''); }, [preview]);"));
+  assert.ok(panel.includes("{preview.burn ? 'Network fee' : 'Fee cap checked again before signing'}"));
   assert.ok(panel.includes('These MFC will be destroyed for good. Nobody can return them.'));
   assert.ok(panel.includes("resultStatus === 'finalized' ? result.burn ? `✓ ${formatMfc(result.amount)} burned`"));
 });
@@ -116,4 +135,52 @@ test('a burn with an unknown result: the card and the lost connection speak of a
   assert.match(text(card({ ...base, state: 'failed', error: 'BadOrigin' })), /Burn included but failed: only the fee was charged/);
   assert.match(pendingError('RPC connection was lost', true), /The burn may still go through: check History before burning again\./);
   assert.match(pendingError('RPC connection was lost'), /The payment may still go through: check History before sending again\./);
+});
+
+test('one confirmation at a time: a password during a biometric prompt, a late answer, a changed card', async () => {
+  const signed = [];
+  const confirm = () => (password) => { signed.push(password); };
+  const gate = createConfirmGate();
+  gate.show();
+  let touch;
+  const prompt = gate.run(() => new Promise((done) => { touch = done; }), confirm);
+  assert.equal(await gate.run(() => 'typed', confirm), 'ignored');
+  touch('finger');
+  assert.equal(await prompt, 'confirmed');
+  assert.deepEqual(signed, ['finger']);
+  // The card is gone when the prompt answers.
+  const late = gate.run(() => new Promise((done) => { touch = done; }), confirm);
+  gate.hide();
+  touch('late');
+  assert.equal(await late, 'ignored');
+  // The card is there, but may no longer be confirmed: another word, a pending transaction.
+  gate.show();
+  assert.equal(await gate.run(() => 'x', () => undefined), 'changed');
+  // A cancelled prompt leaves the password usable.
+  await assert.rejects(gate.run(() => Promise.reject(new Error('cancelled')), confirm), /cancelled/);
+  assert.equal(await gate.run(() => 'typed', confirm), 'confirmed');
+  assert.deepEqual(signed, ['finger', 'typed']);
+});
+
+test('every card that signs is a new one for a new review', () => {
+  for (const [file, count] of [['src/ui/ChainPanel.tsx', 2], ['src/ui/MultisendPanel.tsx', 1], ['src/ui/AssetPanel.tsx', 1]]) {
+    assert.equal(read(file).split('<ConfirmSigning key={preview.reviewId} ').length - 1, count, file);
+  }
+});
+
+test('a burn that no block has comes back to the form with the address, not with words about it', () => {
+  assert.equal(accountAddress(ZERO), zero);
+  for (const file of ['src/ui/ChainPanel.tsx', 'src/ui/AssetPanel.tsx']) {
+    assert.match(read(file), /setRecipient\(accountAddress\(last\.recipient!\)\)/);
+    assert.doesNotMatch(read(file), /setRecipient\(recipientDisplay/);
+  }
+});
+
+test('Android: the same review, the burn button with biometrics, one prompt for one signature', () => {
+  // The app shows this source in its WebView; the native prompt answers through the same function.
+  const signing = read('src/ui/ConfirmSigning.tsx');
+  assert.match(signing, /requestBiometricUnlock/);
+  assert.match(read('src/web/biometric.ts'), /if \(globalThis\.MFCoinBiometric\) \{\s+const password = await invoke\(\(callbackId\) => nativeBridge\(\)\.unlock\(callbackId\)/);
+  assert.match(read('src/ui/ChainPanel.tsx'), /biometricLabel="Burn with biometrics"/);
+  assert.match(read('android/app/build.gradle'), /versionCode 736\n\s+versionName '0\.7\.34'/);
 });

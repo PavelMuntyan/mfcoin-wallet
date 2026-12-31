@@ -2,12 +2,12 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
 import { AlarmNotice } from './ProvenNotices';
-import { assetProofText, formatAsset, formatMfc, isEmptyAssetBalance, recipientDisplay, shortHash, tokenText } from './format';
+import { accountAddress, assetProofText, formatAsset, formatMfc, isEmptyAssetBalance, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
-import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CheckView, HistoryDirection, ProvenAssetView } from '../shared/chain';
+import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CheckView, HistoryDirection, ProvenAssetView, ReviewStamp } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
 import { formatUnits } from '../shared/multisend';
-import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
+import { formProblem, friendlyError, noticeClass, pendingError, reviewIsOver } from './messages';
 import CheckCard, { historyStatus, useOpenWith } from './CheckCard';
 import { assetHistoryDirection } from '../background/asset-history';
 
@@ -45,7 +45,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
   const [decimals, setDecimals] = useState(12);
-  const [preview, setPreview] = useState<AssetPreview>();
+  const [preview, setPreview] = useState<AssetPreview & ReviewStamp>();
   const [metadataId, setMetadataId] = useState('');
   const [result, setResult] = useState<AssetResult>();
   // Errors of an operation, of loading the panel and of the history rows are shown where each happened.
@@ -107,7 +107,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     }
     setAssetId(String(last.assetId));
     if (!NO_AMOUNT.has(known.id)) setAmount(formatUnits(last.amount, last.decimals ?? 0));
-    if (known.id === 'transfer') setRecipient(recipientDisplay(last.recipient!).address);
+    if (known.id === 'transfer') setRecipient(accountAddress(last.recipient!));
   }, [checkStates]);
 
   // Only while somebody looks. One question for all of them.
@@ -207,7 +207,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setResult(undefined);
     setMetadataId('');
     try {
-      const response = await sendChainRequest<AssetPreview>({ type: 'chain.assetPreview', request: { sender: account.accountId, input: input() } });
+      const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetPreview', request: { sender: account.accountId, input: input() } });
       if (generation === requestGeneration.current) setPreview(response.data);
     } catch (caught) {
       if (generation === requestGeneration.current) {
@@ -228,7 +228,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setNotice('');
     setResult(undefined);
     try {
-      const response = await sendChainRequest<AssetPreview>({ type: 'chain.assetMetadataPreview', request: { accountId: account.id, historyId: entry.id } });
+      const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetMetadataPreview', request: { accountId: account.id, historyId: entry.id } });
       if (generation === requestGeneration.current) {
         setMetadataId(entry.id);
         setPreview(response.data);
@@ -249,7 +249,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setNotice('');
     try {
       const response = metadataId
-        ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, password } })
+        ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, confirmedPreview: preview, password } })
         : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
       if (generation !== requestGeneration.current) return;
       const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
@@ -266,6 +266,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
       await refresh(generation);
     } catch (caught) {
       if (generation === requestGeneration.current) {
+        if (reviewIsOver(caught)) { setPreview(undefined); setMetadataId(''); }
         setError(caught instanceof Error ? caught.message : 'Asset transaction failed');
         await refresh(generation);
       }
@@ -343,7 +344,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
                 <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>
                 <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
                 <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
-                <ConfirmSigning busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />
+                <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />
                 {errorMessage}
               </div>
             )}

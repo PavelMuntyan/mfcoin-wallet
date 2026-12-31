@@ -4,12 +4,13 @@ import type { ApiPromise } from '@polkadot/api';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { u8aToHex } from '@polkadot/util';
 import { waitReady } from '@polkadot/wasm-crypto';
-import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequestInput, MultisendResult, MultisendRowStatus, RefusedCheck, TransferStatus } from '../shared/chain';
+import type { HistoryEntry, MultisendPreview, MultisendPreviewRow, MultisendRequestInput, MultisendResult, MultisendRowStatus, RefusedCheck, ReviewStamp, TransferStatus } from '../shared/chain';
 import { assertMultisendFee, buildMultisendCall, formatUnits, markNewAccounts, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, validateMultisendRows } from '../shared/multisend';
 import { assertWalletNetwork, WALLET_NETWORK } from '../shared/network';
 import { getAccountById } from './accounts';
 import { endpointOf, getApi, readSubmitted, signingStart, spendableBalance, upsertHistory } from './chain';
 import { assertNoAlarm } from './proven';
+import { issueReview, openReview, type OpenReview } from './reviews';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction } from './transaction-lock';
 import { submissionFailure, submissionGivenUp } from './submission';
@@ -151,9 +152,9 @@ async function planBatch(api: ApiPromise, sender: string, input: MultisendReques
   };
 }
 
-export async function previewMultisend(sender: string, input: MultisendRequestInput): Promise<MultisendPreview> {
+export async function previewMultisend(sender: string, input: MultisendRequestInput): Promise<MultisendPreview & ReviewStamp> {
   const api = await getApi();
-  return (await planBatch(api, sender, input)).preview;
+  return issueReview('batch', sender, (await planBatch(api, sender, input)).preview);
 }
 
 /** The signed batch must be exactly what was reviewed: same asset, recipients and amounts. */
@@ -173,7 +174,7 @@ interface Outcome {
   rowStatus: MultisendRowStatus[];
 }
 
-async function multisendUnlocked(accountId: string, input: MultisendRequestInput, maxFee: string, confirmedPreview?: MultisendPreview): Promise<MultisendResult> {
+async function multisendUnlocked(accountId: string, input: MultisendRequestInput, maxFee: string, review: OpenReview<MultisendPreview>): Promise<MultisendResult> {
   const account = await getAccountById(accountId);
   if (!account) throw new Error('Account not found');
   if (account.kind === 'watchOnly') throw new Error('Watch-only accounts cannot sign');
@@ -181,7 +182,7 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
 
   const api = await getApi();
   const { preview, transfers } = await planBatch(api, account.accountId, input);
-  assertMultisendMatches(confirmedPreview, preview);
+  assertMultisendMatches(review.preview, preview);
   assertMultisendFee(BigInt(preview.fee), maxFee);
 
   await assertNoAlarm();
@@ -190,6 +191,7 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
 
+  review.take(account.accountId, api.genesisHash.toHex());
   const { signingNumber, options } = await signingStart(api);
   const extrinsic = await buildMultisendCall(api.tx as any, preview.assetId, transfers).signAsync(pair, options);
   const entry: HistoryEntry = {
@@ -261,13 +263,15 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   return { ...preview, hash: entry.hash, ...result };
 }
 
-export async function multisend(accountId: string, input: MultisendRequestInput, maxFee: string, confirmedPreview?: MultisendPreview): Promise<MultisendResult> {
+export async function multisend(accountId: string, input: MultisendRequestInput, maxFee: string, confirmedPreview: ReviewStamp): Promise<MultisendResult> {
+  const review = openReview<MultisendPreview>('batch', confirmedPreview, maxFee);
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
     if (!account) throw new Error('Account not found');
+    review.assertFor(account.accountId);
     if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
-    return await multisendUnlocked(accountId, input, maxFee, confirmedPreview);
+    return await multisendUnlocked(accountId, input, maxFee, review);
   } finally {
     release();
   }

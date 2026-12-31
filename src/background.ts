@@ -1,5 +1,6 @@
 import type { AccountRequest, AccountResponse, WalletState } from './shared/accounts';
-import type { ChainRequest, ChainResponse } from './shared/chain';
+import type { AssetPreview, ChainRequest, ChainResponse } from './shared/chain';
+import { issueReview, openReview } from './background/reviews';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import type { MultichainRequest, MultichainResponse } from './shared/multichain';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
@@ -121,11 +122,14 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await listDigitalAssets(request.request.accountId, request.request.cursor);
         break;
       case 'chain.assetPreview':
-        data = await previewAssetOperation(request.request.sender, request.request.input);
+        data = issueReview('asset', request.request.sender, await previewAssetOperation(request.request.sender, request.request.input));
         break;
       case 'chain.assetSubmit':
         await confirmPassword(request.request.password);
-        data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
+        {
+          const review = openReview<AssetPreview>('asset', request.request.confirmedPreview, request.request.maxFee);
+          data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, review.preview, review);
+        }
         break;
       case 'chain.multisendPreview':
         data = await previewMultisend(request.request.sender, request.request.input);
@@ -135,11 +139,15 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         data = await multisend(request.request.accountId, request.request.input, request.request.maxFee, request.request.confirmedPreview);
         break;
       case 'chain.assetMetadataPreview':
-        data = await previewPendingMetadata(request.request.accountId, request.request.historyId);
+        {
+          const account = await getAccountById(request.request.accountId);
+          if (!account) throw new Error('Account not found');
+          data = issueReview('metadata', account.accountId, await previewPendingMetadata(request.request.accountId, request.request.historyId), request.request.historyId);
+        }
         break;
       case 'chain.assetMetadataSubmit':
         await confirmPassword(request.request.password);
-        data = await submitPendingMetadata(request.request.accountId, request.request.historyId, request.request.maxFee);
+        data = await submitPendingMetadata(request.request.accountId, request.request.historyId, request.request.maxFee, openReview<AssetPreview>('metadata', request.request.confirmedPreview, request.request.maxFee, request.request.historyId));
         break;
       case 'chain.assetHistory':
         data = await getAssetHistory(request.request.accountId, request.request.direction, request.request.cursor);

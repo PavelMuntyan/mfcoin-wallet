@@ -186,12 +186,12 @@ test('UI and background: password or biometrics on every batch, reviewed fee as 
   const background = readFileSync(new URL('../src/background.ts', import.meta.url), 'utf8');
   assert.match(background, /case 'chain\.multisendSubmit':\s*await confirmPassword\(request\.request\.password\);\s*data = await multisend\(/);
   const panel = readFileSync(new URL('../src/ui/MultisendPanel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /<ConfirmSigning busy=\{busy\} disabled=\{hasPending\}/);
+  assert.match(panel, /<ConfirmSigning key=\{preview\.reviewId\} busy=\{busy\} disabled=\{hasPending\}/);
   assert.match(panel, /maxFee: preview\.fee, confirmedPreview: preview, password/);
   assert.equal((panel.match(/chain\.multisendSubmit/g) || []).length, 1);
   assert.doesNotMatch(panel, /<select|type="checkbox"|type="radio"/);
   const background2 = readFileSync(new URL('../src/background/multisend.ts', import.meta.url), 'utf8');
-  assert.match(background2, /assertMultisendMatches\(confirmedPreview, preview\);\s*assertMultisendFee\(BigInt\(preview\.fee\), maxFee\);/);
+  assert.match(background2, /assertMultisendMatches\(review\.preview, preview\);\s*assertMultisendFee\(BigInt\(preview\.fee\), maxFee\);/);
   assert.match(background2, /acquireAccountLock\(accountId\)/);
   assert.match(background2, /hasPendingTransaction\(/);
   assert.match(background2, /await signingStart\(api\)[\s\S]+signAsync\(pair, options\)/);

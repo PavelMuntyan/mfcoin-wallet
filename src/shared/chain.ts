@@ -22,10 +22,20 @@ export const ZERO_ACCOUNT = `0x${'00'.repeat(32)}`;
 export const isBurn = (accountId: string | null | undefined): boolean => accountId?.toLowerCase() === ZERO_ACCOUNT;
 export const BURN_WORD = 'BURN';
 
-/** What the user typed on the burn review, with the amount of that review. Without it nothing is sent to the zero account. */
+/** A review signs once, for the account and the network it was made for. */
+export interface ReviewStamp {
+  reviewId: string;
+  /** Account ID (hex) of the account that pays. */
+  sender: string;
+  genesis: string;
+}
+export const REVIEW_OVER = 'This review was already used or has expired. Review the payment again';
+
+/** What the user typed on the burn review, with that review and its amount. Without it nothing is sent to the zero account. */
 export interface BurnConfirmation {
   word: string;
   amount: string;
+  reviewId: string;
 }
 
 export interface TransferPreview {
@@ -300,18 +310,18 @@ export type ChainRequest =
   | { type: 'chain.provenAssets'; request: { accountId: string; assetIds: number[] } }
   | { type: 'chain.allowOnePayment'; request: Record<string, never> }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
-  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview; burn?: BurnConfirmation; password: string } }
+  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview & ReviewStamp; burn?: BurnConfirmation; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.checks'; request: { accountId: string } }
   | { type: 'chain.closeCheck'; request: { accountId: string; hash: string } }
   | { type: 'chain.assets'; request: { accountId: string } }
   | { type: 'chain.assetPreview'; request: { sender: string; input: AssetOperationInput } }
-  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview; password: string } }
+  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview & ReviewStamp; password: string } }
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
-  | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; password: string } }
+  | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; confirmedPreview: AssetPreview & ReviewStamp; password: string } }
   | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.digitalAssets'; request: { accountId: string; cursor?: string } }
   | { type: 'chain.multisendPreview'; request: { sender: string; input: MultisendRequestInput } }
-  | { type: 'chain.multisendSubmit'; request: { accountId: string; input: MultisendRequestInput; maxFee: string; confirmedPreview: MultisendPreview; password: string } };
+  | { type: 'chain.multisendSubmit'; request: { accountId: string; input: MultisendRequestInput; maxFee: string; confirmedPreview: MultisendPreview & ReviewStamp; password: string } };
 
 export type ChainResponse<T> = { ok: true; data: T } | { ok: false; error: string };

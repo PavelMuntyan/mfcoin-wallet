@@ -8,6 +8,7 @@ import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation
 import { getAccountById } from './accounts';
 import { endpointOf, getApi, getBalance, markUnreadable, openFreshApi, openSecondApi, readSubmitted, signingStart } from './chain';
 import { assertNoAlarm } from './proven';
+import type { OpenReview } from './reviews';
 import { readSecret } from './vault';
 import { acquireAccountLock, hasPendingTransaction, isAccountActive } from './transaction-lock';
 import { validateAssetBalances, validateAssetHistoryPage } from './explorer-validation';
@@ -399,13 +400,14 @@ async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promis
   }, fee, BigInt(entry.fee));
 }
 
-async function submitAssetOperationUnlocked(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview): Promise<AssetResult> {
+async function submitAssetOperationUnlocked(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview, review?: OpenReview<AssetPreview>): Promise<AssetResult> {
   if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
   const { account, pair } = await signingPair(accountId);
   const preview = await previewAssetOperation(account.accountId, input);
   assertPreviewMatches(confirmedPreview, preview);
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
   const api = await getApi();
+  review?.take(account.accountId, api.genesisHash.toHex());
   const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const base: AssetHistoryEntry = {
     id,
@@ -484,13 +486,15 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
 }
 
-export async function submitAssetOperation(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview): Promise<AssetResult> {
+/** A site's request is taken once by its own number (dapp.ts); an operation of the wallet page comes with its review. */
+export async function submitAssetOperation(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview, review?: OpenReview<AssetPreview>): Promise<AssetResult> {
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
     if (!account) throw new Error('Account not found');
+    review?.assertFor(account.accountId);
     if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('An asset transaction is already pending for this account');
-    return await submitAssetOperationUnlocked(accountId, input, maxFee, confirmedPreview);
+    return await submitAssetOperationUnlocked(accountId, input, maxFee, confirmedPreview, review);
   } finally {
     release();
   }
@@ -527,7 +531,7 @@ export async function previewPendingMetadata(accountId: string, historyId: strin
   };
 }
 
-export async function submitPendingMetadata(accountId: string, historyId: string, maxFee: string): Promise<AssetResult> {
+export async function submitPendingMetadata(accountId: string, historyId: string, maxFee: string, review?: OpenReview<AssetPreview>): Promise<AssetResult> {
   const release = acquireAccountLock(accountId);
   try {
     if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
@@ -536,6 +540,7 @@ export async function submitPendingMetadata(accountId: string, historyId: string
     if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
     const entry = await metadataEntry(accountId, historyId);
     const api = await getApi();
+    review?.take(account.accountId, api.genesisHash.toHex());
     const outcome = await submitMetadata(api, { ...entry, maxFee });
     const final = (await readHistory()).find((candidate) => candidate.id === historyId)!;
     return { operation: 'create', assetId: entry.assetId, hash: final.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'metadata' };

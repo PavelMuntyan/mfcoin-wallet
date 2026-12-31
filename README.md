@@ -21,8 +21,9 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - Import seed phrases and 32-byte private keys; add and switch watch-only accounts.
 - Native MFC spendable balance and canonical Receive QR codes.
 - Runtime gas preview with full recipient/network confirmation and a fee cap rechecked immediately before signing.
+- One review, one signature: the background uses a reviewed payment, batch or token operation once, only for the account and network it was made for.
 - Mortal transfers with a 64-block lifetime, `pending`, `finalized`, `failed` and `dropped` states.
-- Burn MFC: a payment to the zero address opens a burn review of its own. It is signed only after the exact word BURN and the password or biometrics; the background refuses the zero address in any other request, and neither a site nor Send to many can burn MFC.
+- Burn MFC: a payment to the zero address opens a burn review of its own. It is signed only after the exact word BURN and the password or biometrics; the background refuses the zero address for MFC in any other request, and neither a site nor Send to many can burn MFC.
 - Send to many: one all-or-nothing transaction (`utility.batchAll`) pays up to 100 recipients in MFC or one community asset, entered row by row or pasted as CSV (`address,amount[,asset]`). Every recipient is checked before signing, repeated addresses are flagged, and the total fee is capped at 1 MFC.
 - Several RPC endpoints per build (`MFCOIN_RPC_URL` takes a comma-separated list) with automatic fallback when one stops answering; an endpoint that reports another genesis is never used.
 - Pending history is stored before broadcast and reconciled only through the mortal expiry block after timeout or service-worker restart. Native and asset operations share an account lock and cross-history pending checks.

@@ -2,11 +2,11 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
 import { batchAssetTitle, formatAsset, formatMfc, shortHash, tokenTabLabel, tokenText } from './format';
-import { friendlyError, pendingError } from './messages';
+import { friendlyError, pendingError, reviewIsOver } from './messages';
 import ReviewRecipients from './ReviewRecipients';
 import CheckCard, { useOpenWith } from './CheckCard';
 import type { PublicAccount } from '../shared/accounts';
-import type { AssetBalances, CheckView, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult, MultisendRowStatus } from '../shared/chain';
+import type { AssetBalances, CheckView, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult, MultisendRowStatus, ReviewStamp } from '../shared/chain';
 import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
@@ -46,7 +46,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
   const [rows, setRows] = useState<Row[]>([{ key: 1, address: '', amount: '' }]);
   const [csv, setCsv] = useState('');
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
-  const [preview, setPreview] = useState<MultisendPreview>();
+  const [preview, setPreview] = useState<MultisendPreview & ReviewStamp>();
   const [result, setResult] = useState<MultisendResult>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -138,7 +138,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     setBusy(true);
     reset();
     try {
-      const response = await sendChainRequest<MultisendPreview>({ type: 'chain.multisendPreview', request: { sender: account.accountId, input: requestInput() } });
+      const response = await sendChainRequest<MultisendPreview & ReviewStamp>({ type: 'chain.multisendPreview', request: { sender: account.accountId, input: requestInput() } });
       if (current === generation.current) setPreview(response.data);
     } catch (caught) {
       if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Unable to calculate the batch fee');
@@ -164,7 +164,10 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
       if (refused || response.data.status === 'finalized') setRows([{ key: nextKey.current++, address: '', amount: '' }]);
       await onSent();
     } catch (caught) {
-      if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Batch send failed');
+      if (current === generation.current) {
+        if (reviewIsOver(caught)) setPreview(undefined);
+        setError(caught instanceof Error ? caught.message : 'Batch send failed');
+      }
     } finally {
       if (current === generation.current) {
         setBusy(false);
@@ -252,7 +255,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
               : <p>{previewSymbol} remaining <strong>{formatUnits(preview.tokenRemaining || '0', preview.decimals)}</strong></p>}
             <p>MFC remaining <strong>{formatMfc(preview.remaining)}</strong></p>
             {preview.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
-            <ConfirmSigning busy={busy} disabled={hasPending} label={`Sign and send to ${preview.count}`} busyLabel="Signing and sending…" onConfirm={confirm} />
+            <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send to ${preview.count}`} busyLabel="Signing and sending…" onConfirm={confirm} />
             {errorMessage}
           </div>
         )}

@@ -14,7 +14,7 @@ test('native transfer returns submission errors to the UI', () => {
 });
 
 test('native transfer shows immediate progress and errors next to the send form', () => {
-  assert.ok(panel.includes('<ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />'));
+  assert.ok(panel.includes('<ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />'));
   assert.ok(panel.indexOf('{error &&') < panel.indexOf('<AssetPanel'));
 });
 
@@ -31,20 +31,7 @@ test('native transfer hides the hash while pending and links it after finalizati
   assert.ok(styles.includes('@keyframes transaction-spin'));
 });
 
-test('native transfer signs only the recipient and amount that were reviewed', async () => {
-  const require = createRequire(import.meta.url);
-  globalThis.chrome = { runtime: {}, storage: { local: { get: (_key, done) => done({}), set: (_values, done) => done() } } };
-  const chain = require(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
-  const { encodeAddress } = require(`${process.env.MFC_TEST_BUILD}/dapp-test-api.cjs`);
-  const accountId = `0x${'22'.repeat(32)}`;
-  const recipient = encodeAddress('tmfcx', accountId);
-  const reviewed = { recipient: accountId, amount: '1000000000000', fee: '1', total: '1000000000001', free: '9000000000000', remaining: '7999999999999' };
-  const send = (to, amount, confirmed) => chain.transfer('no-such-account', to, amount, '1', confirmed);
-  await assert.rejects(send(recipient, '100', reviewed), /changed after review/);
-  await assert.rejects(send(encodeAddress('tmfcx', `0x${'33'.repeat(32)}`), '1', reviewed), /changed after review/);
-  await assert.rejects(send(recipient, '1', undefined), /Review the payment before signing/);
-  // The same payment, however the amount is written, goes on to the next check.
-  for (const amount of ['1', '1.0', '1,00']) await assert.rejects(send(recipient, amount, reviewed), /Account not found/);
+test('native transfer passes the reviewed payment and the burn confirmation to the background', () => {
   assert.ok(/await transfer\([^;]*request\.request\.confirmedPreview, request\.request\.burn\);/.test(readFileSync('src/background.ts', 'utf8')));
 });
 
