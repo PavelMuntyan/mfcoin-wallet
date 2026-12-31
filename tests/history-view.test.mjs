@@ -17,7 +17,7 @@ await build({
     export const list = (entries, accountId) => renderToStaticMarkup(<HistoryList entries={entries} accountId={accountId} />);` },
   outfile, bundle: true, platform: 'node', format: 'cjs', target: ['node20'], jsx: 'automatic', logLevel: 'error'
 });
-const { historyDays, historyDetail, historySign, historyState, historyTime, historyTitle, list } = createRequire(import.meta.url)(outfile);
+const { historyDays, historyDetail, historyRows, historySign, historyState, historyTime, historyTitle, list } = createRequire(import.meta.url)(outfile);
 
 const ME = `0x${'11'.repeat(32)}`;
 const OTHER = `0x${'33'.repeat(32)}`;
@@ -97,4 +97,24 @@ test('a row: title, sign, amount, who, time, the mark of the Explorer, and the r
   assert.match(text({ ...today, kind: 'multisend', recipient: null, recipients: 3, assetId: 7, assetAmount: '5', assetDecimals: 0, assetSymbol: 'T\u202eT' }), /\|Batch to 3\|−5 TT\|/);
   assert.match(list([today], ME), /href="[^"]+\/#\/tx\/0x(ab){32}" target="_blank" rel="noreferrer"/);
   assert.equal(historyTitle({ ...today, kind: 'reserved' }, ME), 'Reserved');
+});
+
+test('the fee of one payment is said once; a fee of its own and the fee of a batch keep their row', () => {
+  const pay = { ...sent, id: '2', kind: 'transfer' };
+  const fee = { ...sent, id: '1', kind: 'withdraw', recipient: null, amount: sent.fee };
+  const ids = (entries, account = ME) => historyRows(entries, account).map((entry) => entry.id);
+  assert.deepEqual(ids([pay, fee]), ['2']);
+  assert.match(list([pay, fee], ME), /Fee 0\.00148 MFC/);
+  assert.doesNotMatch(list([pay, fee], ME), /Fee \/ withdrawal/);
+  assert.deepEqual(ids([fee]), ['1'], 'a token operation has only its fee');
+  assert.deepEqual(ids([pay, { ...fee, hash: `0x${'cd'.repeat(32)}` }]), ['2', '1'], 'another transaction');
+  assert.deepEqual(ids([{ ...pay, hash: '' }, { ...fee, hash: '' }]), ['2', '1'], 'nothing that links them');
+  assert.deepEqual(ids([pay, { ...fee, amount: '1480000001' }]), ['2', '1'], 'another amount was taken');
+  assert.deepEqual(ids([{ ...pay, fee: '0' }, fee]), ['2', '1'], 'the payment does not know its fee');
+  assert.deepEqual(ids([{ ...pay, status: 'pending' }, fee]), ['2', '1'], 'the fee is not shown while it waits');
+  assert.deepEqual(ids([received, { ...fee, sender: OTHER }]), [undefined, '1'], 'not the account of this list');
+  const batch = [{ ...pay, id: '4' }, { ...pay, id: '3', recipient: ZERO }, fee];
+  assert.deepEqual(ids(batch), ['4', '3', '1']);
+  assert.equal(list(batch, ME).match(/0\.00148 MFC/g).length, 1, 'one fee for the whole batch');
+  assert.equal(batch[0].fee, sent.fee, 'the entries of the page are not changed');
 });

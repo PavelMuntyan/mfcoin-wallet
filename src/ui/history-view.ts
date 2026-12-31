@@ -66,6 +66,26 @@ export function historyTime(entry: HistoryEntry): string {
   return dateOf(entry)?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) || '';
 }
 
+/**
+ * The Explorer lists the fee of a payment as a movement of its own. One payment says its fee itself, so that row goes.
+ * Several payments of one transaction share one fee: there the row stays and the payments do not repeat it.
+ */
+export function historyRows(entries: HistoryEntry[], accountId: string): HistoryEntry[] {
+  const payments = new Map<string, HistoryEntry[]>();
+  for (const entry of entries) {
+    if (entry.hash && entry.sender === accountId && isPayment(entry)) payments.set(entry.hash, [...(payments.get(entry.hash) || []), entry]);
+  }
+  const rows: HistoryEntry[] = [];
+  for (const entry of entries) {
+    const same = payments.get(entry.hash) || [];
+    const [only] = same;
+    const feeRow = entry.kind === 'withdraw' && entry.sender === accountId && entry.status === 'finalized' && entry.amount === entry.fee;
+    if (feeRow && same.length === 1 && only?.status === 'finalized' && only.fee === entry.amount) continue;
+    rows.push(same.length > 1 && same.includes(entry) ? { ...entry, fee: '0' } : entry);
+  }
+  return rows;
+}
+
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /** Newest day first; the order inside a day stays. Entries without a time come last, under their own heading. */

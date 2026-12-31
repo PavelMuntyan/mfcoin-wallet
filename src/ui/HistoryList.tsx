@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { isBurn, type HistoryEntry } from '../shared/chain';
 import { EXPLORER_WEB_URL } from '../shared/network';
 import { formatAsset, formatMfc, historyTitle } from './format';
-import { historyDays, historyDetail, historySign, historyState, historyTime } from './history-view';
+import { historyDays, historyDetail, historyRows, historySign, historyState, historyTime } from './history-view';
 import { friendlyError, pendingError } from './messages';
 
 function historyHref(entry: HistoryEntry): string {
@@ -21,7 +21,7 @@ export default function HistoryList({ entries, accountId }: { entries: HistoryEn
 
   return (
     <div className="history-list">
-      {historyDays(entries, Math.max(now, Date.now())).map((day) => (
+      {historyDays(historyRows(entries, accountId), Math.max(now, Date.now())).map((day) => (
         <section key={day.title}>
           <h3>{day.title}</h3>
           {day.entries.map((entry) => {
