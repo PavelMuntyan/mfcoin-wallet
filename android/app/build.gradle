@@ -24,8 +24,8 @@ android {
         applicationId 'life.mf.wallet.mainnet'
         minSdk 26
         targetSdk 36
-        versionCode 736
-        versionName '0.7.34'
+        versionCode 737
+        versionName '0.7.35'
         manifestPlaceholders = [appLabel: 'MFCoin Wallet']
     }
 
