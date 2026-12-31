@@ -5,6 +5,8 @@ import type { DigitalAsset, DigitalAssetsResult } from '../shared/digital-assets
 import type { PublicAccount, WalletState } from '../shared/accounts';
 import { NETWORK_LABEL } from '../shared/network';
 import { cleanText } from '../shared/text';
+import { isBurn } from '../shared/chain';
+import { BurnWarning } from './Burn';
 import { sendDappRequest } from './dapp-api';
 import { ConfirmSigning } from './ConfirmSigning';
 import CheckCard, { useChecks } from './CheckCard';
@@ -367,6 +369,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         <>
           <p className="intro">Verify the network, asset, amount and fee. The wallet will show transaction progress until finalization.</p>
           <div className="confirmation-address"><span>Account “{cleanText(pending.account.name)}” · {NETWORK_LABEL}</span><code>{pending.account.address}</code></div>
+          {isBurn(preview?.recipient) && <BurnWarning what="tokens" />}
           {preview && (
             <div className="preview-card">
               <p>Operation <strong>{preview.operation.toUpperCase()} · ASSET #{preview.assetId}</strong></p>
@@ -382,7 +385,7 @@ export default function DappRequestPanel({ id, state }: Props) {
               {preview.operation === 'thaw' && <p>Transfers <strong>Enabled again for every holder</strong></p>}
               {preview.recipientTouchRequired && <p>Recipient balance <strong>Opened by you first (refundable 0.001 MFC deposit), because the recipient has no MFC</strong></p>}
               {preview.operation !== 'create' && preview.operation !== 'destroy' && preview.operation !== 'lockMint' && preview.operation !== 'freeze' && preview.operation !== 'thaw' && preview.operation !== 'projectMetadata' && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
-              <p>Network fee, at most <strong>{formatMfcExact(preview.fee)}</strong></p>
+              <p>Network fee, about <strong>{formatMfcExact(preview.fee)}</strong></p>
               <p>Fee + refundable reserves <strong>{formatMfcExact(preview.nativeTotal)}</strong></p>
               <p>MFC balance after <strong>{formatMfcExact(preview.remaining)}</strong></p>
             </div>

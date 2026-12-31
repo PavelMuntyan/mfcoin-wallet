@@ -30,7 +30,7 @@ test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Ch
   });
 
   await t.test('Back drops the review: no card, the background forgets it, nothing is signed', () => {
-    assert.deepEqual(seen.review, ['Check the payment', 'Check the payment', true, ['Amount', 'Network fee, at most', 'You pay in total', 'Balance after']]);
+    assert.deepEqual(seen.review, ['Check the payment', 'Check the payment', true, ['Amount', 'Network fee, about', 'You pay in total', 'Balance after']]);
     assert.equal(seen.left[0], 'Send MFC');
     assert.equal(seen.left[1][1], '1.5');
     assert.deepEqual(seen.left.slice(2), [false, 'chain.dropReview', 'r1']);
@@ -79,17 +79,46 @@ test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Ch
   });
 
   await t.test('burning tokens needs the typed word, and the word goes with its review', () => {
-    assert.deepEqual(seen.burn, ['These tokens will be destroyed for good. Nobody can return them.', 'BURN · ASSET #1 · MAIN NET · UNVERIFIEDTest (TST)', ['Amount 5 TST', 'Network fee, at most 0.00151 MFC', 'MFC balance after 8 MFC']]);
+    assert.deepEqual(seen.burn, ['These tokens will be destroyed for good. Nobody can return them.', 'BURN · ASSET #1 · MAIN NET · UNVERIFIEDTest (TST)', ['Amount 5 TST', 'Network fee, about 0.00151 MFC', 'MFC balance after 8 MFC']]);
     assert.deepEqual(seen.burnLocked, [true, 'danger-button', true, false]);
-    assert.deepEqual(seen.burnAgain, ['', true, ['Amount 6 TST', 'Network fee, at most 0.00151 MFC', 'Fee + deposit for the burn address 0.00251 MFC', 'MFC balance after 8 MFC']]);
+    assert.deepEqual(seen.burnAgain, ['', true, ['Amount 6 TST', 'Network fee, about 0.00151 MFC', 'Fee + deposit for the burn address 0.00251 MFC', 'MFC balance after 8 MFC']]);
     assert.deepEqual(seen.burnSent, [1, 'BURN', '6000000', true]);
+  });
+
+  await t.test('an error does not stay on a form it does not belong to', () => {
+    assert.match(seen.stale[0], /^Incorrect password/);
+    assert.deepEqual(seen.stale.slice(1), ['Send MFC', null, true, null]);
+  });
+
+  await t.test('a token or batch review that another view covers is dropped: a biometric answer signs nothing', () => {
+    assert.deepEqual(seen.covered, [1, true, 0, false]);
+    assert.deepEqual(seen.tokenBack, [1, 0, false, true]);
+    assert.deepEqual(seen.tokenLate, [false, true]);
+    assert.deepEqual(seen.batchCovered, [2, true, 0]);
+    assert.equal(seen.batchFee, 'Network fee, about 0.002 MFC');
+  });
+
+  await t.test('leaving the backup tells the background to forget the seed', () => {
+    assert.deepEqual(seen.backupLeft[0], ['c1']);
+    assert.match(seen.backupLeft[1], /^The account was not created\. Do not use the words/);
+  });
+
+  await t.test('the Back button of Android does nothing while the account is being created', () => {
+    const still = ['Back up the new account', 2, false];
+    assert.deepEqual(seen.creating, [still, still, still]);
+    assert.deepEqual(seen.created, ['Backup verified. Account created.', 0, 1]);
+  });
+
+  await t.test('a site that asks to destroy tokens: the same warning as in the wallet, without the typed word', () => {
+    const warning = ['These tokens will be destroyed for good. Nobody can return them.', false];
+    assert.deepEqual(seen.requestWarning, [null, warning, warning]);
   });
 
   await t.test('the token request of a site names the account and the network, and keeps every row', () => {
     const [[site, account], rows] = seen.request;
     assert.deepEqual([site, account[0]], [['Site', 'https://mf.life'], 'Account “A B” · Main Net']);
     assert.match(account[1], /^mfcx1\w{50,}$/);
-    assert.deepEqual(rows, ['Operation TRANSFER · ASSET #1', 'Name Test (TST) · UNVERIFIED', 'Amount 5 TST', 'Network fee, at most 0.001510000000 MFC', 'Fee + refundable reserves 0.001510000000 MFC', 'MFC balance after 8.000000000000 MFC']);
+    assert.deepEqual(rows, ['Operation TRANSFER · ASSET #1', 'Name Test (TST) · UNVERIFIED', 'Amount 5 TST', 'Network fee, about 0.001510000000 MFC', 'Fee + refundable reserves 0.001510000000 MFC', 'MFC balance after 8.000000000000 MFC']);
   });
 
   await t.test('Settings: the connected site and Disconnect in the browser extension only', () => {

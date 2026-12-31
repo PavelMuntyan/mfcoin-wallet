@@ -5,7 +5,7 @@
 type Page = Pick<Window, 'addEventListener'> & { history: Pick<History, 'state' | 'pushState' | 'go'> };
 
 export function createSystemBack(page: Page) {
-  const open: Array<() => void> = [];
+  const open: Array<() => boolean | void> = [];
   let moving = false;
   const step = (): number => Number((page.history.state as { walletStep?: number } | null)?.walletStep) || 0;
 
@@ -20,7 +20,12 @@ export function createSystemBack(page: Page) {
   }
 
   page.addEventListener('popstate', () => {
-    if (!moving) while (open.length > step()) open.pop()!();
+    while (!moving && open.length > step()) {
+      const close = open.pop()!;
+      if (close() !== false) continue;
+      open.push(close);
+      break;
+    }
     moving = false;
     sync();
   });
@@ -28,8 +33,8 @@ export function createSystemBack(page: Page) {
   sync();
 
   return {
-    /** Returns what ends it, for a view that closes in another way. */
-    opened(close: () => void): () => void {
+    /** `close` answers false when the view cannot close now: its step comes back. Returns what ends it, for a view that closes in another way. */
+    opened(close: () => boolean | void): () => void {
       open.push(close);
       sync();
       return () => {

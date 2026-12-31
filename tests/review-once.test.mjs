@@ -264,6 +264,23 @@ test('tokens are burned only with the word typed on that review, by Burn and by 
   refused(await ask('chain.assetSubmit', { accountId: main.id, input, maxFee: preview.fee, confirmedPreview: preview, burn: { word: 'BURN', amount: preview.amount, reviewId: preview.reviewId }, password: PASSWORD }), /not a burn/);
 });
 
+test('a backup that was left creates no account any more; only a page of the wallet can say so', async () => {
+  const create = async () => {
+    const { backup } = await ask('accounts.create', { name: 'New' });
+    return { creationId: backup.creationId, words: backup.wordIndexes.map((index) => backup.mnemonic.split(' ')[index]) };
+  };
+  const left = await create();
+  refused(await ask('accounts.discardBackup', left, { id: 'wallet', url: 'https://mf.life/tokens/', tab: { id: 1 } }), /Privileged wallet UI required/);
+  assert.equal((await ask('accounts.discardBackup', { creationId: left.creationId })).ok, true);
+  refused(await ask('accounts.confirmBackup', left), /Backup confirmation expired/);
+  // Leaving an old one does not end a newer one.
+  const next = await create();
+  assert.equal((await ask('accounts.discardBackup', { creationId: left.creationId })).ok, true);
+  const { ok: created, state } = await ask('accounts.confirmBackup', next);
+  assert.equal(created, true);
+  assert.equal(state.accounts.filter((item) => item.name === 'New').length, 1);
+});
+
 test('only a page of the wallet can read or disconnect the connected site', async () => {
   const origin = 'https://mf.life';
   const permissions = [{ origin, accountId: main.id, network: 'testnet', createdAt: 1 }];

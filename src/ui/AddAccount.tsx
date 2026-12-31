@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { sendWalletRequest } from './api';
 import { formProblem, friendlyError } from './messages';
 import { useSystemBack } from './useSystemBack';
@@ -24,6 +24,10 @@ const ACCOUNT_TABS: { id: AccountTab; label: string }[] = [
   { id: 'watchOnly', label: 'Watch-only' }
 ];
 
+function discard(creationId: string): void {
+  void sendWalletRequest({ type: 'accounts.discardBackup', request: { creationId } }).catch(() => undefined);
+}
+
 /** New, import or watch-only. Everything typed here is gone when the view closes. */
 export default function AddAccount({ accounts, firstTab, onBack, onAdded }: Props) {
   const [name, setName] = useState(`Account ${accounts + 1}`);
@@ -38,12 +42,19 @@ export default function AddAccount({ accounts, firstTab, onBack, onAdded }: Prop
   const [notice, setNotice] = useState<{ at: Spot; text: string }>();
   const [busy, setBusy] = useState(false);
 
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
   /** The words belong to no account yet; whoever wrote them down must know that they are of no use. */
-  function leaveBackup() {
+  function leaveBackup(): boolean {
+    // The account is being created: too late to say that it was not.
+    if (busy || !backup) return false;
+    discard(backup.creationId);
     setBackup(undefined);
     setBackupWords([]);
     setError(undefined);
     setNotice({ at: 'create', text: 'The account was not created. Do not use the words you just saw: a new account gets new words.' });
+    return true;
   }
 
   useSystemBack(Boolean(backup), leaveBackup);
@@ -86,7 +97,8 @@ export default function AddAccount({ accounts, firstTab, onBack, onAdded }: Prop
   async function create(event: FormEvent<HTMLFormElement>) {
     if (incomplete('create', event)) return;
     const response = await run('create', () => sendWalletRequest({ type: 'accounts.create', request: { name } }));
-    if (response?.backup) {
+    if (response?.backup && !mounted.current) discard(response.backup.creationId);
+    else if (response?.backup) {
       setBackup(response.backup);
       setBackupHidden(false);
       setBackupWords(response.backup.wordIndexes.map(() => ''));
@@ -119,7 +131,7 @@ export default function AddAccount({ accounts, firstTab, onBack, onAdded }: Prop
 
   if (backup) return (
     <section className="add-account">
-      <ViewHeader title="Back up the new account" onBack={() => { if (!busy) leaveBackup(); }} />
+      <ViewHeader title="Back up the new account" onBack={leaveBackup} />
       <section className="backup-card" aria-label="Seed phrase backup">
         <p className="eyebrow">SAVE THIS SEED PHRASE OFFLINE</p>
         <h2>Confirm your backup.</h2>

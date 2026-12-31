@@ -653,3 +653,4 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .assets-content .burn-warning { margin: 0; }
 .token-request { padding-top: 20px; }
 .token-request h1 { font-size: 26px; }
+.dapp-confirmation .burn-warning { margin: 0 0 8px; }

@@ -13,6 +13,7 @@ import MultisendPanel from './MultisendPanel';
 import BalanceCard, { AvailableAmount } from './BalanceCard';
 import CopyButton from './CopyButton';
 import { useSystemBack } from './useSystemBack';
+import { dropReview, useReview } from './useReview';
 import ViewHeader from './ViewHeader';
 import { nextProof } from './balance-view';
 import { lastSent, type Outcome } from './last-sent';
@@ -38,10 +39,6 @@ interface Props {
 
 const sent = lastSent<TransferResult>();
 
-function dropReview(reviewId: string): void {
-  void sendChainRequest({ type: 'chain.dropReview', request: { reviewId } }).catch(() => undefined);
-}
-
 export default function ChainPanel({ account, view, onView, onChange, onDeleted, onProof }: Props) {
   const [qr, setQr] = useState('');
   const [balance, setBalance] = useState<BalanceView>();
@@ -59,8 +56,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
   const requestGeneration = useRef(0);
   /** Counts edits of the send form: a preview belongs only to the fields it was asked for. */
   const formRevision = useRef(0);
-  /** The review whose signature was confirmed: until there is an answer it is not dropped. Emptied when it leaves the screen. */
-  const signingReview = useRef('');
+  const signingReview = useReview(preview?.reviewId);
   const sendButton = useRef<HTMLButtonElement>(null);
   const receiveButton = useRef<HTMLButtonElement>(null);
   const lastView = useRef(view);
@@ -119,15 +115,6 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
 
   // Only when the proof changes: after a switch the old proof is cleared first, so it never goes to the new account.
   useEffect(() => { onProof?.(account.accountId, proven); }, [proven]);
-
-  // A review that is no longer on the screen (Back, an edit, another account, a lock) cannot be signed later.
-  useEffect(() => {
-    if (!preview) return;
-    return () => {
-      if (signingReview.current === preview.reviewId) signingReview.current = '';
-      else dropReview(preview.reviewId);
-    };
-  }, [preview]);
 
   useEffect(() => {
     const before = lastView.current;
@@ -209,12 +196,14 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
   function leaveReview() {
     formRevision.current += 1;
     setPreview(undefined);
+    setError('');
   }
 
   function editForm(update: () => void) {
     formRevision.current += 1;
     update();
     setPreview(undefined);
+    setError('');
   }
 
   async function previewTransfer(event: FormEvent<HTMLFormElement>) {
@@ -266,16 +255,14 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
   async function confirmTransfer(password: string, burnWord = '') {
     if (!preview || hasPending) return;
     const { reviewId } = preview;
-    signingReview.current = reviewId;
+    signingReview.begin(reviewId);
     const generation = requestGeneration.current;
     setBusy(true);
     setError('');
     setNotice('');
     const run = sent.start(account.id, sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } }).then((response) => response.data));
     await follow(run, generation, true);
-    // Left meanwhile: after a wrong password it would still be open.
-    if (signingReview.current !== reviewId) dropReview(reviewId);
-    else signingReview.current = '';
+    signingReview.end(reviewId);
   }
 
   /** Shows a signed payment until it has a result. `own`: the form still has its fields; after a switch it has none of it. */
@@ -347,7 +334,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
         {preview.burn && <BurnWarning what="MFC" />}
         <div className={`confirmation-address${preview.burn ? ' burn-recipient' : ''}`}><span>{preview.burn ? 'Burn address' : 'Recipient'} · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
         <p>{preview.burn ? 'Burn' : 'Amount'} <strong>{formatMfc(preview.amount)}</strong></p>
-        <p>Network fee, at most <strong>{formatMfc(preview.fee)}</strong></p>
+        <p>Network fee, about <strong>{formatMfc(preview.fee)}</strong></p>
         <p>You pay in total <strong>{formatMfc(preview.total)}</strong></p>
         <p>Balance after <strong>{formatMfc(preview.remaining)}</strong></p>
         {!preview.burn && <p className="form-info">Check the address. A payment cannot be cancelled or returned.</p>}
@@ -442,7 +429,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
             {history.length ? (
               <HistoryList entries={history} accountId={account.accountId} />
             ) : (
-              <p className="watch-note">No transactions from this device yet.</p>
+              <p className="watch-note">{historyPage?.source === 'local' ? 'No transactions from this device yet.' : 'No transactions yet.'}</p>
             )}
             <nav className="pagination-controls" aria-label="Account history pages">
               <button className="load-more" type="button" hidden={!historyPage?.hasNewer} onClick={() => loadHistory('after')}>← Newer 30</button>
@@ -452,10 +439,10 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
         )}
 
         {canSend && (
-          <MultisendPanel account={account} hasPending={hasPending} checks={checks.filter((check) => check.kind === 'multisend')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
+          <MultisendPanel account={account} shown={view === 'main'} hasPending={hasPending} checks={checks.filter((check) => check.kind === 'multisend')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} onSent={async () => { await Promise.all([loadBalance(), loadHistory()]); }} />
         )}
 
-        {ownNetwork && <AssetPanel account={account} checking={checking} checks={checks.filter((check) => check.kind === 'asset')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} />}
+        {ownNetwork && <AssetPanel account={account} shown={view === 'main'} checking={checking} checks={checks.filter((check) => check.kind === 'asset')} reloadChecks={reloadChecks} onCloseCheck={closeCheck} />}
 
         {ownNetwork && <DigitalAssetsPanel account={account} />}
 

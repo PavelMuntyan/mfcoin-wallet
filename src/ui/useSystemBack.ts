@@ -8,7 +8,7 @@ export function startSystemBack() {
   return back ??= globalThis.MFCoinAndroid ? createSystemBack(window) : undefined;
 }
 
-export function useSystemBack(open: boolean, onBack: () => void): void {
+export function useSystemBack(open: boolean, onBack: () => boolean | void): void {
   const latest = useRef(onBack);
   latest.current = onBack;
   useEffect(() => open ? startSystemBack()?.opened(() => latest.current()) : undefined, [open]);

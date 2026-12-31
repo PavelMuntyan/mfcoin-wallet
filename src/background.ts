@@ -3,7 +3,7 @@ import type { AssetPreview, ChainRequest, ChainResponse } from './shared/chain';
 import { assertTokenBurnConfirmed, dropReview, issueReview, openReview } from './background/reviews';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import type { MultichainRequest, MultichainResponse } from './shared/multichain';
-import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
+import { addWatchOnly, confirmBackup, createAccount, discardBackup, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
 import { deleteHistoryForAccount, getBalance, getBalances, getHistory, maxTransfer, previewTransfer, transfer } from './background/chain';
 import { WALLET_NETWORK } from './shared/network';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
@@ -42,6 +42,10 @@ async function handle(request: AccountRequest): Promise<AccountResponse> {
       }
       case 'accounts.confirmBackup':
         state = await confirmBackup(request.request.creationId, request.request.words);
+        break;
+      case 'accounts.discardBackup':
+        discardBackup(request.request.creationId);
+        state = await getState();
         break;
       case 'accounts.importSeed':
         state = await importSeed(request.request.name, request.request.mnemonic);

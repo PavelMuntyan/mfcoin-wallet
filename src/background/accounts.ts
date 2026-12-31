@@ -100,6 +100,11 @@ export function discardPendingCreation(): void {
   pendingCreation = undefined;
 }
 
+/** Only the creation it names: another window may have started a new one since. */
+export function discardBackup(creationId: string): void {
+  if (pendingCreation?.creationId === creationId) discardPendingCreation();
+}
+
 export async function createAccount(name: string): Promise<{ state: WalletState; backup: BackupChallenge }> {
   if (!isUnlocked()) throw new Error('Wallet is locked');
   const accounts = await readAccounts();

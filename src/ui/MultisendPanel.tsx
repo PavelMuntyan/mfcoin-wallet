@@ -5,6 +5,8 @@ import { batchAssetTitle, formatAsset, formatMfc, shortHash, tokenTabLabel, toke
 import { friendlyError, pendingError, reviewIsOver } from './messages';
 import ReviewRecipients from './ReviewRecipients';
 import CheckCard, { useOpenWith } from './CheckCard';
+import { useSystemBack } from './useSystemBack';
+import { dropReview, useReview } from './useReview';
 import { lastSent, type Outcome } from './last-sent';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, CheckView, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult, MultisendRowStatus, ReviewStamp } from '../shared/chain';
@@ -15,6 +17,8 @@ interface Row { key: number; address: string; amount: string; asset?: string; li
 
 interface Props {
   account: PublicAccount;
+  /** False while another view covers the panel. */
+  shown: boolean;
   /** Another transaction of this account is still pending. */
   hasPending: boolean;
   /** Batches a node refused, newest first. */
@@ -42,7 +46,7 @@ function StatusRows({ rows, status, decimals }: { rows: Array<{ address: string;
 }
 
 /** Roadmap item 14: one batch transaction (utility.batchAll) that pays up to 100 recipients in MFC or one token. */
-export default function MultisendPanel({ account, hasPending, checks, reloadChecks, onCloseCheck, onSent }: Props) {
+export default function MultisendPanel({ account, shown, hasPending, checks, reloadChecks, onCloseCheck, onSent }: Props) {
   const [assets, setAssets] = useState<CommunityAsset[]>([]);
   const [assetId, setAssetId] = useState<number | null>(null);
   const [mode, setMode] = useState<'rows' | 'csv'>('rows');
@@ -61,6 +65,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
   const checking = checks.some((check) => check.state === 'checking');
   const panel = useOpenWith(checks);
   const returned = useRef('');
+  const signingReview = useReview(preview?.reviewId);
 
   useEffect(() => {
     generation.current += 1;
@@ -100,12 +105,24 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     setRows(last.rows.map((row) => ({ key: nextKey.current++, address: row.address, amount: formatUnits(row.amount, last.decimals ?? MFC_DECIMALS) })));
   }, [checks[0]?.hash, checks[0]?.state]);
 
+  // Send or Receive covers this panel: nothing may be signed here that nobody sees.
+  useEffect(() => { if (!shown) leaveReview(); }, [shown]);
+  useSystemBack(shown && Boolean(preview), leaveReview);
+
   const selected = assetId === null ? null : assets.find((asset) => asset.assetId === assetId);
   const decimals = selected ? selected.decimals : MFC_DECIMALS;
   const symbol = selected ? (tokenText(selected.symbol) || `#${selected.assetId}`) : 'MFC';
   const filled = rows.filter((row) => row.address.trim() || row.amount.trim());
   const check = useMemo(() => validateMultisendRows(filled, { network: WALLET_NETWORK, sender: account.accountId, assetId, decimals }), [rows, assetId, decimals, account.accountId]);
   const rowError = (index: number) => check.rows[filled.indexOf(rows[index]!)]?.error;
+
+  /** Back to the list. A signature that was already confirmed goes on and is followed. */
+  function leaveReview() {
+    formRevision.current += 1;
+    if (!preview) return;
+    setPreview(undefined);
+    setError('');
+  }
 
   /** Every change of the list or the asset ends here. */
   function reset() {
@@ -166,6 +183,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     try {
       const response = await sendChainRequest<MultisendPreview & ReviewStamp>({ type: 'chain.multisendPreview', request: { sender: account.accountId, input: requestInput() } });
       if (current()) setPreview(response.data);
+      else dropReview(response.data.reviewId);
     } catch (caught) {
       if (current()) setError(caught instanceof Error ? caught.message : 'Unable to calculate the batch fee');
     } finally {
@@ -175,11 +193,14 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
 
   async function confirm(password: string) {
     if (!preview || hasPending) return;
+    const { reviewId } = preview;
+    signingReview.begin(reviewId);
     const current = generation.current;
     setBusy(true);
     setError('');
     const run = sent.start(account.id, sendChainRequest<MultisendResult>({ type: 'chain.multisendSubmit', request: { accountId: account.id, input: requestInput(), maxFee: preview.fee, confirmedPreview: preview, password } }).then((response) => response.data));
     await follow(run, current, true);
+    signingReview.end(reviewId);
   }
 
   /** Shows a signed batch until it has a result. `own`: the form still has its list; after a switch it has none of it. */
@@ -286,7 +307,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
             <ReviewRecipients rows={preview.rows} decimals={preview.decimals} />
             <p>Recipients <strong>{preview.count}</strong></p>
             <p>Total <strong>{amountText(preview.total, preview.decimals, preview.symbol)}</strong></p>
-            <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
+            <p>Network fee, about <strong>{formatMfc(preview.fee)}</strong></p>
             {preview.assetId === null
               ? <p>Total with fee <strong>{formatMfc(preview.nativeTotal)}</strong></p>
               : <p>{previewSymbol} remaining <strong>{formatUnits(preview.tokenRemaining || '0', preview.decimals)}</strong></p>}

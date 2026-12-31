@@ -11,6 +11,8 @@ import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network'
 import { formatUnits } from '../shared/multisend';
 import { formProblem, friendlyError, noticeClass, pendingError, reviewIsOver } from './messages';
 import CheckCard, { historyStatus, useOpenWith } from './CheckCard';
+import { useSystemBack } from './useSystemBack';
+import { dropReview, useReview } from './useReview';
 import { lastSent, type Outcome } from './last-sent';
 import { assetHistoryDirection } from '../background/asset-history';
 
@@ -30,6 +32,8 @@ const sent = lastSent<Submitted>();
 
 interface Props {
   account: PublicAccount;
+  /** False while another view covers the panel. */
+  shown: boolean;
   /** Any refused transaction of this account is still being checked. */
   checking: boolean;
   /** Token operations a node refused, newest first. */
@@ -38,7 +42,7 @@ interface Props {
   onCloseCheck(hash: string): Promise<void>;
 }
 
-export default function AssetPanel({ account, checking, checks, reloadChecks, onCloseCheck }: Props) {
+export default function AssetPanel({ account, shown, checking, checks, reloadChecks, onCloseCheck }: Props) {
   const [operation, setOperation] = useState<AssetOperation>('create');
   const [balances, setBalances] = useState<AssetBalances>({ assets: [], supported: true, truncated: false });
   const [open, setOpen] = useState(false);
@@ -73,6 +77,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
   const checkStates = checks.map(({ hash, state }) => `${hash}:${state}`).join();
   const panel = useOpenWith(checks);
   const returned = useRef('');
+  const signingReview = useReview(preview?.reviewId);
   /** Tokens on their way to the zero account, by Burn or by Send. */
   const burning = isBurn(preview?.recipient);
   const hasPending = checking || history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
@@ -136,6 +141,10 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     if (!NO_AMOUNT.has(known.id)) setAmount(formatUnits(last.amount, last.decimals ?? 0));
     if (known.id === 'transfer') setRecipient(accountAddress(last.recipient!));
   }, [checkStates]);
+
+  // Send or Receive covers this panel: nothing may be signed here that nobody sees.
+  useEffect(() => { if (!shown) leaveReview(); }, [shown]);
+  useSystemBack(shown && open && Boolean(preview), leaveReview);
 
   // Only while somebody looks. One question for all of them.
   useEffect(() => {
@@ -211,11 +220,21 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     copyTimer.current = setTimeout(() => setCopiedHash(''), 1800);
   }
 
+  /** Back to the form, with its fields. A signature that was already confirmed goes on and is followed. */
+  function leaveReview() {
+    formRevision.current += 1;
+    if (!preview) return;
+    setPreview(undefined);
+    setMetadataId('');
+    setError('');
+  }
+
   // An answer that was asked for other fields must not appear under the edited form.
   function editForm(update: () => void) {
     formRevision.current += 1;
     update();
     setPreview(undefined);
+    setError('');
   }
 
   function changeOperation(next: AssetOperation) {
@@ -247,6 +266,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     try {
       const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetPreview', request: { sender: account.accountId, input: input() } });
       if (current()) setPreview(response.data);
+      else dropReview(response.data.reviewId);
     } catch (caught) {
       if (current()) {
         setPreview(undefined);
@@ -260,6 +280,8 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
   async function reviewMetadata(entry: AssetHistoryEntry) {
     if (!entry.id) return;
     const generation = requestGeneration.current;
+    const revision = formRevision.current;
+    const current = () => generation === requestGeneration.current && revision === formRevision.current;
     setBusy(true);
     setError('');
     setHistoryError('');
@@ -268,10 +290,10 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     sent.forget(account.id);
     try {
       const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetMetadataPreview', request: { accountId: account.id, historyId: entry.id } });
-      if (generation === requestGeneration.current) {
+      if (current()) {
         setMetadataId(entry.id);
         setPreview(response.data);
-      }
+      } else dropReview(response.data.reviewId);
     } catch (caught) {
       if (generation === requestGeneration.current) setHistoryError(caught instanceof Error ? caught.message : 'Unable to preview metadata');
     } finally {
@@ -281,6 +303,8 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
 
   async function submit(password: string, burnWord = '') {
     if (!preview || hasPending) return;
+    const { reviewId } = preview;
+    signingReview.begin(reviewId);
     const generation = requestGeneration.current;
     setBusy(true);
     setError('');
@@ -290,6 +314,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
       ? sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, confirmedPreview: preview, password } })
       : sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, ...(burning ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } });
     await follow(sent.start(account.id, request.then(({ data }) => ({ data, metadata }))), generation, true);
+    signingReview.end(reviewId);
   }
 
   /** Shows a signed operation until it has a result. `own`: the form still has its fields; after a switch it has none of it. */
@@ -392,7 +417,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
                 {preview.recipient && preview.operation !== 'burn' && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
                 {preview.recipientTouchRequired && <p className="watch-note">The recipient has no MFC yet. As the token admin you first open their token balance (a refundable 0.001 MFC deposit from you), then send. Two transactions, one approval.</p>}
                 {preview.operation !== 'create' && !NO_AMOUNT.has(preview.operation) && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
-                <p>{metadataId ? 'Network fee of both steps, at most' : 'Network fee, at most'} <strong>{formatMfc(preview.fee)}</strong></p>
+                <p>{metadataId ? 'Network fee of both steps, about' : 'Network fee, about'} <strong>{formatMfc(preview.fee)}</strong></p>
                 {(metadataId || preview.nativeTotal !== preview.fee) && <p>{metadataId ? 'Fee of this step + reserve' : burning ? 'Fee + deposit for the burn address' : 'Fee + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>}
                 <p>MFC balance after <strong>{formatMfc(preview.remaining)}</strong></p>
                 {burning

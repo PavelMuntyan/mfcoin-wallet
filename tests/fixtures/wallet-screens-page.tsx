@@ -40,6 +40,8 @@ const answers: Record<string, (request: any) => unknown> = {
   'chain.assetPreview': ({ sender, input }) => ({ operation: input.operation, assetId: Number(input.assetId), amount: String(Number(input.amount) * 1e6), fee: '1510000000', nativeTotal: input.amount === '6' ? '2510000000' : '1510000000', remaining: String(8 * MFC), name: 'Test', symbol: 'TST', decimals: 6, recipient: hex(input.operation === 'burn' ? '00' : '33'), reviewId: `t${++reviews}`, sender, genesis: 'g' }),
   'chain.assetSubmit': () => ({ operation: 'burn', assetId: 1, hash: hex('dd'), blockHash: hex('bb'), status: 'finalized', fee: '1', stage: 'operation' }),
   'dapp.getPending': () => ({ id: 'x', kind: 'sign', origin: 'https://mf.life', account: { ...A, name: 'A\u202e\n B' }, input: { operation: 'transfer' }, preview: { operation: 'transfer', assetId: 1, amount: '5000000', recipient: hex('33'), fee: '1510000000', nativeTotal: '1510000000', remaining: String(8 * MFC), name: 'Test', symbol: 'TST', decimals: 6 } }),
+  'chain.multisendPreview': ({ sender }) => ({ assetId: null, symbol: 'MFC', decimals: 12, count: 1, total: String(MFC), fee: '2000000000', nativeTotal: String(MFC + 2e9), free: String(9 * MFC), remaining: String(8 * MFC), encodedLength: 1, weight: '1', rows: [{ address: TO, accountId: hex('33'), amount: String(MFC) }], warnings: [], reviewId: `m${++reviews}`, sender, genesis: 'g' }),
+  'chain.multisendSubmit': () => { throw new Error('must not be signed'); },
   'dapp.getSite': () => site,
   'dapp.disconnect': () => { site = null; return true; }
 };
@@ -47,13 +49,16 @@ const wallet: Record<string, (request: any) => void> = {
   'wallet.getState': () => {},
   'wallet.createPassword': () => { state = { ...state, initialized: true, unlocked: true }; },
   'accounts.importSeed': ({ name }) => { state = { ...state, accounts: [{ ...A, name }, B, WATCHED], currentAccountId: 'A' }; },
+  'accounts.create': () => {},
+  'accounts.discardBackup': () => {},
+  'accounts.confirmBackup': () => {},
   'accounts.select': ({ id }) => { state = { ...state, currentAccountId: id }; }
 };
 async function sendMessage(message: { type: string; request: any }) {
   seen.push(message);
   if (held.has(message.type)) await new Promise<void>((resolve) => held.set(message.type, resolve));
   try {
-    if (wallet[message.type]) { wallet[message.type]!(message.request); return { ok: true, state }; }
+    if (wallet[message.type]) { wallet[message.type]!(message.request); return { ok: true, state, ...(message.type === 'accounts.create' ? { backup: { creationId: `c${count('accounts.create')}`, mnemonic: 'a b c d e f g h i j k l', wordIndexes: [0, 1, 2] } } : {}) }; }
     if (answers[message.type]) return { ok: true, data: answers[message.type]!(message.request) };
     return { ok: false, error: `not in the test: ${message.type}` };
   } catch (error) {
@@ -257,10 +262,110 @@ async function steps() {
   await press('Disconnect');
   out.siteGone = [seen.at(-1)!.type, seen.at(-1)!.request.origin, Boolean($('.connected-site')), [...document.querySelectorAll('.settings-panel section:first-child > p')].map((item) => item.textContent), focused()];
 
+  // «Incorrect password» does not stay on the form, and an edit ends the error of the form.
+  await review();
+  await sign();
+  out.stale = [text('.preview-card .form-error')];
+  await press('← Back');
+  (out.stale as unknown[]).push(text('.view-header h2'), text('.send-view .form-error'));
+  await press('Max');
+  (out.stale as unknown[]).push(Boolean(text('.send-view .form-error')));
+  await type('Amount', '2');
+  (out.stale as unknown[]).push(text('.send-view .form-error'));
+  await press('← Back');
+
+  // A biometric prompt over a token or batch review, answered after another view covered it.
+  const prompts: string[] = [];
+  Object.assign(globalThis, { MFCoinBiometric: { getStatus: () => JSON.stringify({ available: true, enabled: true }), unlock: (id: string) => { prompts.push(id); } } });
+  const answer = async () => { globalThis.MFCoinBiometricCallback(prompts.at(-1)!, JSON.stringify({ ok: true, password: 'pw' })); await wait(100); };
+  const reviewToken = async () => {
+    await open('.assets-panel');
+    ([...document.querySelectorAll('.asset-operations [role=tab]')].find((item) => item.textContent === 'Send') as HTMLElement).click();
+    await wait();
+    await type('Asset ID', '1');
+    await type('Amount', '5');
+    await type('Recipient', TO);
+    await press('Review operation');
+    await wait();
+  };
+  const dropped = () => seen.filter((message) => message.type === 'chain.dropReview').at(-1)?.request.reviewId === `${lastKind}${reviews}`;
+  let lastKind = 't';
+  const signedBefore = count('chain.assetSubmit');
+  await reviewToken();
+  await press('Sign and send with biometrics');
+  await press('Send');
+  out.covered = [prompts.length, dropped()];
+  await answer();
+  (out.covered as unknown[]).push(count('chain.assetSubmit') - signedBefore);
+  await press('← Back');
+  (out.covered as unknown[]).push(Boolean($('.assets-panel .preview-card')));
+  await reviewToken();
+  const views = [depth()];
+  globalThis.history.back();
+  await wait(150);
+  out.tokenBack = [...views, depth(), Boolean($('.assets-panel .preview-card')), dropped()];
+  // An answer that comes when the panel is covered.
+  await type('Amount', '6');
+  hold('chain.assetPreview');
+  await press('Review operation');
+  await press('Receive');
+  release('chain.assetPreview');
+  await wait();
+  await press('← Back');
+  out.tokenLate = [Boolean($('.assets-panel .preview-card')), dropped()];
+  lastKind = 'm';
+  const batch = $('.multisend-panel') as HTMLDetailsElement;
+  batch.open = true;
+  await wait();
+  const fields = batch.querySelectorAll<HTMLInputElement>('form input');
+  for (const [index, value] of [TO, '1'].entries()) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(fields[index]!, value);
+    fields[index]!.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(20);
+  }
+  (batch.querySelector('form [type=submit]') as HTMLElement).click();
+  await wait(100);
+  out.batchFee = [...batch.querySelectorAll('.preview-card > p')].map((row) => row.textContent).find((row) => /fee/i.test(row!));
+  await press('Sign and send to 1 with biometrics');
+  await press('Send');
+  await answer();
+  out.batchCovered = [prompts.length, dropped(), count('chain.multisendSubmit')];
+  await press('← Back');
+
+  // The backup of a new account: leaving it forgets the seed; while the account is being created Back does nothing.
+  const addAccount = async () => { $('.account-card-switch')!.click(); await wait(); $('.add-account-option')!.click(); await wait(); await press('Create account'); };
+  await addAccount();
+  await press('← Back');
+  out.backupLeft = [seen.filter((message) => message.type === 'accounts.discardBackup').map((message) => message.request.creationId), text('.add-account .form-info')];
+  await press('Create account');
+  await press('I wrote down the seed phrase');
+  for (const [index, value] of ['a', 'b', 'c'].entries()) await type(`Word #${index + 1}`, value);
+  hold('accounts.confirmBackup');
+  await press('Verify backup and create account');
+  const creating = () => [text('.view-header h2'), depth(), /was not created/.test(document.body.innerText)];
+  out.creating = [creating()];
+  for (let step = 0; step < 2; step++) {
+    globalThis.history.back();
+    await wait(150);
+    (out.creating as unknown[]).push(creating());
+  }
+  release('accounts.confirmBackup');
+  await wait(150);
+  out.created = [text('.form-notice'), depth(), count('accounts.discardBackup')];
+
   // The token request of a site.
   createRoot(document.getElementById('root')!.appendChild(document.createElement('div'))).render(<DappRequestPanel id="x" state={state as never} />);
   await wait(200);
   out.request = [[...document.querySelectorAll('.token-request > .confirmation-address')].map((box) => [box.firstChild!.textContent, box.lastChild!.textContent]), [...document.querySelectorAll('.token-request .preview-card > p')].map((row) => row.textContent)];
+  out.requestWarning = [text('.token-request .burn-warning')];
+  const asked = answers['dapp.getPending']!({}) as any;
+  for (const operation of ['burn', 'transfer']) {
+    answers['dapp.getPending'] = () => ({ ...asked, preview: { ...asked.preview, operation, recipient: hex('00') } });
+    const place = document.getElementById('root')!.appendChild(document.createElement('div'));
+    createRoot(place).render(<DappRequestPanel id={operation} state={state as never} />);
+    await wait(200);
+    (out.requestWarning as unknown[]).push([place.querySelector('.burn-warning')?.textContent, /Type BURN/.test(place.textContent!)]);
+  }
   return out;
 }
 

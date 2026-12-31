@@ -57,6 +57,8 @@ export type AccountRequest =
   | { type: 'wallet.lock' }
   | { type: 'accounts.create'; request: AccountNameRequest }
   | { type: 'accounts.confirmBackup'; request: { creationId: string; words: string[] } }
+  /** The backup was left: the seed phrase that was shown is forgotten and can create no account. */
+  | { type: 'accounts.discardBackup'; request: { creationId: string } }
   | { type: 'accounts.importSeed'; request: ImportSeedRequest }
   | { type: 'accounts.importPrivateKey'; request: ImportPrivateKeyRequest }
   | { type: 'accounts.watchOnly'; request: WatchOnlyRequest }

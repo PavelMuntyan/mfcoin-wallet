@@ -111,7 +111,7 @@ test('the burn button is off without the word and is the danger button', () => {
   assert.ok(shared.includes('disabled={disabled || word !== BURN_WORD}'));
   assert.ok(shared.includes('These {what} will be destroyed for good. Nobody can return them.'));
   assert.ok(panel.includes('<BurnWarning what="MFC" />'));
-  assert.ok(panel.includes('<p>Network fee, at most <strong>{formatMfc(preview.fee)}</strong></p>'));
+  assert.ok(panel.includes('<p>Network fee, about <strong>{formatMfc(preview.fee)}</strong></p>'));
   assert.match(panel, /resultStatus === 'finalized'\n\s+\? result\.burn \? `✓ \$\{formatMfc\(result\.amount\)\} burned`/);
 });
 
