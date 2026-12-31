@@ -53,6 +53,8 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
   const [submitting, setSubmitting] = useState(false);
   const nextKey = useRef(2);
   const generation = useRef(0);
+  /** Counts edits of the list: a review belongs only to the rows it was asked for. */
+  const formRevision = useRef(0);
   const checking = checks.some((check) => check.state === 'checking');
   const panel = useOpenWith(checks);
   const returned = useRef('');
@@ -77,6 +79,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     const [last] = checks;
     if (last?.state !== 'notIncluded' || last.superseded || !last.rows || returned.current === last.hash || filled.length) return;
     returned.current = last.hash;
+    formRevision.current += 1;
     setAssetId(last.assetId ?? null);
     setMode('rows');
     setRows(last.rows.map((row) => ({ key: nextKey.current++, address: row.address, amount: formatUnits(row.amount, last.decimals ?? MFC_DECIMALS) })));
@@ -89,7 +92,9 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
   const check = useMemo(() => validateMultisendRows(filled, { network: WALLET_NETWORK, sender: account.accountId, assetId, decimals }), [rows, assetId, decimals, account.accountId]);
   const rowError = (index: number) => check.rows[filled.indexOf(rows[index]!)]?.error;
 
+  /** Every change of the list or the asset ends here. */
   function reset() {
+    formRevision.current += 1;
     setPreview(undefined);
     setResult(undefined);
     setError('');
@@ -137,16 +142,18 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
   async function review(event: FormEvent) {
     event.preventDefault();
     if (!check.valid) return;
-    const current = generation.current;
+    const started = generation.current;
     setBusy(true);
     reset();
+    const revision = formRevision.current;
+    const current = () => started === generation.current && revision === formRevision.current;
     try {
       const response = await sendChainRequest<MultisendPreview & ReviewStamp>({ type: 'chain.multisendPreview', request: { sender: account.accountId, input: requestInput() } });
-      if (current === generation.current) setPreview(response.data);
+      if (current()) setPreview(response.data);
     } catch (caught) {
-      if (current === generation.current) setError(caught instanceof Error ? caught.message : 'Unable to calculate the batch fee');
+      if (current()) setError(caught instanceof Error ? caught.message : 'Unable to calculate the batch fee');
     } finally {
-      if (current === generation.current) setBusy(false);
+      if (started === generation.current) setBusy(false);
     }
   }
 

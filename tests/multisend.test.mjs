@@ -211,3 +211,18 @@ test('the batch review shows the token symbol only after clean-up', () => {
   assert.ok(/const previewSymbol = preview && \(tokenText\(preview\.symbol\) \|\| `#\$\{preview\.assetId\}`\);/.test(panel));
   assert.ok(!/\{preview\.symbol\}/.test(panel));
 });
+
+test('a fee answer for a list that was edited meanwhile is not shown', () => {
+  const panel = readFileSync(new URL('../src/ui/MultisendPanel.tsx', import.meta.url), 'utf8');
+  const part = (from, to) => { const start = panel.indexOf(from); assert.ok(start > 0, from); return panel.slice(start, panel.indexOf(to, start)); };
+  assert.ok(part('function reset() {', '\n  }').includes('formRevision.current += 1;'));
+  for (const name of ['updateRow', 'addRow', 'removeRow', 'loadCsv']) assert.ok(part(`function ${name}(`, '\n  }\n').includes('reset();'), name);
+  // Outside of those, the asset changes only for another account, for a returned batch and with its own buttons.
+  assert.equal((panel.match(/onClick=\{\(\) => \{ setAssetId\([^)]+\); reset\(\); \}\}/g) || []).length, 2);
+  assert.match(panel, /returned\.current = last\.hash;\n\s+formRevision\.current \+= 1;/);
+  const review = part('async function review(', '\n  }\n');
+  assert.ok(review.indexOf('const revision = formRevision.current;') > review.indexOf('reset();'));
+  assert.ok(review.includes('revision === formRevision.current') && review.includes('if (current()) setPreview(response.data);') && review.includes('if (current()) setError('));
+  // The button comes back even when the answer is dropped.
+  assert.ok(review.includes('if (started === generation.current) setBusy(false);'));
+});
