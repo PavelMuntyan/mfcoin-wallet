@@ -29,7 +29,7 @@ export interface ReviewStamp {
   sender: string;
   genesis: string;
 }
-export const REVIEW_OVER = 'This review was already used or has expired. Review the payment again';
+export const REVIEW_OVER = 'This review was already used or has expired. Check History first, then review the payment again';
 
 /** What the user typed on the burn review, with that review and its amount. Without it nothing is sent to the zero account. */
 export interface BurnConfirmation {

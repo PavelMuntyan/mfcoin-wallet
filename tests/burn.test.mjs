@@ -52,7 +52,7 @@ test('native transfer signs only the recipient and amount that were reviewed', a
   const review = paying();
   await assert.rejects(send(other, '100', review), /changed after review/);
   await assert.rejects(send(encodeAddress('tmfcx', `0x${'22'.repeat(32)}`), '1', review), /changed after review/);
-  await assert.rejects(send(other, '1', undefined), /Review the payment again/);
+  await assert.rejects(send(other, '1', undefined), /Check History first, then review the payment again/);
   // The same payment, however the amount is written, goes on to the next check.
   for (const amount of ['1', '1.0', '1,00']) await assert.rejects(send(other, amount, review), /Account not found/);
 });

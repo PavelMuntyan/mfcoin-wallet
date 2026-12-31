@@ -26,3 +26,15 @@ test('asset signing shows immediate progress and a finalized result', () => {
   assert.ok(panel.includes("setNotice(metadataId ? 'Asset metadata finalized'"));
   assert.ok(panel.includes('{result.status}:'));
 });
+
+test('a fee answer for a token form that was edited meanwhile is not shown', () => {
+  assert.ok(/function editForm[^}]*formRevision\.current \+= 1;\n\s+update\(\);\n\s+setPreview\(undefined\);/.test(panel));
+  assert.ok(/function changeOperation\([^)]*\) \{\n\s+formRevision\.current \+= 1;/.test(panel));
+  const calculate = panel.slice(panel.indexOf('async function calculate('), panel.indexOf('async function reviewMetadata('));
+  assert.ok(calculate.includes('revision === formRevision.current'));
+  assert.ok(calculate.includes('if (current()) setPreview(response.data);'));
+  assert.ok(/catch \(caught\) \{\n\s+if \(current\(\)\) \{/.test(calculate));
+  // The button comes back even when the answer is dropped.
+  assert.ok(calculate.includes('if (generation === requestGeneration.current) setBusy(false);'));
+  for (const field of ['setName', 'setSymbol', 'setDecimals', 'setAssetId', 'setAmount', 'setRecipient']) assert.ok(panel.includes(`editForm(() => ${field}(`), field);
+});

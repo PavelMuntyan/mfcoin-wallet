@@ -112,7 +112,7 @@ async function review(to, amount = '1') {
 }
 /** The transaction is final: the account is free again, as after a normal payment. */
 const settle = () => { const key = 'mfcoin.history.v1'; store.set(key, (store.get(key) || []).map((entry) => ({ ...entry, status: 'finalized', refused: undefined }))); };
-const OVER = /already used or has expired\. Review the payment again/;
+const OVER = /already used or has expired\. Check History first, then review the payment again/;
 
 for (const [what, to] of [['payment', recipient], ['burn', zero]]) {
   test(`the same ${what} review signs once, one after the other or at the same time`, async () => {

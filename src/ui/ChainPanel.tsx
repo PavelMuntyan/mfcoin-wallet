@@ -14,7 +14,7 @@ import CheckCard, { historyStatus, useChecks, useOpenWith } from './CheckCard';
 import { accountAddress } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import type { PublicAccount, WalletState } from '../shared/accounts';
-import { BURN_WORD } from '../shared/chain';
+import { BURN_WORD, isBurn } from '../shared/chain';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, ReviewStamp, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
@@ -311,7 +311,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
                 <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
                   <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{historyStatus(entry)}</span></div>
                   {entry.kind && entry.kind !== 'transfer' && entry.kind !== 'multisend' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
-                  {entry.error && <p className="history-error">{friendlyError(entry.error)}</p>}
+                  {entry.error && <p className="history-error">{entry.status === 'pending' ? pendingError(entry.error, isBurn(entry.recipient)) : friendlyError(entry.error)}</p>}
                   <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
                 </a>
               ))}

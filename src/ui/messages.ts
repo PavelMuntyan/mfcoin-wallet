@@ -21,10 +21,10 @@ const PLAIN: [RegExp, (match: RegExpMatchArray) => string][] = [
   [/Insufficient MFC for the fee, the certificate fee and the existential deposit/, () => amountPlusFee('the network fee + the certificate fee', '0.001')]
 ];
 
-/** The text to show for an error. A prefix such as «Row 2: » or «Batch fee …: » is kept. */
 /** The background no longer has this review: the card goes away and the form is there again. */
 export const reviewIsOver = (error: unknown): boolean => error instanceof Error && error.message === REVIEW_OVER;
 
+/** The text to show for an error. A prefix such as «Row 2: » or «Batch fee …: » is kept. */
 export function friendlyError(raw: string): string {
   const message = nodeErrorText(raw);
   for (const [pattern, plain] of PLAIN) {

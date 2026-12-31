@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
@@ -53,4 +54,13 @@ test('an incomplete form is named in the wallet’s own words', () => {
   assert.equal(formProblem({ elements: [{}, field] }), 'Fill in “Wallet password”.');
   assert.ok(focused);
   assert.equal(formProblem({ elements: [{ validity: { valid: true } }] }), '');
+});
+
+test('a pending entry in History and a pending dApp result use the words for a payment on its way', () => {
+  const history = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
+  const dapp = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
+  assert.ok(history.includes("{entry.status === 'pending' ? pendingError(entry.error, isBurn(entry.recipient)) : friendlyError(entry.error)}"));
+  assert.ok(dapp.includes("resultStatus === 'pending' ? pendingError(resultError) : friendlyError(resultError)"));
+  for (const name of ['signatureResult', 'digitalResult']) assert.ok(dapp.includes(`resultStatus === 'pending' && ${name}?.error ? pendingError(${name}.error)`), name);
+  assert.match(pendingError('MFCoin Main Net RPC did not respond. Try again in a moment.', true), /The burn may still go through: check History before burning again/);
 });

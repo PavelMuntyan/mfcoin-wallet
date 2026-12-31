@@ -58,6 +58,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
   const [copiedHash, setCopiedHash] = useState('');
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const requestGeneration = useRef(0);
+  const formRevision = useRef(0);
   const history = historyPage?.assetEvents || [];
   const emptyCount = balances.assets.filter((asset) => isEmptyAssetBalance(asset.balance)).length;
   const visibleAssets = showEmpty ? balances.assets : balances.assets.filter((asset) => !isEmptyAssetBalance(asset.balance));
@@ -184,7 +185,15 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     copyTimer.current = setTimeout(() => setCopiedHash(''), 1800);
   }
 
+  // An answer that was asked for other fields must not appear under the edited form.
+  function editForm(update: () => void) {
+    formRevision.current += 1;
+    update();
+    setPreview(undefined);
+  }
+
   function changeOperation(next: AssetOperation) {
+    formRevision.current += 1;
     setOperation(next);
     setPreview(undefined);
     setMetadataId('');
@@ -201,6 +210,8 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
       return;
     }
     const generation = requestGeneration.current;
+    const revision = formRevision.current;
+    const current = () => generation === requestGeneration.current && revision === formRevision.current;
     setBusy(true);
     setError('');
     setNotice('');
@@ -208,9 +219,9 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setMetadataId('');
     try {
       const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetPreview', request: { sender: account.accountId, input: input() } });
-      if (generation === requestGeneration.current) setPreview(response.data);
+      if (current()) setPreview(response.data);
     } catch (caught) {
-      if (generation === requestGeneration.current) {
+      if (current()) {
         setPreview(undefined);
         setError(caught instanceof Error ? caught.message : 'Unable to preview asset operation');
       }
@@ -318,17 +329,17 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
               {operation === 'create' ? (
                 <>
                   <p>Create reserves 100 MFC plus metadata deposits. One approval sends two transactions: the asset, then its name, symbol and decimals. Names and symbols are unverified.</p>
-                  <label>Asset name<input value={name} onChange={(event) => { setName(event.target.value); setPreview(undefined); }} maxLength={64} required /></label>
-                  <label>Symbol<input value={symbol} onChange={(event) => { setSymbol(event.target.value.toUpperCase()); setPreview(undefined); }} maxLength={16} required /></label>
-                  <label>Decimals<input type="number" min={0} max={18} step={1} value={decimals} onChange={(event) => { setDecimals(Number(event.target.value)); setPreview(undefined); }} required /></label>
+                  <label>Asset name<input value={name} onChange={(event) => { const { value } = event.target; editForm(() => setName(value)); }} maxLength={64} required /></label>
+                  <label>Symbol<input value={symbol} onChange={(event) => { const { value } = event.target; editForm(() => setSymbol(value.toUpperCase())); }} maxLength={16} required /></label>
+                  <label>Decimals<input type="number" min={0} max={18} step={1} value={decimals} onChange={(event) => { const { value } = event.target; editForm(() => setDecimals(Number(value))); }} required /></label>
                 </>
               ) : (
                 <>
-                  <label>Asset ID<input value={assetId} onChange={(event) => { setAssetId(event.target.value); setPreview(undefined); }} inputMode="numeric" placeholder="1" required /></label>
-                  {!NO_AMOUNT.has(operation) && <label>Amount<input value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(undefined); }} inputMode="decimal" placeholder="0.001" required /></label>}
+                  <label>Asset ID<input value={assetId} onChange={(event) => { const { value } = event.target; editForm(() => setAssetId(value)); }} inputMode="numeric" placeholder="1" required /></label>
+                  {!NO_AMOUNT.has(operation) && <label>Amount<input value={amount} onChange={(event) => { const { value } = event.target; editForm(() => setAmount(value)); }} inputMode="decimal" placeholder="0.001" required /></label>}
                   {operation === 'freeze' && <p>Only the token freezer can do this. While frozen, no holder can transfer the token, including you. The admin can unfreeze it later.</p>}
                   {operation === 'thaw' && <p>Only the token admin can do this. Transfers become possible again for every holder.</p>}
-                  {operation === 'transfer' && <label>Recipient address<input value={recipient} onChange={(event) => { setRecipient(event.target.value); setPreview(undefined); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>}
+                  {operation === 'transfer' && <label>Recipient address<input value={recipient} onChange={(event) => { const { value } = event.target; editForm(() => setRecipient(value)); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>}
                   {operation === 'mint' && <p>Only the issuer can mint. New units are issued to the selected account.</p>}
                 </>
               )}

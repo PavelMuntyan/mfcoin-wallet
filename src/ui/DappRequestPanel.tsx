@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { friendlyError } from './messages';
+import { friendlyError, pendingError } from './messages';
 import type { PendingDappRequest, SignatureResult } from '../shared/dapp';
 import type { DigitalAsset, DigitalAssetsResult } from '../shared/digital-assets';
 import type { PublicAccount, WalletState } from '../shared/accounts';
@@ -222,7 +222,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         <p className="intro" role="status">
           {resultStatus === 'finalized'
             ? certificate ? `Return to ${pending.origin}: the issuer writes your certificate after checking this request.` : `Return to ${pending.origin} to download the signed document.`
-            : signatureResult?.error || 'Check the transaction in the Explorer before trying again.'}
+            : (resultStatus === 'pending' && signatureResult?.error ? pendingError(signatureResult.error) : signatureResult?.error) || 'Check the transaction in the Explorer before trying again.'}
         </p>
         {signatureResult?.extrinsicHash && <div className="confirmation-address"><span>Transaction</span><code>{signatureResult.extrinsicHash}</code></div>}
         <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
@@ -280,7 +280,7 @@ export default function DappRequestPanel({ id, state }: Props) {
         <p className="intro" role="status">
           {resultStatus === 'finalized'
             ? `${assets.length === 1 ? 'The record is' : `All ${assets.length} records are`} on the Main Net. Return to ${pending.origin} to continue.`
-            : digitalResult?.error || 'Check the transaction in the Explorer before trying again.'}
+            : (resultStatus === 'pending' && digitalResult?.error ? pendingError(digitalResult.error) : digitalResult?.error) || 'Check the transaction in the Explorer before trying again.'}
         </p>
         {digitalResult?.extrinsicHash && <div className="confirmation-address"><span>Transaction</span><code>{digitalResult.extrinsicHash}</code></div>}
         <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
@@ -321,7 +321,7 @@ export default function DappRequestPanel({ id, state }: Props) {
   if (phase === 'complete' && pending && pending.kind !== 'connect' && resultStatus !== 'finalized' && resultStatus !== 'metadataRequired') return (
     <section className="onboarding dapp-confirmation transaction-state">
       <h1>{resultStatus === 'pending' ? 'Waiting for finalization.' : 'Transaction not completed.'}</h1>
-      <p className="intro" role="status">{resultError ? friendlyError(resultError) : 'Check the transaction in the Explorer before trying again.'}</p>
+      <p className="intro" role="status">{resultError ? (resultStatus === 'pending' ? pendingError(resultError) : friendlyError(resultError)) : 'Check the transaction in the Explorer before trying again.'}</p>
       {resultHash && <div className="confirmation-address"><span>Transaction</span><code>{resultHash}</code></div>}
       <button className="primary-button" type="button" onClick={backToWallet}>Back to wallet</button>
     </section>
