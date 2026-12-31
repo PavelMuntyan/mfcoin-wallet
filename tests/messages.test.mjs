@@ -24,10 +24,10 @@ test('a transaction refused because of another one says where to look, also when
   // Every such text the background throws, whatever it calls the transaction.
   const source = readdirSync('src/background').filter((name) => name.endsWith('.ts')).map((name) => readFileSync(`src/background/${name}`, 'utf8')).join('\n');
   const thrown = new Set([...source.matchAll(/Error\((['"`])([^\n]*?already (?:being signed|pending)[^\n]*?)\1\)/g)].map(([, , raw]) => raw));
-  // Only a site gets this one: about an open confirmation, not about a transaction.
-  assert.ok(thrown.delete('Another wallet confirmation is already pending'));
-  assert.ok(thrown.size >= 3, [...thrown].join());
-  for (const raw of thrown) assert.equal(friendlyError(raw), text, raw);
+  // An open confirmation or another request is not a transaction of the account.
+  const transactions = [...thrown].filter((raw) => /transaction/i.test(raw));
+  assert.ok(transactions.length >= 3, [...thrown].join());
+  for (const raw of transactions) assert.equal(friendlyError(raw), text, raw);
 });
 
 test('a lost connection on a pending payment never asks to try again', () => {
