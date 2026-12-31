@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { getBiometricStatus, requestBiometricUnlock } from '../web/biometric';
 import { friendlyError } from './messages';
 
@@ -9,11 +9,17 @@ interface Props {
   busyLabel: string;
   /** Default «Password to sign». */
   passwordLabel?: string;
+  /** Default: the label «with biometrics». */
+  biometricLabel?: string;
+  /** The button of something that cannot be undone. */
+  danger?: boolean;
+  /** Fields above the password. */
+  children?: ReactNode;
   onConfirm(password: string): Promise<void> | void;
 }
 
 /** D-09: a transaction signed in the wallet needs the password or biometrics each time. */
-export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel = 'Password to sign', onConfirm }: Props) {
+export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel = 'Password to sign', biometricLabel = `${label} with biometrics`, danger, children, onConfirm }: Props) {
   const [password, setPassword] = useState('');
   const [biometric, setBiometric] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +34,7 @@ export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!password) return;
+    if (!password || busy || disabled) return;
     const value = password;
     setPassword('');
     await onConfirm(value);
@@ -46,9 +52,10 @@ export function ConfirmSigning({ busy, disabled, label, busyLabel, passwordLabel
 
   return (
     <form className="form-stack confirm-signing" onSubmit={submit} noValidate>
+      {children}
       <label>{passwordLabel}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" required /></label>
-      <button className="primary-button" type="submit" disabled={busy || disabled || !password}>{busy ? busyLabel : label}</button>
-      {biometric && <button className="secondary-button" type="button" disabled={busy || disabled} onClick={useBiometrics}>{busy ? busyLabel : `${label} with biometrics`}</button>}
+      <button className={danger ? 'danger-button' : 'primary-button'} type="submit" disabled={busy || disabled || !password}>{busy ? busyLabel : label}</button>
+      {biometric && <button className="secondary-button" type="button" disabled={busy || disabled} onClick={useBiometrics}>{busy ? busyLabel : biometricLabel}</button>}
       {error && <p className="form-error" role="alert">{friendlyError(error)}</p>}
     </form>
   );

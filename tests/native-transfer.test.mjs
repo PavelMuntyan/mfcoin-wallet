@@ -45,7 +45,7 @@ test('native transfer signs only the recipient and amount that were reviewed', a
   await assert.rejects(send(recipient, '1', undefined), /Review the payment before signing/);
   // The same payment, however the amount is written, goes on to the next check.
   for (const amount of ['1', '1.0', '1,00']) await assert.rejects(send(recipient, amount, reviewed), /Account not found/);
-  assert.ok(/await transfer\([^;]*request\.request\.confirmedPreview\);/.test(readFileSync('src/background.ts', 'utf8')));
+  assert.ok(/await transfer\([^;]*request\.request\.confirmedPreview, request\.request\.burn\);/.test(readFileSync('src/background.ts', 'utf8')));
 });
 
 test('a fee answer for fields that were edited meanwhile is not shown', () => {
@@ -53,16 +53,13 @@ test('a fee answer for fields that were edited meanwhile is not shown', () => {
   assert.ok(/revision === formRevision\.current/.test(panel));
   assert.ok(panel.includes('if (current()) setPreview(response.data);'));
   assert.ok(panel.includes('editForm(() => setRecipient(value))') && panel.includes('editForm(() => setAmount(value))'));
-  assert.ok(panel.includes('confirmedPreview: preview, password }'));
+  assert.ok(/confirmedPreview: preview, \.\.\.\(preview\.burn \? [^;]*password \}/.test(panel));
 });
 
-test('native transfer refuses the zero address and a first payment the chain would refuse', async () => {
+test('native transfer refuses a first payment the chain would refuse', async () => {
   const require = createRequire(import.meta.url);
   globalThis.chrome = { runtime: {}, storage: { local: { get: (_key, done) => done({}), set: (_values, done) => done() } } };
   const chain = require(`${process.env.MFC_TEST_BUILD}/chain.cjs`);
-  const { encodeAddress } = require(`${process.env.MFC_TEST_BUILD}/dapp-test-api.cjs`);
-  // Refused before any connection is opened.
-  await assert.rejects(chain.previewTransfer('sender', encodeAddress('tmfcx', `0x${'00'.repeat(32)}`), '1'), /zero \(burn\) address/);
   const account = (free, reserved = 0n) => ({ data: { free, reserved } });
   const deposit = 1_000_000_000n;
   assert.throws(() => chain.assertRecipientCanReceive(account(0n), deposit - 1n, deposit), /A new account needs at least 0\.001 MFC/);

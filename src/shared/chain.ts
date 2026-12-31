@@ -17,7 +17,20 @@ export type ProvenAssetView =
   | { status: 'proven'; balance: string; decimals: number; symbol: string; block: number }
   | Exclude<ProvenBalanceView, { status: 'proven' }>;
 
+/** Nobody holds the key of the all-zero account: MFC sent there is destroyed for good. */
+export const ZERO_ACCOUNT = `0x${'00'.repeat(32)}`;
+export const isBurn = (accountId: string | null | undefined): boolean => accountId?.toLowerCase() === ZERO_ACCOUNT;
+export const BURN_WORD = 'BURN';
+
+/** What the user typed on the burn review, with the amount of that review. Without it nothing is sent to the zero account. */
+export interface BurnConfirmation {
+  word: string;
+  amount: string;
+}
+
 export interface TransferPreview {
+  /** The recipient is the zero account: the MFC is destroyed. */
+  burn?: true;
   /** Account ID (hex) of the recipient the preview was made for. */
   recipient: string;
   amount: string;
@@ -287,7 +300,7 @@ export type ChainRequest =
   | { type: 'chain.provenAssets'; request: { accountId: string; assetIds: number[] } }
   | { type: 'chain.allowOnePayment'; request: Record<string, never> }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
-  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview; password: string } }
+  | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview; burn?: BurnConfirmation; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.checks'; request: { accountId: string } }
   | { type: 'chain.closeCheck'; request: { accountId: string; hash: string } }

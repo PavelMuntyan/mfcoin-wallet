@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, shortHash } from './format';
+import { formatAsset, formatMfc, historyTitle, shortHash } from './format';
 import { formProblem, friendlyError, noticeClass, pendingError } from './messages';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
@@ -14,6 +14,7 @@ import CheckCard, { historyStatus, useChecks, useOpenWith } from './CheckCard';
 import { recipientDisplay } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import type { PublicAccount, WalletState } from '../shared/accounts';
+import { BURN_WORD } from '../shared/chain';
 import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
@@ -23,17 +24,6 @@ interface Props {
   onDeleted: (state: WalletState) => void;
   /** The proof of this account's balance; undefined while it is being checked. */
   onProof?: (accountId: string, proof: ProvenBalanceView | undefined) => void;
-}
-
-function historyTitle(entry: HistoryEntry, accountId: string): string {
-  if (entry.kind === 'deposit') return 'Reward';
-  if (entry.kind === 'withdraw') return 'Fee / withdrawal';
-  if (entry.kind === 'reserved') return 'Reserved';
-  if (entry.kind === 'unreserved') return 'Unreserved';
-  if (entry.kind === 'dustLost') return 'Dust lost';
-  if (entry.kind === 'slashed') return 'Slashed';
-  if (entry.kind === 'multisend') return `Batch to ${entry.recipients ?? 'many'}`;
-  return entry.sender === accountId ? 'Sent' : 'Received';
 }
 
 function historyHref(entry: HistoryEntry): string {
@@ -50,6 +40,8 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<TransferPreview>();
+  /** The word typed on the burn review; it belongs to one preview. */
+  const [burnWord, setBurnWord] = useState('');
   const [result, setResult] = useState<TransferResult>();
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -104,6 +96,8 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
 
   // Only when the proof changes: after a switch the old proof is cleared first, so it never goes to the new account.
   useEffect(() => { onProof?.(account.accountId, proven); }, [proven]);
+
+  useEffect(() => { setBurnWord(''); }, [preview]);
 
   // The result of a check changes the history and the balance.
   useEffect(() => {
@@ -203,7 +197,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     setError('');
     setNotice('');
     try {
-      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, password } });
+      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount } } : {}), password } });
       if (generation !== requestGeneration.current) return;
       const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
       if (generation !== requestGeneration.current) return;
@@ -229,7 +223,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     }
   }
 
-  const errorMessage = error && <p className="form-error" role="alert">{error === result?.error && result.status === 'pending' ? pendingError(error) : friendlyError(error)}</p>;
+  const errorMessage = error && <p className="form-error" role="alert">{error === result?.error && result.status === 'pending' ? pendingError(error, result.burn) : friendlyError(error)}</p>;
   const noticeMessage = notice && <p className={noticeClass(notice)} role="status">{notice}</p>;
 
   return (
@@ -264,18 +258,23 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
           </form>
           {preview && (
             <div className="preview-card">
-              <div className="confirmation-address"><span>Recipient · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
-              <p>Amount <strong>{formatMfc(preview.amount)}</strong></p>
+              {preview.burn && <div className="burn-warning" role="alert"><p>These MFC will be destroyed for good. Nobody can return them.</p></div>}
+              <div className={`confirmation-address${preview.burn ? ' burn-recipient' : ''}`}><span>{preview.burn ? 'Burn address' : 'Recipient'} · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
+              <p>{preview.burn ? 'Burn' : 'Amount'} <strong>{formatMfc(preview.amount)}</strong></p>
               <p>Fee cap checked again before signing <strong>{formatMfc(preview.fee)}</strong></p>
               <p>Total <strong>{formatMfc(preview.total)}</strong></p>
               <p>Remaining <strong>{formatMfc(preview.remaining)}</strong></p>
-              <ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />
+              {preview.burn
+                ? <ConfirmSigning busy={busy} disabled={hasPending || burnWord !== BURN_WORD} label={`Burn ${formatMfc(preview.amount)}`} biometricLabel="Burn with biometrics" busyLabel="Signing and burning…" danger onConfirm={confirmTransfer}>
+                  <label>Type {BURN_WORD} to confirm<input value={burnWord} onChange={(event) => setBurnWord(event.target.value)} placeholder={BURN_WORD} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} /></label>
+                </ConfirmSigning>
+                : <ConfirmSigning busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />}
               {errorMessage}
               {noticeMessage}
             </div>
           )}
           {transactionPending && <p className="transaction-progress" role="status"><span className="transaction-spinner" aria-hidden="true" />Transaction is on its way. Waiting for finalization…</p>}
-          {finalizedResult && <p className={`transaction-result${resultStatus === 'failed' ? ' is-failed' : ''}`}><span>{resultStatus === 'finalized' ? '✓ Transaction finalized' : '! Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
+          {finalizedResult && <p className={`transaction-result${resultStatus === 'failed' ? ' is-failed' : ''}`}><span>{resultStatus === 'finalized' ? result.burn ? `✓ ${formatMfc(result.amount)} burned` : '✓ Transaction finalized' : result.burn ? '! Burn included but failed. Only the fee was charged' : '! Transaction included but failed'}</span><a className="transaction-link" href={`${EXPLORER_WEB_URL}/#/tx/${result.hash}`} target="_blank" rel="noreferrer"><code>{result.hash}</code><span>Open in Explorer ↗</span></a></p>}
           </>}
         </details>
         </>

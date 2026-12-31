@@ -32,10 +32,10 @@ export function friendlyError(raw: string): string {
  * For a transaction that is already pending: a lost connection must not read as «try again»,
  * because the payment may still go through.
  */
-export function pendingError(message: string): string {
+export function pendingError(message: string, burn = false): string {
   const plain = friendlyError(message);
   return plain === NO_CONNECTION
-    ? 'The connection to the MFCoin network was lost. The payment may still go through: check History before sending again.'
+    ? `The connection to the MFCoin network was lost. The ${burn ? 'burn' : 'payment'} may still go through: check History before ${burn ? 'burning' : 'sending'} again.`
     : plain;
 }
 

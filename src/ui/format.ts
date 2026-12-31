@@ -1,5 +1,5 @@
 import { encodeAddress } from '../lib/mfc-address';
-import type { ProvenAssetView } from '../shared/chain';
+import { isBurn, type HistoryEntry, type ProvenAssetView } from '../shared/chain';
 import { ADDRESS_HRP } from '../shared/network';
 import { cleanText } from '../shared/text';
 
@@ -94,10 +94,8 @@ export function shortHash(hash: string): string {
 
 // D-03: recipients are shown as the address users know, never as a raw hex AccountId,
 // and a transfer to the all-zero account is shown as an explicit burn.
-export const ZERO_ACCOUNT_ID = `0x${'00'.repeat(32)}`;
-
 export function recipientDisplay(accountId: string): { burn: boolean; label: string; address: string } {
-  if (accountId.toLowerCase() === ZERO_ACCOUNT_ID) {
+  if (isBurn(accountId)) {
     return { burn: true, label: 'Burn (destroyed for good)', address: 'Unspendable all-zero account — nobody can ever move these units' };
   }
   try {
@@ -105,4 +103,18 @@ export function recipientDisplay(accountId: string): { burn: boolean; label: str
   } catch {
     return { burn: false, label: 'Recipient (unreadable)', address: accountId };
   }
+}
+
+/** The first word of a line in History. «Burned» only for what is final; until then the status says the rest. */
+export function historyTitle(entry: HistoryEntry, accountId: string): string {
+  if (entry.kind === 'deposit') return 'Reward';
+  if (entry.kind === 'withdraw') return 'Fee / withdrawal';
+  if (entry.kind === 'reserved') return 'Reserved';
+  if (entry.kind === 'unreserved') return 'Unreserved';
+  if (entry.kind === 'dustLost') return 'Dust lost';
+  if (entry.kind === 'slashed') return 'Slashed';
+  if (entry.kind === 'multisend') return `Batch to ${entry.recipients ?? 'many'}`;
+  if (entry.sender !== accountId) return 'Received';
+  if (isBurn(entry.recipient)) return entry.status === 'finalized' ? 'Burned' : 'Burn';
+  return 'Sent';
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CheckView } from '../shared/chain';
+import { isBurn, type CheckView } from '../shared/chain';
 import { EXPLORER_WEB_URL } from '../shared/network';
 import { sendChainRequest } from './api';
 import { formatAsset, formatMfc, recipientDisplay } from './format';
@@ -50,12 +50,16 @@ export function useOpenWith(checks: CheckView[]) {
   return panel;
 }
 
+/** MFC on its way to the zero account. */
+const burns = (check: CheckView) => check.kind === 'transfer' && isBurn(check.recipient);
+
 export function checkSubject(check: CheckView): string {
   const amount = check.assetId === undefined ? formatMfc(check.amount) : formatAsset(check.amount, check.decimals ?? 0, check.symbol || '');
   const to = () => {
     const { address } = recipientDisplay(check.recipient!);
     return `${address.slice(0, 12)}…${address.slice(-6)}`;
   };
+  if (burns(check)) return `Burn ${amount}`;
   if (check.kind === 'multisend') return `${amount} to ${check.recipients} recipients`;
   if (check.kind === 'document' || check.kind === 'certificate' || check.kind === 'digital') return REQUEST[check.kind];
   if (check.kind === 'asset' && check.operation !== 'transfer') {
@@ -69,12 +73,13 @@ export default function CheckCard({ check, onClose }: { check: CheckView; onClos
   const batch = check.kind === 'multisend';
   // A signature, a Digital Asset or a token operation other than sending pays nobody.
   const record = check.kind === 'document' || check.kind === 'certificate' || check.kind === 'digital' || (check.kind === 'asset' && check.operation !== 'transfer');
+  const burn = burns(check);
   const noun = batch ? 'batch' : 'transaction';
   const subject = <p><strong>{checkSubject(check)}</strong></p>;
 
   if (check.state === 'checking') return (
     <div className="tx-check">
-      <p className="tx-check-title" role="status"><span className="transaction-spinner" aria-hidden="true" />Not confirmed. Do not send it again yet.</p>
+      <p className="tx-check-title" role="status"><span className="transaction-spinner" aria-hidden="true" />{burn ? 'Not confirmed. Do not burn again yet.' : 'Not confirmed. Do not send it again yet.'}</p>
       {subject}
       <p>{check.offline
         ? 'Cannot read the blocks now. The check continues when the connection is back.'
@@ -86,13 +91,13 @@ export default function CheckCard({ check, onClose }: { check: CheckView; onClos
     </div>
   );
 
-  const again = check.superseded ? '' : record ? ' You can try again.' : ' You can send again.';
+  const again = check.superseded ? '' : record || burn ? ' You can try again.' : ' You can send again.';
   const done = check.state === 'included';
   const block = check.blockNumber?.toLocaleString('en-US');
   const [title, text] = {
-    notIncluded: ['Not included in any block', `${batch ? 'Nobody was paid' : record ? 'Nothing was recorded' : 'Nothing was paid'} and no fee was charged.${again}`],
-    included: [batch && check.rowStatus ? `Paid after all: ${check.rowStatus.filter((row) => row === 'paid').length} of ${check.rowStatus.length}` : record ? 'Recorded after all' : 'Paid after all', `The ${noun} was found in block ${block}. Do not send it again.`],
-    failed: [batch ? 'Batch included but failed: nobody was paid, only the fee was charged' : 'Transaction included but failed', check.error ? friendlyError(check.error) : ''],
+    notIncluded: ['Not included in any block', `${batch ? 'Nobody was paid' : burn ? 'Nothing was burned' : record ? 'Nothing was recorded' : 'Nothing was paid'} and no fee was charged.${again}`],
+    included: [batch && check.rowStatus ? `Paid after all: ${check.rowStatus.filter((row) => row === 'paid').length} of ${check.rowStatus.length}` : burn ? 'Burned after all' : record ? 'Recorded after all' : 'Paid after all', `The ${noun} was found in block ${block}. ${burn ? 'Do not burn again.' : 'Do not send it again.'}`],
+    failed: [batch ? 'Batch included but failed: nobody was paid, only the fee was charged' : burn ? 'Burn included but failed: only the fee was charged' : 'Transaction included but failed', check.error ? friendlyError(check.error) : ''],
     notSent: ['The tokens were not sent', `Only the first step, opening the token balance of the recipient, was found in block ${block}.${again}`]
   }[check.state] as [string, string];
   return (

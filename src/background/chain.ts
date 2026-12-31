@@ -4,7 +4,8 @@ import { u8aToHex } from '@polkadot/util';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
-import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, RefusedCheck, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
+import { BURN_WORD, isBurn } from '../shared/chain';
+import type { BalanceView, BurnConfirmation, HistoryDirection, HistoryEntry, HistoryPage, RefusedCheck, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
 import { assertNoAlarm } from './proven';
 import { readSecret } from './vault';
@@ -270,8 +271,6 @@ export async function getBalances(accountIds: string[]): Promise<Record<string, 
   return Object.fromEntries(ids.map((id, index) => [id, spendableBalance(accounts[index]!).toString()]));
 }
 
-const ZERO_ACCOUNT = `0x${'00'.repeat(32)}`;
-
 /**
  * The first payment to an account without MFC must reach the existential deposit: below it the chain
  * refuses the transfer and still takes the fee. Same rule as in Multisend.
@@ -284,8 +283,6 @@ export function assertRecipientCanReceive(recipient: AccountInfo, amount: bigint
 async function createPreview(sender: string, recipient: string, amount: string): Promise<TransferPreview> {
   const decodedRecipient = decodeAddress(recipient);
   if (decodedRecipient.network !== WALLET_NETWORK) throw new Error(`Recipient address is not a ${NETWORK_LABEL} address`);
-  // Nobody holds the key of the all-zero account: MFC sent there is lost for good.
-  if (decodedRecipient.accountId.toLowerCase() === ZERO_ACCOUNT) throw new Error('This is the zero (burn) address. MFC sent there is lost for good');
   const amountBase = parseMfcAmount(amount);
   const api = await getApi();
   const [account, recipientAccount, extrinsic] = await Promise.all([
@@ -306,6 +303,7 @@ async function createPreview(sender: string, recipient: string, amount: string):
   assertRecipientCanReceive(recipientAccount, amountBase, existentialDeposit);
 
   return {
+    ...(isBurn(decodedRecipient.accountId) ? { burn: true as const } : {}),
     recipient: decodedRecipient.accountId,
     amount: amountBase.toString(),
     fee: fee.toString(),
@@ -413,21 +411,32 @@ export async function reconcilePending(connect: () => Promise<ApiPromise> = getA
   }
 }
 
-/** The payment that is signed is the one on the review card: same recipient, same amount in base units. */
-function assertTransferReviewed(confirmed: TransferPreview | undefined, recipient: string, amount: string): void {
+/**
+ * The payment that is signed is the one on the review card: same recipient, same amount in base units.
+ * MFC goes to the zero account only from the burn review, with the word typed there, and a burn goes nowhere else.
+ */
+function assertTransferReviewed(confirmed: TransferPreview | undefined, recipient: string, amount: string, burn?: BurnConfirmation): void {
   if (!confirmed) throw new Error('Review the payment before signing');
   if (confirmed.recipient !== decodeAddress(recipient).accountId || confirmed.amount !== parseMfcAmount(amount).toString()) {
     throw new Error('The recipient or amount changed after review; review the payment again');
   }
+  if (!isBurn(confirmed.recipient)) {
+    if (confirmed.burn || burn) throw new Error('This payment is not a burn; review the payment again');
+    return;
+  }
+  if (confirmed.burn !== true || !burn) throw new Error('This is the zero (burn) address. MFC sent there is destroyed for good; review the burn first');
+  if (burn.word !== BURN_WORD) throw new Error(`Type ${BURN_WORD} to confirm`);
+  if (burn.amount !== confirmed.amount) throw new Error('The amount changed after review; review the burn again');
 }
 
-async function transferUnlocked(accountId: string, recipient: string, amount: string, maxFee: string): Promise<TransferResult> {
+async function transferUnlocked(accountId: string, recipient: string, amount: string, maxFee: string, burnConfirmed: boolean): Promise<TransferResult> {
   const account = await getAccountById(accountId);
   if (!account) throw new Error('Account not found');
   if (account.kind === 'watchOnly') throw new Error('Watch-only accounts cannot sign');
   assertWalletNetwork(account.network);
 
   const preview = await createPreview(account.accountId, recipient, amount);
+  if (Boolean(preview.burn) !== burnConfirmed) throw new Error('The burn was not confirmed; review it again');
   if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
 
@@ -506,14 +515,14 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   };
 }
 
-export async function transfer(accountId: string, recipient: string, amount: string, maxFee: string, confirmedPreview: TransferPreview): Promise<TransferResult> {
-  assertTransferReviewed(confirmedPreview, recipient, amount);
+export async function transfer(accountId: string, recipient: string, amount: string, maxFee: string, confirmedPreview: TransferPreview, burn?: BurnConfirmation): Promise<TransferResult> {
+  assertTransferReviewed(confirmedPreview, recipient, amount, burn);
   const release = acquireAccountLock(accountId);
   try {
     const account = await getAccountById(accountId);
     if (!account) throw new Error('Account not found');
     if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
-    return await transferUnlocked(accountId, recipient, amount, maxFee);
+    return await transferUnlocked(accountId, recipient, amount, maxFee, burn !== undefined);
   } finally {
     release();
   }

@@ -103,7 +103,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         break;
       case 'chain.transfer':
         await confirmPassword(request.request.password);
-        data = await transfer(request.request.accountId, request.request.recipient, request.request.amount, request.request.maxFee, request.request.confirmedPreview);
+        data = await transfer(request.request.accountId, request.request.recipient, request.request.amount, request.request.maxFee, request.request.confirmedPreview, request.request.burn);
         break;
       case 'chain.history':
         data = await getHistory(request.request.accountId, request.request.direction, request.request.cursor);

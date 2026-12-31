@@ -406,8 +406,8 @@ html.side-panel { --side-panel-scale: 1; }
 .multisend-status-list li[data-status="paid"] small { border-color: var(--accent); color: var(--accent); }
 .multisend-result { display: grid; gap: 10px; }
 .multisend-result .transaction-result { margin: 0; }
-.proven-alarm { display: grid; gap: 10px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--danger); border-left-width: 3px; border-radius: 11px; background: var(--danger-soft); }
-.proven-alarm p { margin: 0; color: var(--danger); font-size: 13px; font-weight: 700; line-height: 1.5; }
+.proven-alarm, .burn-warning { display: grid; gap: 10px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--danger); border-left-width: 3px; border-radius: 11px; background: var(--danger-soft); }
+.proven-alarm p, .burn-warning p { margin: 0; color: var(--danger); font-size: 13px; font-weight: 700; line-height: 1.5; }
 .proven-alarm .proven-alarm-allowed { color: var(--text); font-weight: 400; }
 .proven-alarm-button { justify-self: start; border-color: var(--danger); color: var(--danger); }
 .proven-alarm-button:focus-visible { outline: 3px solid var(--danger); outline-offset: 2px; }
