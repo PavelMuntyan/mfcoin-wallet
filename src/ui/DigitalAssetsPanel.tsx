@@ -3,9 +3,9 @@ import { sendChainRequest } from './api';
 import type { PublicAccount } from '../shared/accounts';
 import type { DigitalAssetEntry, DigitalAssetList } from '../shared/digital-asset-list';
 import { EXPLORER_WEB_URL } from '../shared/network';
-import { assetDate, assetSummary, assetTitle, hasDigitalAssetsView, imageNote, quantityText, shortId } from './digital-assets-view';
+import { assetDate, assetSummary, assetTitle, createNote, hasDigitalAssetsView, imageNote, quantityText, shortId } from './digital-assets-view';
 
-/** Android app only: the Digital Assets this address recorded. Nothing can be created or signed here. */
+/** The Digital Assets this address recorded, in the extension and the Android app. Nothing can be created or signed here. */
 export default function DigitalAssetsPanel({ account }: { account: PublicAccount }) {
   const [open, setOpen] = useState(false);
   if (!hasDigitalAssetsView()) return null;
@@ -76,7 +76,7 @@ function AssetList({ accountId }: { accountId: string }) {
       {!error && nextCursor && <div className="pagination-controls"><button className="load-more" type="button" disabled={busy} onClick={() => void load(nextCursor)}>{busy ? 'Loading…' : 'Show older'}</button></div>}
       {unavailable && <p className="watch-note da-note">The list of Digital Assets is not available here yet. Assets already recorded on the network are not affected.</p>}
       {assets && !assets.length && <p className="watch-note da-note">No Digital Assets from this address yet.</p>}
-      <p className="watch-note da-note">New Digital Assets are created on a computer: mf.life/tokens in Chrome. Here you can only view them.</p>
+      <p className="watch-note da-note">{createNote()}</p>
     </div>
   );
 }

@@ -35,7 +35,7 @@ A lightweight, English-only, non-custodial browser wallet for the MFCoin communi
 - The MF Tokens provider supports create (with metadata in the same approval), mint, transfer, burn, freeze, unfreeze, turning additional mint off and clearing the token details. The last two are not permanent: the asset owner keeps the right to appoint an issuer and to set the details again. Token logo, website and X fields are not available on Main Net (runtime 125 has no asset-metadata pallet for them). Creation keeps its history ID so a retry cannot create a duplicate asset.
 - Digital Assets records requested by mf.life pages: see [Digital Assets provider methods](#digital-assets-provider-methods).
 - Other networks, view only: addresses of the account's own seed phrase and native balances on 17 networks (Bitcoin, Litecoin, Dogecoin, six EVM chains, Solana, Cosmos, Tron, TON, NEAR, Aptos, Sui, Polkadot). Addresses are derived on the device. Balances are off until the user allows them, because third-party public services then see the IP address and the addresses asked. `npm run test:multichain-live` checks these services.
-- Android app: a view-only list of the Digital Assets recorded by the address.
+- A view-only list of the Digital Assets recorded by the address (Main Net). Previews come from `ipfs.mf.life`, and only while the section is open.
 - Settings with password-gated seed/private-key export, timed reveal, clipboard copy and account deletion.
 - One-click copying of the public 32-byte AccountId (Hex) for mining, alongside the canonical receive address and without exposing account secrets.
 - MF Life visual language, dark theme by default and a light-theme toggle.

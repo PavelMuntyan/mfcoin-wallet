@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 
-// The Digital Assets section of the Android app: the answer of the Explorer is checked field by field, the background
+// The Digital Assets section of the wallet: the answer of the Explorer is checked field by field, the background
 // asks only the Explorer, and the section itself runs in a real browser with a fake background.
 const require = createRequire(import.meta.url);
 const { parseDigitalAssetPage, isDigitalAssetCursor, PREVIEW_BASE } = require(`${process.env.MFC_TEST_BUILD}/digital-asset-list.cjs`);
@@ -109,15 +109,18 @@ test('the background asks the Explorer for this address only, and every failure 
   }
 });
 
-test('only the Main Net Android app has the section, and only the web build allows the preview path', () => {
-  assert.equal(view.hasDigitalAssetsView(undefined), false);
-  assert.equal(view.hasDigitalAssetsView({}), true);
-  assert.equal(view.hasDigitalAssetsView({}, 'testnet'), false);
+test('only the Main Net has the section, and only a Main Net build allows the preview path', () => {
+  assert.equal(view.hasDigitalAssetsView('mainnet'), true);
+  assert.equal(view.hasDigitalAssetsView('testnet'), false);
+  assert.match(view.createNote(true), /^New Digital Assets are created on a computer: /);
+  assert.match(view.createNote(false), /^New Digital Assets are created at mf\.life\/tokens\./);
   assert.equal(PREVIEW_BASE, 'https://ipfs.mf.life/da/preview/');
   for (const file of ['public/index.html', 'public/sidepanel.html', 'public/manifest.json']) assert.ok(!readFileSync(file, 'utf8').includes('ipfs.mf.life'), file);
   const script = readFileSync('scripts/build.mjs', 'utf8');
-  assert.ok(script.includes("writeFileSync('dist-web/index.html', document.replace(\"img-src 'self' data:;\", `img-src 'self' data: ${previewBase};`));"));
-  assert.equal(script.split('previewBase').length - 1, 3, 'used for the web document only');
+  const [, block] = script.match(/if \(network === 'mainnet'\) \{\n  const \[, previewBase\]([\s\S]+?)\n\}\n/);
+  assert.ok(block.includes("for (const documentPath of ['build/index.html', 'build/sidepanel.html', 'dist-web/index.html'])"));
+  assert.ok(block.includes("document.replace(\"img-src 'self' data:;\", `img-src 'self' data: ${previewBase};`)"));
+  assert.equal(script.split('previewBase').length - 1, 3, 'used for these documents only');
 });
 
 const chrome = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find((path) => existsSync(path));
@@ -147,7 +150,9 @@ test('the section in a browser: loads when opened, never mixes accounts, pages, 
     unavailable: [`The list of Digital Assets is not available here yet. Assets already recorded on the network are not affected.${NOTE}`, false],
     empty: `No Digital Assets from this address yet.${NOTE}`
   });
-  assert.deepEqual(run('?chrome'), { section: false, order: ['Send MFC', 'Community assets', 'History', 'Settings'] });
+  const extension = run('?chrome');
+  assert.deepEqual([extension.section, extension.order, extension.requestsWhileClosed], [true, ['Send MFC', 'Community assets', 'Digital Assets', 'History', 'Settings'], 0]);
+  assert.equal(extension.empty, 'No Digital Assets from this address yet.New Digital Assets are created at mf.life/tokens. Here you can only view them.');
 });
 
 test('in the wallet the section stands between Community assets and History', () => {

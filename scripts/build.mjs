@@ -134,13 +134,15 @@ for (const documentPath of ['build/index.html', 'build/sidepanel.html', 'dist-we
   writeFileSync(documentPath, document);
 }
 
-// Android app, Main Net: the Digital Assets section shows previews of the project's own IPFS service, and only that path
-// of it is allowed. The extension keeps its image policy.
+// Main Net: the Digital Assets section shows previews of the project's own IPFS service, and only that path of it is
+// allowed, in the extension and in the Android app.
 if (network === 'mainnet') {
   const [, previewBase] = readFileSync('src/shared/digital-asset-list.ts', 'utf8').match(/PREVIEW_BASE = '(https:\/\/[a-z0-9./-]+\/)'/) || [];
-  const document = readFileSync('dist-web/index.html', 'utf8');
-  if (!previewBase || !document.includes("img-src 'self' data:;")) throw new Error('The image policy of the web build cannot be set');
-  writeFileSync('dist-web/index.html', document.replace("img-src 'self' data:;", `img-src 'self' data: ${previewBase};`));
+  for (const documentPath of ['build/index.html', 'build/sidepanel.html', 'dist-web/index.html']) {
+    const document = readFileSync(documentPath, 'utf8');
+    if (!previewBase || !document.includes("img-src 'self' data:;")) throw new Error(`The image policy of ${documentPath} cannot be set`);
+    writeFileSync(documentPath, document.replace("img-src 'self' data:;", `img-src 'self' data: ${previewBase};`));
+  }
 }
 
 await build({
