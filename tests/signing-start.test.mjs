@@ -120,13 +120,13 @@ test('after the start block and the nonce are read, signing asks the node nothin
   assert.deepEqual(asked, []);
 });
 
-test('a start block the network cannot have yet is refused before anything is signed', async () => {
+test('a start block the network should not have yet is refused before anything is signed', async () => {
   lie = false; final = claim(4_000_000_000);
-  await assert.rejects(sign(), /names a block the network cannot have yet\. Nothing was signed/, 'above its own best block');
+  await assert.rejects(sign(), /^Error: Nothing was signed: .* should not have yet\. Check the date of this device, then try again\./, 'above its own best block');
   head = claim(4_000_000_001, final);
-  await assert.rejects(sign(), /cannot have yet/, 'with a best block to match');
+  await assert.rejects(sign(), /should not have yet/, 'with a best block to match');
   final = BEST - 2;
-  await assert.rejects(sign(), /cannot have yet/, 'as the parent of such a best block');
+  await assert.rejects(sign(), /should not have yet/, 'as the parent of such a best block');
   head = BEST;
   assert.equal((await sign()).signingNumber, final);
 });
@@ -141,13 +141,13 @@ test('the limit follows the time, without a memory of its own', () => {
     w.assertStartBlock(real(days), real(days) + 1, at);
     w.assertStartBlock(Math.floor(470_469 + days * 14_400 * 1.1), Infinity, at);
     assert.ok(w.highestBlock(at) - real(days) <= 43_200 + days * 2_880, 'days, not years, above it');
-    assert.throws(() => w.assertStartBlock(w.highestBlock(at) + 1, Infinity, at), /cannot have yet/);
+    assert.throws(() => w.assertStartBlock(w.highestBlock(at) + 1, Infinity, at), /should not have yet/);
   }
   // Finality stands still for weeks: the start is then a block near the best one, and the same limit holds.
   w.assertStartBlock(real(21) - 1, real(21), now + 21 * day);
   // A clock that is two days behind changes nothing yet.
   w.assertStartBlock(real(0), real(0), now - 2 * day);
-  assert.throws(() => w.assertStartBlock(101, 100, now), /cannot have yet/, 'above the best block');
+  assert.throws(() => w.assertStartBlock(101, 100, now), /should not have yet/, 'above the best block');
   // A private network: only the best block counts.
   w.assertStartBlock(9_000_000, 9_000_000, now, `0x${'ee'.repeat(32)}`);
 });

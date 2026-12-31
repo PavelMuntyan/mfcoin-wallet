@@ -20,9 +20,12 @@ export function highestBlock(now: number, genesis = GENESIS_HASH): number | unde
   return known && known.number + Math.floor(Math.max(0, now - known.time) / FASTEST_BLOCK_MS) + SPARE_BLOCKS;
 }
 
-/** `best` was asked after `start`, so an honest node never has a lower one. */
+/**
+ * `best` was asked after `start`, so one node has no lower one. An address with several nodes behind it can: the second answer
+ * may come from a node that is a little behind. The next try is then fine.
+ */
 export function assertStartBlock(start: number, best: number, now = Date.now(), genesis = GENESIS_HASH): void {
   if (start > best || start > (highestBlock(now, genesis) ?? Infinity)) {
-    throw new Error('The RPC node names a block the network cannot have yet. Nothing was signed. Check the date of this device and try again.');
+    throw new Error('Nothing was signed: the start block is one the network should not have yet. Check the date of this device, then try again. If this stays, the RPC node may be wrong.');
   }
 }
