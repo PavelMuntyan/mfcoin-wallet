@@ -70,7 +70,7 @@ export function nodeWaitingText(node: string): string {
 }
 
 export function nodeWarningText(node: string): string {
-  return `The node reports a different balance: ${formatMfc(node)}. Do not rely on it, use the proven balance above.`;
+  return `The node reports a different balance: ${formatMfc(node)}. Do not rely on it, use the proven balance.`;
 }
 
 /**

@@ -14,7 +14,7 @@ test('native transfer returns submission errors to the UI', () => {
 });
 
 test('native transfer shows immediate progress and errors next to the send form', () => {
-  assert.ok(panel.includes('<ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label="Sign and send" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />'));
+  assert.ok(panel.includes('<ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send ${formatMfc(preview.amount)}`} biometricLabel="Sign and send with biometrics" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />'));
   assert.ok(panel.indexOf('{error &&') < panel.indexOf('<AssetPanel'));
 });
 

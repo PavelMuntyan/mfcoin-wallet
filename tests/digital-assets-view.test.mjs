@@ -155,8 +155,8 @@ test('the section in a browser: loads when opened, never mixes accounts, pages, 
   assert.equal(extension.empty, 'No Digital Assets from this address yet.New Digital Assets are created at mf.life/tokens. Here you can only view them.');
 });
 
-test('in the wallet the section stands between Community assets and History', () => {
+test('in the wallet the section stands between Community assets and Settings', () => {
   const panel = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
-  const places = ['<AssetPanel account={account} ', '<DigitalAssetsPanel account={account} />', '<summary>History</summary>'].map((part) => panel.indexOf(part));
+  const places = ['<AssetPanel account={account} ', '<DigitalAssetsPanel account={account} />', '<SettingsPanel '].map((part) => panel.indexOf(part));
   assert.ok(places[0] > 0 && places[0] < places[1] && places[1] < places[2]);
 });

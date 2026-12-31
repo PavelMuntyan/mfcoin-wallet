@@ -1,0 +1,219 @@
+// Test page: the whole wallet page with a fake background. tests/wallet-screens.test.mjs runs `steps` in a real browser.
+import { createRoot } from 'react-dom/client';
+import App from '../../src/App';
+import { encodeAddress } from '../../src/lib/mfc-address.js';
+
+const hex = (byte: string) => `0x${byte.repeat(32)}`;
+const account = (name: string, byte: string, kind = 'seed') => ({ id: name, name, kind, accountId: hex(byte), address: encodeAddress('mfcx', hex(byte)), network: 'mainnet', createdAt: 1 });
+const [A, B, WATCHED] = [account('A', '11'), account('B', '12'), account('W', '13', 'watchOnly')];
+const TO = encodeAddress('mfcx', hex('33'));
+const MFC = 1_000_000_000_000;
+
+let state = { initialized: false, unlocked: false, accounts: [] as ReturnType<typeof account>[], currentAccountId: undefined as string | undefined };
+let reviews = 0;
+let proof: unknown = { status: 'unproven', reason: 'x' };
+let history: unknown[] = [];
+const seen: { type: string; request: any }[] = [];
+const count = (type: string) => seen.filter((message) => message.type === type).length;
+/** A held request answers when `release` is called. */
+const held = new Map<string, () => void>();
+const release = (type: string) => { held.get(type)?.(); held.delete(type); };
+const hold = (type: string) => { held.set(type, () => {}); };
+
+const preview = (request: { sender: string; amount: string }) => ({ recipient: hex('33'), amount: String(Number(request.amount) * MFC), fee: '2000000000', total: String(Number(request.amount) * MFC + 2e9), free: String(9 * MFC), remaining: String(9 * MFC - Number(request.amount) * MFC - 2e9), reviewId: `r${++reviews}`, sender: request.sender, genesis: 'g' });
+const done = () => ({ ...preview({ sender: A.accountId, amount: '1.5' }), hash: hex('aa'), blockHash: hex('bb'), status: 'finalized' });
+const empty = { nextCursor: null, previousCursor: null, hasOlder: false, hasNewer: false };
+const answers: Record<string, (request: any) => unknown> = {
+  'chain.balance': () => ({ free: String(9 * MFC), existentialDeposit: '1000000000' }),
+  'chain.accountBalances': () => ({}),
+  'chain.provenBalance': () => proof,
+  'chain.history': () => ({ balanceEvents: history, ...empty }),
+  'chain.assetHistory': () => ({ assetEvents: [], ...empty }),
+  'chain.assets': () => ({ assets: [], supported: true, truncated: false }),
+  'chain.checks': () => [],
+  'chain.preview': preview,
+  'chain.dropReview': () => null,
+  'chain.maxTransfer': () => '8997000000001',
+  'chain.transfer': done
+};
+const wallet: Record<string, (request: any) => void> = {
+  'wallet.getState': () => {},
+  'wallet.createPassword': () => { state = { ...state, initialized: true, unlocked: true }; },
+  'accounts.importSeed': ({ name }) => { state = { ...state, accounts: [{ ...A, name }, B, WATCHED], currentAccountId: 'A' }; },
+  'accounts.select': ({ id }) => { state = { ...state, currentAccountId: id }; }
+};
+async function sendMessage(message: { type: string; request: any }) {
+  seen.push(message);
+  if (held.has(message.type)) await new Promise<void>((resolve) => held.set(message.type, resolve));
+  try {
+    if (wallet[message.type]) { wallet[message.type]!(message.request); return { ok: true, state }; }
+    if (answers[message.type]) return { ok: true, data: answers[message.type]!(message.request) };
+    return { ok: false, error: `not in the test: ${message.type}` };
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+}
+Object.assign(globalThis, {
+  MFCoinAndroid: { copySensitive() {}, clearSensitive() {}, setTheme() {} },
+  chrome: { runtime: { sendMessage, getManifest: () => ({ version: '0' }), onMessage: { addListener() {}, removeListener() {} } }, storage: { local: { get: async () => ({}) }, session: { get: async () => ({}) } } }
+});
+
+const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector(selector) as T | null;
+const text = (selector: string) => $(selector)?.textContent ?? null;
+const button = (label: string) => [...document.querySelectorAll('button')].find((item) => item.textContent === label && item.getClientRects().length) as HTMLButtonElement | undefined;
+async function press(label: string) {
+  const target = button(label);
+  if (!target) throw new Error(`no button «${label}»: ${document.body.innerText.slice(0, 400)}`);
+  target.focus();
+  target.click();
+  await wait();
+}
+async function type(label: string, value: string) {
+  const field = [...document.querySelectorAll('label')].find((item) => item.textContent!.startsWith(label) && item.getClientRects().length)?.querySelector('input, textarea') as HTMLInputElement | undefined;
+  if (!field) throw new Error(`no field «${label}»`);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await wait(20);
+}
+const values = () => [...document.querySelectorAll<HTMLInputElement>('.send-view input')].map((field) => field.value);
+const focused = () => document.activeElement?.textContent;
+const choose = async (name: string) => { $('.account-card-switch')!.click(); await wait(); ([...document.querySelectorAll('[role=option]')].find((item) => item.textContent!.startsWith(name)) as HTMLElement).click(); await wait(100); };
+const review = async () => { await press('Send'); await type('Recipient', TO); await type('Amount', '1.5'); await press('Review payment'); };
+const sign = async () => { await type('Password to sign', 'pw'); await press('Sign and send 1.5 MFC'); };
+
+async function steps() {
+  const out: Record<string, unknown> = {};
+  await wait(150);
+  // First run with a seed phrase.
+  out.welcome = [text('h1'), Boolean($('input')), Boolean(button('Lock'))];
+  await press('I already have a seed phrase');
+  out.password = [text('.field-hint'), text('.form-info')];
+  await type('Password', 'test-password-1');
+  await type('Confirm', 'test-password-1');
+  await press('Create password');
+  out.importOpen = [text('.view-header h2'), text('[role=tab][aria-selected=true]'), Boolean(button('← Back')), Boolean(button('Lock'))];
+  await type('Account name', 'A');
+  await type('Seed phrase', 'only a test');
+  await press('Import seed phrase');
+  await wait(100);
+  out.imported = [text('.form-notice'), text('.account-card-title'), Boolean(button('Send')), text('.add-account')];
+
+  // Back drops the review.
+  await review();
+  out.review = [text('.view-header h2'), focused(), button('Sign and send 1.5 MFC')?.disabled, [...document.querySelectorAll('.preview-card > p:not(.form-info)')].map((row) => row.firstChild!.textContent!.trim())];
+  await type('Password to sign', 'pw');
+  await press('← Back');
+  out.left = [text('.view-header h2'), values(), Boolean($('.confirm-signing')), seen.at(-1)!.type, seen.at(-1)!.request.reviewId];
+  await press('← Back');
+  out.home = [Boolean($('.wallet-actions')), focused(), text('.payment-note')];
+  await press('Send');
+  out.reopened = [Boolean($('.confirm-signing')), values()];
+  // An answer that comes after the view was closed is dropped as well.
+  hold('chain.preview');
+  await press('Review payment');
+  await press('← Back');
+  release('chain.preview');
+  await wait();
+  await press('Send');
+  out.late = [Boolean($('.confirm-signing')), seen.filter((message) => message.type === 'chain.dropReview').map((message) => message.request.reviewId)];
+  out.signedByNow = count('chain.transfer');
+
+  // Max.
+  await press('Max');
+  out.max = [values()[1], Boolean($('.form-error'))];
+  await type('Amount', '');
+  answers['chain.maxTransfer'] = () => { throw new Error('Insufficient MFC for the fee and the existential deposit'); };
+  await press('Max');
+  out.maxTooSmall = [values()[1], text('.form-error')];
+  answers['chain.maxTransfer'] = () => { throw new Error('MFCoin Main Net RPC did not respond. Try again in a moment.'); };
+  await press('Max');
+  out.maxOffline = [values()[1], text('.form-error')];
+
+  // A payment on its way, seen from the main screen, after a switch of the account, and its result.
+  await type('Amount', '1.5');
+  await press('Review payment');
+  hold('chain.transfer');
+  await sign();
+  out.signing = text('.transaction-progress');
+  await press('← Back');
+  await press('← Back');
+  out.pendingOnMain = text('.payment-note');
+  await choose('B');
+  out.other = [text('.account-card-title'), text('.payment-note')];
+  await choose('A');
+  out.backOnA = [text('.account-card-title'), text('.payment-note')];
+  $('.payment-note')!.click();
+  await wait();
+  out.resumed = [text('.transaction-progress'), Boolean(button('Review payment'))];
+  await press('← Back');
+  release('chain.transfer');
+  await wait(150);
+  out.resultOnMain = text('.payment-note');
+  $('.payment-note')!.click();
+  await wait();
+  out.result = [text('.transaction-result > span'), $('.transaction-link')?.getAttribute('href')];
+  await press('Back to the wallet');
+  out.after = [text('.payment-note'), count('chain.transfer')];
+  // A wrong password, with the review left meanwhile: said on the main screen, and the review is dropped.
+  answers['chain.transfer'] = () => { throw new Error('Incorrect password'); };
+  await review();
+  hold('chain.transfer');
+  await sign();
+  await press('← Back');
+  await press('← Back');
+  release('chain.transfer');
+  await wait(100);
+  out.wrongPassword = [text('.payment-note'), seen.filter((message) => message.type === 'chain.dropReview').at(-1)!.request.reviewId === `r${reviews}`];
+  // Any transaction of the account that the history calls pending.
+  history = [{ id: 'p', sender: A.accountId, recipient: hex('33'), amount: '1', fee: '1', hash: hex('cc'), blockHash: null, status: 'pending', timestamp: 1 }];
+  await choose('B');
+  await choose('A');
+  out.pendingInHistory = text('.payment-note');
+  history = [];
+
+  // The alarm stands above the balance and stays in the other views.
+  proof = { status: 'alarm' };
+  await choose('B');
+  const above = (first: string, second: string) => Boolean($(first)!.compareDocumentPosition($(second)!) & Node.DOCUMENT_POSITION_FOLLOWING);
+  out.alarm = [above('.proven-alarm', '.balance-line')];
+  await press('Send');
+  (out.alarm as boolean[]).push(Boolean($('.proven-alarm')), Boolean($('.balance-line')));
+  proof = { status: 'unproven', reason: 'x' };
+
+  // The Back button of Android: one step at a time, and the page history is empty at the end.
+  await type('Recipient', TO);
+  await type('Amount', '1');
+  await press('Review payment');
+  const depth = () => (globalThis.history.state as { walletStep?: number } | null)?.walletStep ?? 0;
+  out.back = [[text('.view-header h2'), depth()]];
+  for (let step = 0; step < 2; step++) {
+    globalThis.history.back();
+    await wait(150);
+    (out.back as unknown[]).push([text('.view-header h2'), depth()]);
+  }
+  await press('Receive');
+  await press('← Back');
+  await wait(150);
+  (out.back as unknown[]).push([text('.view-header h2'), depth(), focused()]);
+
+  await press('Receive');
+  out.receive = [text('.full-address'), text('.receive-content .form-info'), [...document.querySelectorAll('.chain-panel > details .full-address')].map((item) => item.textContent)];
+  await press('← Back');
+  await choose('W');
+  out.watchOnly = [Boolean(button('Send')), Boolean(button('Receive')), text('.account-card-meta'), text('.wallet-actions ~ .watch-note')];
+  $('.account-card-switch')!.click();
+  await wait();
+  $('.add-account-option')!.click();
+  await wait();
+  out.add = [text('.view-header h2'), focused(), text('[role=tab][aria-selected=true]')];
+  await press('← Back');
+  out.addClosed = [document.activeElement?.className, Boolean($('.add-account'))];
+  return out;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);
+void steps().catch((error) => ({ failure: String(error?.stack || error) })).then((out) => {
+  document.body.innerHTML = '<pre id="result"></pre>';
+  document.getElementById('result')!.textContent = btoa(unescape(encodeURIComponent(JSON.stringify(out))));
+});

@@ -29,7 +29,7 @@ test('balance: before a proof the node number is plain and says so', () => {
   assert.match(html, /Not proven yet: this is what the node says. Checking…/);
   assert.match(card('', undefined), /Loading….*Checking the balance…/);
   assert.match(card(A, { status: 'unproven', reason: 'x' }), /is-unproven.*Not proven: this is only what the node says/);
-  assert.match(card(A, { status: 'alarm' }), /is-unproven.*Two histories of the network were found/);
+  assert.match(card(A, { status: 'alarm' }), /Two histories of the network were found.*is-unproven/);
   assert.match(card(A, { status: 'unproven', reason: 'x', update: true }), /is-unproven.*update required/);
 });
 
@@ -39,7 +39,7 @@ test('balance: a node that differs never gets the large number; first a waiting 
   assert.match(html, /Node: 1,893.75 MFC. Waiting for the proof…/);
   assert.doesNotMatch(html, /balance-warning/);
   assert.equal(view.PROOF_WAIT_MS, 120_000);
-  assert.equal(view.nodeWarningText(B), 'The node reports a different balance: 1,893.75 MFC. Do not rely on it, use the proven balance above.');
+  assert.equal(view.nodeWarningText(B), 'The node reports a different balance: 1,893.75 MFC. Do not rely on it, use the proven balance.');
   // The last request to the node failed: its older number is not held against the proof.
   assert.doesNotMatch(card(B, proven(), 'No answer'), /Node:/);
 });
@@ -120,7 +120,8 @@ test('lists: only the number proven for the open account is without the mark', (
 test('the payment preview and the limits never use the number of the balance card', () => {
   const panel = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
   const part = (from, to) => panel.slice(panel.indexOf(from), panel.indexOf(to));
-  const sending = part('async function previewTransfer', 'const errorMessage') + part('<details className="send-panel"', 'Watch-only accounts cannot');
+  // The form shows the number, but only as a text that is made elsewhere.
+  const sending = part('async function previewTransfer', 'const errorMessage') + part('function sendView()', '<section className="chain-panel">');
   assert.ok(sending.length > 3000);
   assert.doesNotMatch(sending, /\bproven\b|\bbalance\b/);
   assert.match(panel, /type: 'chain\.preview', request: \{ sender: account\.accountId, recipient: recipient\.trim\(\), amount \}/);

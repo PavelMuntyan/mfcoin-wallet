@@ -47,7 +47,7 @@ test('biometric unlock is opt-in and can be disabled from wallet settings', () =
 test('password unlock is preserved when optional biometric setup fails', () => {
   assert.ok(onboarding.includes('await enableBiometric(password);'));
   assert.ok(onboarding.includes('biometricNotice = `Biometric unlock was not enabled:'));
-  assert.ok(onboarding.includes('onComplete(response.state, biometricNotice)'));
+  assert.ok(onboarding.includes('onComplete(response.state, biometricNotice, firstStep)'));
   assert.ok(!onboarding.includes("type: 'wallet.lock'"));
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.ok(app.includes('{notice && <p className="form-notice" role="status">{notice}</p>}'));

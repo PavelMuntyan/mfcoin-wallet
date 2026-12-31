@@ -108,6 +108,9 @@ export function recipientDisplay(accountId: string): { burn: boolean; label: str
   }
 }
 
+/** For a place where the full address is not needed to decide anything. */
+export const shortAddress = (address: string): string => `${address.slice(0, 10)}…${address.slice(-6)}`;
+
 /** The first word of a line in History. «Burned» only for what is final; until then the status says the rest. */
 export function historyTitle(entry: HistoryEntry, accountId: string): string {
   if (entry.kind === 'deposit') return 'Reward';

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { sendWalletRequest } from './ui/api';
-import Onboarding from './ui/Onboarding';
+import Onboarding, { type FirstStep } from './ui/Onboarding';
 import AccountDashboard from './ui/AccountDashboard';
 import DappRequestPanel from './ui/DappRequestPanel';
 import type { WalletState } from './shared/accounts';
 import { friendlyError } from './ui/messages';
+import { startSystemBack } from './ui/useSystemBack';
 import { syncSystemBars } from './web/android-shell';
 
 export default function App() {
@@ -12,6 +13,7 @@ export default function App() {
   const [state, setState] = useState<WalletState>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [firstStep, setFirstStep] = useState<FirstStep>();
   const dappId = window.location.hash.match(/^#\/dapp\/(?:connect|sign|prove|signature|digital)\/([a-z0-9-]+)$/)?.[1];
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function App() {
   }, []);
 
   useEffect(() => { syncSystemBars(theme); }, [theme]);
+  useEffect(() => { startSystemBack(); }, []);
 
   useEffect(() => {
     sendWalletRequest({ type: 'wallet.getState' })
@@ -52,8 +55,9 @@ export default function App() {
     setTheme(next);
   }
 
-  function complete(nextState: WalletState, nextNotice = '') {
+  function complete(nextState: WalletState, nextNotice = '', nextStep?: FirstStep) {
     setNotice(nextNotice);
+    setFirstStep(nextStep);
     setState(nextState);
   }
 
@@ -77,6 +81,7 @@ export default function App() {
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 8h6M15 12h6M15 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg>
             </button>
           )}
+          {state?.unlocked && !dappId && <button className="secondary-button lock-button" type="button" onClick={lock}>Lock</button>}
           <button className="theme-button" type="button" onClick={changeTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} aria-pressed={theme === 'dark'}>
             <span className="theme-icon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
             <span className="theme-label">{theme === 'dark' ? 'Light' : 'Dark'} theme</span>
@@ -95,7 +100,7 @@ export default function App() {
       ) : dappId ? (
         <DappRequestPanel id={dappId} state={state} />
       ) : (
-        <AccountDashboard state={state} onChange={setState} onLock={lock} />
+        <AccountDashboard state={state} onChange={setState} firstStep={firstStep} />
       )}
       <footer className="wallet-version">MFCOIN WALLET · V{chrome.runtime.getManifest().version} · <a href="https://mf.life/wallet/privacy.html" target="_blank" rel="noreferrer">PRIVACY</a></footer>
     </main>

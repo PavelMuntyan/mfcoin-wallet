@@ -4,12 +4,16 @@ import type { WalletState } from '../shared/accounts';
 import { formProblem, friendlyError } from './messages';
 import { enableBiometric, getBiometricStatus, requestBiometricUnlock, type BiometricStatus } from '../web/biometric';
 
+/** What a new user came for: it decides which form is open after the password. */
+export type FirstStep = 'new' | 'import';
+
 interface Props {
   initialized: boolean;
-  onComplete: (state: WalletState, notice?: string) => void;
+  onComplete: (state: WalletState, notice?: string, firstStep?: FirstStep) => void;
 }
 
 export default function Onboarding({ initialized, onComplete }: Props) {
+  const [firstStep, setFirstStep] = useState<FirstStep>();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
@@ -71,7 +75,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
       }
       setPassword('');
       setConfirmation('');
-      onComplete(response.state, biometricNotice);
+      onComplete(response.state, biometricNotice, firstStep);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to unlock wallet');
     } finally {
@@ -95,15 +99,25 @@ export default function Onboarding({ initialized, onComplete }: Props) {
     }
   }
 
+  if (!initialized && !firstStep) {
+    return (
+      <section className="onboarding">
+        <p className="eyebrow">WELCOME</p>
+        <h1>Welcome to MFCoin Wallet.</h1>
+        <p className="intro">Your seed phrase and keys stay on this device. Anyone who has them can take your MFC.</p>
+        <div className="form-stack">
+          <button className="primary-button" type="button" onClick={() => setFirstStep('new')}>Create a new wallet</button>
+          <button className="secondary-button" type="button" onClick={() => setFirstStep('import')}>I already have a seed phrase</button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="onboarding">
       <p className="eyebrow">{initialized ? 'WELCOME BACK' : 'PROTECT YOUR WALLET'}</p>
       <h1>{initialized ? 'Unlock your wallet.' : 'Create a strong password.'}</h1>
-      <p className="intro">
-        {initialized
-          ? biometric.enabled && biometric.sessionReady !== false ? 'Use biometrics or enter your password to decrypt your accounts on this device.' : 'Enter your password to decrypt your accounts on this device.'
-          : 'This password encrypts your seed phrases and private keys. It cannot be recovered by MF Life.'}
-      </p>
+      {initialized && <p className="intro">{biometric.enabled && biometric.sessionReady !== false ? 'Use biometrics or enter your password to decrypt your accounts on this device.' : 'Enter your password to decrypt your accounts on this device.'}</p>}
       {initialized && biometric.enabled && biometric.sessionReady !== false && (
         <button className="secondary-button biometric-unlock" type="button" onClick={unlockWithBiometrics} disabled={busy}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a9 9 0 0 0-9 9m9-6a6 6 0 0 0-6 6m6-3a3 3 0 0 0-3 3c0 4-2 6-2 6m5-12a6 6 0 0 1 6 6m-9 3c0 3-1 5-2 7m5-10c0 4-1 7-2 9m5-15a9 9 0 0 1 3 6m-6 0c0 4-1 7-2 9m5-9c0 3-1 6-2 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -122,6 +136,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             minLength={10}
             required
           />
+          {!initialized && <small className="field-hint">At least 10 characters</small>}
         </label>
         {!initialized && (
           <label>
@@ -143,6 +158,7 @@ export default function Onboarding({ initialized, onComplete }: Props) {
             <span>Enable biometric unlock after this password login</span>
           </button>
         )}
+        {!initialized && <p className="form-info">If you forget the password, you need your seed phrase or private key to get your MFC back. MF Life cannot reset it.</p>}
         <button className="primary-button" type="submit" disabled={busy}>
           {busy ? 'Please wait…' : initialized ? 'Unlock with password' : 'Create password'}
         </button>

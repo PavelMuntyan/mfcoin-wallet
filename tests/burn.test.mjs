@@ -109,9 +109,9 @@ test('the burn button is off without the word and is the danger button', () => {
   const panel = read('src/ui/ChainPanel.tsx');
   assert.ok(panel.includes('disabled={hasPending || burnWord !== BURN_WORD}'));
   assert.ok(panel.includes("useEffect(() => { setBurnWord(''); }, [preview]);"));
-  assert.ok(panel.includes("{preview.burn ? 'Network fee' : 'Fee cap checked again before signing'}"));
+  assert.ok(panel.includes('<p>Network fee, at most <strong>{formatMfc(preview.fee)}</strong></p>'));
   assert.ok(panel.includes('These MFC will be destroyed for good. Nobody can return them.'));
-  assert.ok(panel.includes("resultStatus === 'finalized' ? result.burn ? `✓ ${formatMfc(result.amount)} burned`"));
+  assert.match(panel, /resultStatus === 'finalized'\n\s+\? result\.burn \? `✓ \$\{formatMfc\(result\.amount\)\} burned`/);
 });
 
 test('history: «Burned» only when final, also from the Explorer; other lines keep their words', () => {

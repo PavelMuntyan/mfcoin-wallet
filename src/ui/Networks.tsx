@@ -366,11 +366,10 @@ interface PortfolioProps {
   mfcUnproven: boolean;
   onSelect(view: NetworkView): void;
   onAskPrivacy(): void;
-  onLock(): void;
 }
 
 /** «All networks»: native balance per network, no fiat sum. */
-export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPrivacy, onLock }: PortfolioProps) {
+export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPrivacy }: PortfolioProps) {
   const [tab, setTab] = useState<'balance' | 'all'>('balance');
   const { list, balances, settings, mfcBalance, addresses } = model;
   const total = 1 + (list?.length ?? EXTERNAL_CHAINS.length);
@@ -392,7 +391,6 @@ export function PortfolioView({ account, model, mfcUnproven, onSelect, onAskPriv
           <p className="eyebrow">OVERVIEW</p>
           <h1>All networks.</h1>
         </div>
-        <button className="secondary-button" type="button" onClick={onLock}>Lock</button>
       </div>
       <div className="portfolio-summary">
         <div>

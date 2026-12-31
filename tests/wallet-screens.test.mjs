@@ -1,0 +1,103 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+
+// First run, main screen, Send, Receive and Add account: the real page in a real browser, with a fake background.
+const directory = mkdtempSync(join(tmpdir(), 'mfc-screens-'));
+after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
+const chromePath = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find((path) => existsSync(path));
+
+test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Chrome is not installed', timeout: 90_000 }, async (t) => {
+  await build({ entryPoints: ['tests/fixtures/wallet-screens-page.tsx'], outfile: join(directory, 'page.js'), bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', target: ['chrome111'], logLevel: 'error', define: { 'process.env': '{}', 'process.env.MFCOIN_NETWORK': '"mainnet"', 'process.env.MFCOIN_EXPLORER_WEB_URL': '"https://mf.life/mainnet-explorer"', 'process.env.NODE_ENV': '"production"' } });
+  writeFileSync(join(directory, 'page.html'), `<!doctype html><meta charset="utf-8"><style>${readFileSync('public/styles.css', 'utf8')}</style><body><div id="root"></div><script src="page.js"></script></body>`);
+  const { stdout } = spawnSync(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${join(directory, 'profile')}`, '--host-resolver-rules=MAP * 127.0.0.1:1', '--virtual-time-budget=30000', '--dump-dom', `file://${join(directory, 'page.html')}`], { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' });
+  const result = stdout?.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(result, 'the page finished');
+  const seen = JSON.parse(Buffer.from(result, 'base64').toString('utf8'));
+  assert.equal(seen.failure, undefined);
+  if (process.env.SHOW_SCREENS) console.log(JSON.stringify(seen, null, 1));
+
+  await t.test('first run with a seed phrase: the choice, the password rule beforehand, then the import form', () => {
+    assert.deepEqual(seen.welcome, ['Welcome to MFCoin Wallet.', false, false]);
+    assert.deepEqual(seen.password, ['At least 10 characters', 'If you forget the password, you need your seed phrase or private key to get your MFC back. MF Life cannot reset it.']);
+    assert.deepEqual(seen.importOpen, ['Add account', 'Import', false, true]);
+    assert.deepEqual(seen.imported, ['Seed phrase imported', 'A', true, null]);
+  });
+
+  await t.test('Back drops the review: no card, the background forgets it, nothing is signed', () => {
+    assert.deepEqual(seen.review, ['Check the payment', 'Check the payment', true, ['Amount', 'Network fee, at most', 'You pay in total', 'Balance after']]);
+    assert.equal(seen.left[0], 'Send MFC');
+    assert.equal(seen.left[1][1], '1.5');
+    assert.deepEqual(seen.left.slice(2), [false, 'chain.dropReview', 'r1']);
+    assert.deepEqual(seen.home, [true, 'Send', null]);
+    assert.equal(seen.reopened[0], false);
+    assert.deepEqual(seen.late, [false, ['r1', 'r2']]);
+    assert.equal(seen.signedByNow, 0);
+  });
+
+  await t.test('Max fills the exact amount; when it cannot be calculated it says so and fills nothing', () => {
+    assert.deepEqual(seen.max, ['8.997000000001', false]);
+    assert.deepEqual(seen.maxTooSmall, ['', 'Max cannot be calculated. Not enough MFC. You need MFC for the fee, and 0.001 MFC must stay on the account.']);
+    assert.deepEqual(seen.maxOffline, ['', 'Max cannot be calculated. Cannot reach the MFCoin network. Check your internet connection and try again.']);
+  });
+
+  await t.test('a payment on its way is on the main screen, also after another account, and so is its result', () => {
+    assert.match(seen.signing, /Transaction is on its way/);
+    assert.match(seen.pendingOnMain, /^Your transaction is on its way\./);
+    assert.deepEqual(seen.other, ['B', null]);
+    assert.equal(seen.backOnA[0], 'A');
+    assert.match(seen.backOnA[1], /^Your transaction is on its way\./);
+    assert.match(seen.resumed[0], /Transaction is on its way/);
+    assert.equal(seen.resumed[1], false);
+    assert.match(seen.resultOnMain, /^✓ Sent 1\.5 MFC to mfcx1\w{5}…\w{6}Open$/);
+    assert.match(seen.result[0], /^✓ Sent 1\.5 MFC to mfcx1\w{5}…\w{6}$/);
+    assert.equal(seen.result[1], `https://mf.life/mainnet-explorer/#/tx/0x${'aa'.repeat(32)}`);
+    assert.deepEqual(seen.after, [null, 1]);
+    assert.match(seen.wrongPassword[0], /^Incorrect password/);
+    assert.equal(seen.wrongPassword[1], true);
+    assert.match(seen.pendingInHistory, /^A transaction of this account is on its way\./);
+  });
+
+  await t.test('the alarm is above the balance and stays on the Send view', () => assert.deepEqual(seen.alarm, [true, true, false]));
+
+  await t.test('the Back button of Android closes one view at a time and leaves nothing in the page history', () => {
+    assert.deepEqual(seen.back, [['Check the payment', 2], ['Send MFC', 1], [null, 0], [null, 0, 'Receive']]);
+  });
+
+  await t.test('Receive has the full address and the AccountId for miners; watch-only cannot send; Add account opens and closes', () => {
+    assert.match(seen.receive[0], /^mfcx1\w{50,}$/);
+    assert.equal(seen.receive[1], 'Send only MFC and tokens of MFCoin 2.0 to this address. Old MFCoin and other coins will not arrive.');
+    assert.deepEqual(seen.receive[2], [`0x${'12'.repeat(32)}`]);
+    assert.deepEqual(seen.watchOnly, [false, true, 'Watch-only · Main Net', 'Watch-only accounts cannot sign transactions.']);
+    assert.deepEqual(seen.add, ['Add account', 'Add account', 'New']);
+    assert.deepEqual(seen.addClosed, ['account-card-switch', false]);
+  });
+});
+
+test('Max: the balance minus the fee and the existential deposit, in base units, and never zero or less', () => {
+  globalThis.chrome = { runtime: {}, storage: { local: { get: (_key, done) => done({}), set: (_values, done) => done() } } };
+  const { maxAmount } = createRequire(import.meta.url)(join(process.env.MFC_TEST_BUILD, 'chain.cjs'));
+  const deposit = 1_000_000_000n;
+  assert.equal(maxAmount(10_688_506_785_887_077n, 1_480_000_001n, deposit), 10_688_504_305_887_076n);
+  assert.equal(maxAmount(deposit + 5n + 1n, 5n, deposit), 1n);
+  for (const free of [0n, deposit, deposit + 5n]) assert.throws(() => maxAmount(free, 5n, deposit), /Insufficient MFC for the fee and the existential deposit/);
+  // The fee is asked from the node for the longest call this account can make.
+  const source = readFileSync('src/background/chain.ts', 'utf8');
+  assert.match(source, /transferKeepAlive!\(sender, free\)\.paymentInfo\(sender\)/);
+});
+
+test('a dropped review cannot be opened again', async () => {
+  const outfile = join(directory, 'reviews.cjs');
+  await build({ entryPoints: ['src/background/reviews.ts'], outfile, bundle: true, platform: 'node', format: 'cjs', logLevel: 'error' });
+  const { issueReview, openReview, dropReview } = createRequire(import.meta.url)(outfile);
+  const review = issueReview('payment', '0x01', { fee: '1' });
+  const opened = openReview('payment', review, '1');
+  dropReview(review.reviewId);
+  assert.throws(() => openReview('payment', review, '1'), /already used or has expired/);
+  assert.throws(() => opened.take('0x01', review.genesis), /already used or has expired/);
+});
