@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { knownBlockWarning } from './known-blocks.mjs';
 
 const production = process.env.NODE_ENV === 'production';
 const network = process.env.MFCOIN_NETWORK || 'testnet';
@@ -19,6 +20,10 @@ if (network === 'mainnet') {
     if (!value) throw new Error(`${name} is required for a Main Net build`);
   }
   if (!/^0x[0-9a-fA-F]{64}$/.test(process.env.MFCOIN_GENESIS_HASH || '')) throw new Error('MFCOIN_GENESIS_HASH is required for a Main Net build');
+}
+if (production) {
+  const warning = knownBlockWarning(process.env.MFCOIN_GENESIS_HASH || '', Date.now());
+  if (warning) console.warn(`${process.env.GITHUB_ACTIONS ? '::warning::' : 'WARNING: '}${warning}`);
 }
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const define = {
