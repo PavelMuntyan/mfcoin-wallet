@@ -23,7 +23,7 @@ test('asset signing shows immediate progress and a finalized result', () => {
   assert.ok(panel.includes('className="transaction-state" role="status"'));
   assert.ok(panel.includes('className="transaction-spinner"'));
   assert.ok(panel.includes('Signing and sending. Awaiting finalization'));
-  assert.ok(panel.includes("setNotice(metadataId ? 'Asset metadata finalized'"));
+  assert.ok(panel.includes("setNotice(metadata ? 'Asset metadata finalized'"));
   assert.ok(panel.includes('{result.status}:'));
 });
 

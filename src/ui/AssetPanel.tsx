@@ -9,6 +9,7 @@ import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network'
 import { formatUnits } from '../shared/multisend';
 import { formProblem, friendlyError, noticeClass, pendingError, reviewIsOver } from './messages';
 import CheckCard, { historyStatus, useOpenWith } from './CheckCard';
+import { lastSent, type Outcome } from './last-sent';
 import { assetHistoryDirection } from '../background/asset-history';
 
 const OPERATIONS: { id: AssetOperation; label: string }[] = [
@@ -20,6 +21,10 @@ const OPERATIONS: { id: AssetOperation; label: string }[] = [
   { id: 'thaw', label: 'Unfreeze' }
 ];
 const NO_AMOUNT = new Set<AssetOperation>(['freeze', 'thaw']);
+
+/** `metadata`: the second step of a token that was created before. */
+type Submitted = { data: AssetResult; metadata: boolean };
+const sent = lastSent<Submitted>();
 
 interface Props {
   account: PublicAccount;
@@ -70,6 +75,15 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
+    // The fields belong to the account before: left here, they invite to send the same again.
+    formRevision.current += 1;
+    returned.current = '';
+    setAssetId('');
+    setAmount('');
+    setRecipient('');
+    setName('');
+    setSymbol('');
+    setDecimals(12);
     setPreview(undefined);
     setMetadataId('');
     setResult(undefined);
@@ -84,6 +98,11 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setProofs({});
     setHistoryPage(undefined);
     void refresh(generation);
+    const run = sent.of(account.id);
+    if (run) {
+      if (panel.current) panel.current.open = true;
+      void follow(run, generation);
+    }
     return () => { requestGeneration.current += 1; };
   }, [account.id]);
 
@@ -220,6 +239,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setNotice('');
     setResult(undefined);
     setMetadataId('');
+    sent.forget(account.id);
     try {
       const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetPreview', request: { sender: account.accountId, input: input() } });
       if (current()) setPreview(response.data);
@@ -241,6 +261,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     setHistoryError('');
     setNotice('');
     setResult(undefined);
+    sent.forget(account.id);
     try {
       const response = await sendChainRequest<AssetPreview & ReviewStamp>({ type: 'chain.assetMetadataPreview', request: { accountId: account.id, historyId: entry.id } });
       if (generation === requestGeneration.current) {
@@ -258,28 +279,39 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
-    setSigning(true);
     setError('');
     setNotice('');
+    const metadata = Boolean(metadataId);
+    const request = metadata
+      ? sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, confirmedPreview: preview, password } })
+      : sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
+    await follow(sent.start(account.id, request.then(({ data }) => ({ data, metadata }))), generation, true);
+  }
+
+  /** Shows a signed operation until it has a result. `own`: the form still has its fields; after a switch it has none of it. */
+  async function follow(run: Promise<Outcome<Submitted>>, generation: number, own = false) {
+    setSigning(true);
     try {
-      const response = metadataId
-        ? await sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, confirmedPreview: preview, password } })
-        : await sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
-      if (generation !== requestGeneration.current) return;
-      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      const outcome = await run;
+      if ('failure' in outcome) throw outcome.failure;
+      const { data, metadata } = outcome.data;
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === data.hash);
       if (generation !== requestGeneration.current) return;
       // A refused operation has its own card.
-      setResult(refused ? undefined : response.data);
+      if (refused || !own) sent.forget(account.id);
+      setResult(refused ? undefined : data);
       setPreview(undefined);
       setMetadataId('');
-      if (refused) { setAmount(''); setRecipient(''); setName(''); setSymbol(''); }
-      else if (response.data.status === 'finalized') setNotice(metadataId ? 'Asset metadata finalized' : response.data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : response.data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : response.data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
-      else if (response.data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${response.data.error ? ` (${pendingError(response.data.error)})` : ''}. Use Review metadata below to finish.`);
-      else if (response.data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
+      if (refused && own) { setAmount(''); setRecipient(''); setName(''); setSymbol(''); }
+      else if (refused) setError('');
+      else if (data.status === 'finalized') setNotice(metadata ? 'Asset metadata finalized' : data.operation === 'create' ? 'Asset and metadata finalized in two transactions' : data.operation === 'freeze' ? 'Token frozen: no holder can transfer it now' : data.operation === 'thaw' ? 'Token unfrozen: transfers are possible again' : 'Asset transaction finalized');
+      else if (data.status === 'metadataRequired') setNotice(`Asset created, but its metadata was not set${data.error ? ` (${pendingError(data.error)})` : ''}. Use Review metadata below to finish.`);
+      else if (data.status === 'pending') setNotice('Submitted. Waiting for finalization; do not submit it again.');
       else setError('Asset transaction was not finalized successfully. Review its history before trying again.');
       await refresh(generation);
     } catch (caught) {
       if (generation === requestGeneration.current) {
+        sent.forget(account.id);
         if (reviewIsOver(caught)) { setPreview(undefined); setMetadataId(''); }
         setError(caught instanceof Error ? caught.message : 'Asset transaction failed');
         await refresh(generation);
@@ -346,7 +378,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
                   {operation === 'mint' && <p>Only the issuer can mint. New units are issued to the selected account.</p>}
                 </>
               )}
-              <button className="primary-button" type="submit" disabled={busy || hasPending}>Review operation</button>
+              <button className="primary-button" type="submit" disabled={busy || signing || hasPending}>Review operation</button>
               {!preview && errorMessage}
             </form>
             {preview && (
@@ -382,7 +414,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 {copiedHash === (entry.hash || entry.id) && <span className="history-copy-feedback" role="status">Link copied</span>}
               </button>
-              {entry.status === 'metadataRequired' && <button className="secondary-button" type="button" disabled={busy} onClick={() => reviewMetadata(entry)}>Review metadata</button>}
+              {entry.status === 'metadataRequired' && <button className="secondary-button" type="button" disabled={busy || signing} onClick={() => reviewMetadata(entry)}>Review metadata</button>}
             </article>
           )) : <p className="watch-note">No asset operations yet.</p>}
         </section>

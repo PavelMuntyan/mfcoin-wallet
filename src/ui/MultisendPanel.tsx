@@ -5,6 +5,7 @@ import { batchAssetTitle, formatAsset, formatMfc, shortHash, tokenTabLabel, toke
 import { friendlyError, pendingError, reviewIsOver } from './messages';
 import ReviewRecipients from './ReviewRecipients';
 import CheckCard, { useOpenWith } from './CheckCard';
+import { lastSent, type Outcome } from './last-sent';
 import type { PublicAccount } from '../shared/accounts';
 import type { AssetBalances, CheckView, CommunityAsset, MultisendPreview, MultisendRequestInput, MultisendResult, MultisendRowStatus, ReviewStamp } from '../shared/chain';
 import { formatUnits, MFC_DECIMALS, MULTISEND_MAX_RECIPIENTS, parseMultisendCsv, validateMultisendRows } from '../shared/multisend';
@@ -22,6 +23,8 @@ interface Props {
   onCloseCheck(hash: string): Promise<void>;
   onSent(): Promise<void> | void;
 }
+
+const sent = lastSent<MultisendResult>();
 
 function StatusRows({ rows, status, decimals }: { rows: Array<{ address: string; accountId: string; amount: string }>; status(index: number): MultisendRowStatus | 'checking'; decimals: number }) {
   const words = { paid: 'Paid', notPaid: 'Not paid', unknown: 'Check', checking: 'Checking' };
@@ -67,8 +70,20 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     setBusy(false);
     setSubmitting(false);
     setError('');
+    // The list belongs to the account before: left here, it invites to pay the same again.
+    formRevision.current += 1;
+    returned.current = '';
     setAssetId(null);
+    setMode('rows');
+    setRows([{ key: nextKey.current++, address: '', amount: '' }]);
+    setCsv('');
+    setCsvErrors([]);
     const current = generation.current;
+    const run = sent.of(account.id);
+    if (run) {
+      if (panel.current) panel.current.open = true;
+      void follow(run, current);
+    }
     void sendChainRequest<AssetBalances>({ type: 'chain.assets', request: { accountId: account.accountId } })
       .then((response) => { if (current === generation.current) setAssets(response.data.assets.filter((asset) => !asset.destroyed && BigInt(asset.balance || '0') > 0n)); })
       .catch(() => undefined);
@@ -145,6 +160,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     const started = generation.current;
     setBusy(true);
     reset();
+    sent.forget(account.id);
     const revision = formRevision.current;
     const current = () => started === generation.current && revision === formRevision.current;
     try {
@@ -161,22 +177,33 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
     if (!preview || hasPending) return;
     const current = generation.current;
     setBusy(true);
-    setSubmitting(true);
     setError('');
+    const run = sent.start(account.id, sendChainRequest<MultisendResult>({ type: 'chain.multisendSubmit', request: { accountId: account.id, input: requestInput(), maxFee: preview.fee, confirmedPreview: preview, password } }).then((response) => response.data));
+    await follow(run, current, true);
+  }
+
+  /** Shows a signed batch until it has a result. `own`: the form still has its list; after a switch it has none of it. */
+  async function follow(run: Promise<Outcome<MultisendResult>>, current: number, own = false) {
+    setSubmitting(true);
     try {
-      const response = await sendChainRequest<MultisendResult>({ type: 'chain.multisendSubmit', request: { accountId: account.id, input: requestInput(), maxFee: preview.fee, confirmedPreview: preview, password } });
-      if (current !== generation.current) return;
-      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      const outcome = await run;
+      if ('failure' in outcome) throw outcome.failure;
+      const { data } = outcome;
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === data.hash);
       if (current !== generation.current) return;
       // A refused batch has its own card.
-      setResult(refused ? undefined : response.data);
+      if (refused || !own) sent.forget(account.id);
+      setResult(refused ? undefined : data);
       setPreview(undefined);
-      if (refused || response.data.status === 'finalized') setRows([{ key: nextKey.current++, address: '', amount: '' }]);
+      if (own && (refused || data.status === 'finalized')) setRows([{ key: nextKey.current++, address: '', amount: '' }]);
       await onSent();
     } catch (caught) {
       if (current === generation.current) {
+        sent.forget(account.id);
         if (reviewIsOver(caught)) setPreview(undefined);
         setError(caught instanceof Error ? caught.message : 'Batch send failed');
+        // The reason may be another transaction of this account.
+        await onSent();
       }
     } finally {
       if (current === generation.current) {
@@ -248,7 +275,7 @@ export default function MultisendPanel({ account, hasPending, checks, reloadChec
             {filled.length > 0 && check.errors.filter((item) => !/^(Line|Row) /.test(item)).map((item) => <p className="form-error" role="alert" key={item}>{friendlyError(item)}</p>)}
             {check.warnings.map((item) => <p className="watch-note" key={item}>{item}</p>)}
             {hasPending && !submitting && <p className="watch-note">A transaction is pending. Wait for a final status before sending another one.</p>}
-            <button className="primary-button" type="submit" disabled={busy || hasPending || !check.valid}>{busy && !submitting ? 'Calculating…' : 'Review batch'}</button>
+            <button className="primary-button" type="submit" disabled={busy || submitting || hasPending || !check.valid}>{busy && !submitting ? 'Calculating…' : 'Review batch'}</button>
             {!preview && errorMessage}
           </form>
         )}

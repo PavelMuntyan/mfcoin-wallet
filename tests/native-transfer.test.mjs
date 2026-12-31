@@ -10,7 +10,7 @@ const shared = readFileSync('src/shared/chain.ts', 'utf8');
 test('native transfer returns submission errors to the UI', () => {
   assert.ok(background.includes('error: outcome.error'));
   assert.ok(shared.includes('error?: string;'));
-  assert.ok(panel.includes('if (response.data.error) setError(response.data.error)'));
+  assert.ok(panel.includes('if (data.error) setError(data.error)'));
 });
 
 test('native transfer shows immediate progress and errors next to the send form', () => {

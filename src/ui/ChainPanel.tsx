@@ -10,6 +10,7 @@ import DigitalAssetsPanel from './DigitalAssetsPanel';
 import MultisendPanel from './MultisendPanel';
 import BalanceCard from './BalanceCard';
 import { nextProof } from './balance-view';
+import { lastSent, type Outcome } from './last-sent';
 import CheckCard, { historyStatus, useChecks, useOpenWith } from './CheckCard';
 import { accountAddress } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
@@ -25,6 +26,8 @@ interface Props {
   /** The proof of this account's balance; undefined while it is being checked. */
   onProof?: (accountId: string, proof: ProvenBalanceView | undefined) => void;
 }
+
+const sent = lastSent<TransferResult>();
 
 function historyHref(entry: HistoryEntry): string {
   if (entry.hash) return `${EXPLORER_WEB_URL}/#/tx/${entry.hash}`;
@@ -68,6 +71,11 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
+    // The fields belong to the account before: left here, they invite to pay the same again.
+    formRevision.current += 1;
+    returned.current = '';
+    setRecipient('');
+    setAmount('');
     setPreview(undefined);
     setResult(undefined);
     // An answer for the account before no longer ends these.
@@ -86,6 +94,11 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     if (account.network === WALLET_NETWORK) {
       void loadBalance(generation);
       void loadHistory(undefined, generation);
+      const run = sent.of(account.id);
+      if (run) {
+        if (sendPanel.current) sendPanel.current.open = true;
+        void follow(run, generation);
+      }
     }
     return () => { requestGeneration.current += 1; };
   }, [account.id]);
@@ -186,6 +199,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     setError('');
     setNotice('');
     setResult(undefined);
+    sent.forget(account.id);
     try {
       const response = await sendChainRequest<TransferPreview & ReviewStamp>({ type: 'chain.preview', request: { sender: account.accountId, recipient: recipient.trim(), amount } });
       if (current()) setPreview(response.data);
@@ -203,30 +217,43 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
-    setSubmitting(true);
     setError('');
     setNotice('');
+    const run = sent.start(account.id, sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } }).then((response) => response.data));
+    await follow(run, generation, true);
+  }
+
+  /** Shows a signed payment until it has a result. `own`: the form still has its fields; after a switch it has none of it. */
+  async function follow(run: Promise<Outcome<TransferResult>>, generation: number, own = false) {
+    setSubmitting(true);
     try {
-      const response = await sendChainRequest<TransferResult>({ type: 'chain.transfer', request: { accountId: account.id, recipient: recipient.trim(), amount, maxFee: preview.fee, confirmedPreview: preview, ...(preview.burn ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } });
-      if (generation !== requestGeneration.current) return;
-      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === response.data.hash);
+      const outcome = await run;
+      if ('failure' in outcome) throw outcome.failure;
+      const { data } = outcome;
+      const refused = (await reloadChecks().catch(() => [])).some((check) => check.hash === data.hash);
       if (generation !== requestGeneration.current) return;
       // A refused payment has its own card.
-      setResult(refused ? undefined : response.data);
+      if (refused || !own) sent.forget(account.id);
+      setResult(refused ? undefined : data);
       setPreview(undefined);
-      setRecipient('');
-      setAmount('');
+      if (own) {
+        setRecipient('');
+        setAmount('');
+      }
       // A finalized payment is shown once, by the result block below the form.
       if (refused) setError('');
-      else if (response.data.error) setError(response.data.error);
-      else if (response.data.status === 'pending') setNotice('Transaction submitted. Waiting for finalization; do not submit it again.');
-      else if (response.data.status === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
-      else if (response.data.status !== 'finalized') setError('Transaction was included but failed. Review the history before trying again.');
+      else if (data.error) setError(data.error);
+      else if (data.status === 'pending') setNotice('Transaction submitted. Waiting for finalization; do not submit it again.');
+      else if (data.status === 'dropped') setError('Transaction expired or was dropped. Review it before trying again.');
+      else if (data.status !== 'finalized') setError('Transaction was included but failed. Review the history before trying again.');
       await Promise.all([loadBalance(generation), loadHistory(undefined, generation)]);
     } catch (caught) {
       if (generation === requestGeneration.current) {
+        sent.forget(account.id);
         if (reviewIsOver(caught)) setPreview(undefined);
         setError(caught instanceof Error ? caught.message : 'Transfer failed');
+        // The reason may be another transaction of this account.
+        await loadHistory(undefined, generation);
       }
     } finally {
       if (generation === requestGeneration.current) {
@@ -265,7 +292,7 @@ export default function ChainPanel({ account, onChange, onDeleted, onProof }: Pr
           <form className="form-stack" onSubmit={previewTransfer} noValidate>
             <label>Recipient address<input value={recipient} onChange={(event) => { const { value } = event.target; editForm(() => setRecipient(value)); }} placeholder={`${ADDRESS_HRP}1…`} autoComplete="off" required /></label>
             <label>Amount<input value={amount} onChange={(event) => { const { value } = event.target; editForm(() => setAmount(value)); }} placeholder="0.001" inputMode="decimal" required /></label>
-            <button className="primary-button" type="submit" disabled={busy || hasPending}>{busy ? 'Calculating…' : 'Calculate gas'}</button>
+            <button className="primary-button" type="submit" disabled={busy || submitting || hasPending}>{busy ? 'Calculating…' : 'Calculate gas'}</button>
             {!preview && errorMessage}
             {!preview && noticeMessage}
           </form>
