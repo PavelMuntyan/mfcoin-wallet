@@ -614,6 +614,7 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .view-header h2:focus { outline: none; }
 .view-header button { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-size: 12px; }
 .add-account .account-tabs { margin-top: 14px; }
+.add-account textarea { resize: none; }
 .chain-panel .test-strip { margin-top: 0; }
 .chain-panel > .receive-content { padding: 4px 0 6px; }
 .chain-panel > .receive-content .receive-qr { width: 180px; }
@@ -625,6 +626,8 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .wallet-shell .send-view .preview-card > p.form-info { justify-content: flex-start; margin: 6px 0 0; }
 .wallet-shell .send-view > p.form-error, .wallet-shell .send-view > p.form-info, .wallet-shell .send-view > p.form-notice { margin: 0; }
 .send-view .preview-card .confirm-signing { margin-top: 10px; }
+.send-view .burn-warning { margin: 0; }
+.send-view .preview-card .transaction-progress { justify-content: flex-start; align-items: center; margin-top: 6px; color: var(--accent); }
 .available-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .available-line span { min-width: 0; overflow-wrap: anywhere; }
 .available-line strong { color: var(--accent); }
