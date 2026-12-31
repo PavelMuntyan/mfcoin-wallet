@@ -360,7 +360,7 @@ export default function DappRequestPanel({ id, state }: Props) {
       <div className="confirmation-address"><span>Site</span><code>{pending.origin}</code></div>
       {pending.kind === 'connect' ? (
         <>
-          <p className="intro">Share only the selected public address with this site. No seed phrase, private key, password or automatic signing permission is shared.</p>
+          <p className="intro">This site will see the address, name and type of the selected account and the date you added it. It gets no seed phrase, private key, password or automatic signing permission.</p>
           <DappAccountPicker accounts={state.accounts.filter(account => account.kind !== 'watchOnly')} value={accountId} onChange={setAccountId} />
         </>
       ) : (
