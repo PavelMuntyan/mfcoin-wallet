@@ -10,6 +10,8 @@ const amountPlusFee = (what: string, deposit: string) => `Not enough MFC. You ne
 const PLAIN: [RegExp, (match: RegExpMatchArray) => string][] = [
   [/bech32m checksum mismatch|incorrect address length/i, () => 'This address has a typo. Copy it again from the recipient.'],
   [/invalid bech32 character: .|expected mfcx or tmfcx/i, () => `This is not an MFCoin address. It starts with ${ADDRESS_HRP}1.`],
+  // Stays on the card after the other one is final, so it must be true then too.
+  [/A transaction is already (being signed|pending) for this account/, () => 'Another transaction of this account was started before this one. Check History first.'],
   [/balances\.InsufficientBalance.*/, () => 'Not enough MFC to cover this.'],
   [/.*(RPC did not respond|RPC connection was lost|No response received from RPC).*/, () => NO_CONNECTION],
   // polkadot.js names the endpoint, and in a second line the request, when the connection breaks half-way.

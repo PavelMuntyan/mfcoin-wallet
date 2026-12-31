@@ -19,6 +19,16 @@ test('technical errors are shown in plain words and row prefixes stay', () => {
   assert.equal(friendlyError('Incorrect password'), 'Incorrect password');
 });
 
+test('a transaction refused because of another one says where to look, also when that one is final', () => {
+  const text = 'Another transaction of this account was started before this one. Check History first.';
+  // The very words of the background.
+  const source = ['transaction-lock', 'chain', 'multisend', 'assets', 'signature', 'digital-assets'].map((name) => readFileSync(`src/background/${name}.ts`, 'utf8')).join();
+  for (const raw of ['A transaction is already being signed for this account', 'A transaction is already pending for this account']) {
+    assert.ok(source.includes(`'${raw}'`), raw);
+    assert.equal(friendlyError(raw), text);
+  }
+});
+
 test('a lost connection on a pending payment never asks to try again', () => {
   const text = pendingError('MFCoin Main Net RPC did not respond. Try again in a moment.');
   assert.ok(!/try again/i.test(text));
