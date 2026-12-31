@@ -310,6 +310,9 @@ export type ChainRequest =
   | { type: 'chain.provenAssets'; request: { accountId: string; assetIds: number[] } }
   | { type: 'chain.allowOnePayment'; request: Record<string, never> }
   | { type: 'chain.preview'; request: { sender: string; recipient: string; amount: string } }
+  /** The review was left: nothing can be signed with it any more. */
+  | { type: 'chain.dropReview'; request: { reviewId: string } }
+  | { type: 'chain.maxTransfer'; request: { sender: string } }
   | { type: 'chain.transfer'; request: { accountId: string; recipient: string; amount: string; maxFee: string; confirmedPreview: TransferPreview & ReviewStamp; burn?: BurnConfirmation; password: string } }
   | { type: 'chain.history'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }
   | { type: 'chain.checks'; request: { accountId: string } }

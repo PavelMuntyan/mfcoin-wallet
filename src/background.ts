@@ -1,10 +1,10 @@
 import type { AccountRequest, AccountResponse, WalletState } from './shared/accounts';
 import type { AssetPreview, ChainRequest, ChainResponse } from './shared/chain';
-import { issueReview, openReview } from './background/reviews';
+import { dropReview, issueReview, openReview } from './background/reviews';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import type { MultichainRequest, MultichainResponse } from './shared/multichain';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
-import { deleteHistoryForAccount, getBalance, getBalances, getHistory, previewTransfer, transfer } from './background/chain';
+import { deleteHistoryForAccount, getBalance, getBalances, getHistory, maxTransfer, previewTransfer, transfer } from './background/chain';
 import { WALLET_NETWORK } from './shared/network';
 import { deleteAssetHistoryForAccount, getAssetHistory, getAssets, previewAssetOperation, previewPendingMetadata, submitAssetOperation, submitPendingMetadata } from './background/assets';
 import { closeCheck, getChecks } from './background/checks';
@@ -101,6 +101,12 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         break;
       case 'chain.preview':
         data = await previewTransfer(request.request.sender, request.request.recipient, request.request.amount);
+        break;
+      case 'chain.dropReview':
+        data = dropReview(request.request.reviewId);
+        break;
+      case 'chain.maxTransfer':
+        data = await maxTransfer(request.request.sender);
         break;
       case 'chain.transfer':
         await confirmPassword(request.request.password);

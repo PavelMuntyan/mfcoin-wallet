@@ -332,6 +332,25 @@ async function createPreview(sender: string, recipient: string, amount: string):
   };
 }
 
+/** The largest payment that leaves the fee and the existential deposit on the account, in base units. */
+export function maxAmount(free: bigint, fee: bigint, existentialDeposit: bigint): bigint {
+  const amount = free - fee - existentialDeposit;
+  if (amount <= 0n) throw new Error('Insufficient MFC for the fee and the existential deposit');
+  return amount;
+}
+
+/**
+ * The fee comes from the node, for the same call with the whole balance as the amount: a smaller amount never makes the
+ * transaction longer, and neither does another recipient. The review calculates and checks everything again.
+ */
+export async function maxTransfer(sender: string): Promise<string> {
+  return readChain(async (api) => {
+    const free = spendableBalance(await api.query.system!.account!(sender) as AccountInfo);
+    const info = await api.tx.balances!.transferKeepAlive!(sender, free).paymentInfo(sender) as RuntimeDispatchInfo;
+    return maxAmount(free, BigInt(info.partialFee.toString()), BigInt(api.consts.balances!.existentialDeposit!.toString())).toString();
+  });
+}
+
 export async function previewTransfer(sender: string, recipient: string, amount: string): Promise<TransferPreview & ReviewStamp> {
   return issueReview('payment', sender, await createPreview(sender, recipient, amount));
 }

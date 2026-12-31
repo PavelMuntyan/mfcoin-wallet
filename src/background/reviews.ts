@@ -26,6 +26,11 @@ export function issueReview<T extends { fee: string }>(kind: ReviewKind, sender:
   return stamped;
 }
 
+/** The person left the review without signing. */
+export function dropReview(reviewId: string): void {
+  open.delete(reviewId);
+}
+
 export interface OpenReview<T> {
   /** What the wallet itself calculated for this review. */
   preview: T & ReviewStamp;
