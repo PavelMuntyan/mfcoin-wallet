@@ -194,7 +194,7 @@ test('UI and background: password or biometrics on every batch, reviewed fee as 
   assert.match(background2, /assertMultisendMatches\(review\.preview, preview\);\s*assertMultisendFee\(BigInt\(preview\.fee\), maxFee\);/);
   assert.match(background2, /acquireAccountLock\(accountId\)/);
   assert.match(background2, /hasPendingTransaction\(/);
-  assert.match(background2, /await signingStart\(api\)[\s\S]+signAsync\(pair, options\)/);
+  assert.match(background2, /await signingStart\(api, account\.accountId\);\n[^\n]*\n  review\.take\([^\n]+\n[^\n]*signAsync\(pair, options\)/);
 });
 
 test('a repeated new address is new only on its first row (Testnet 2 check 2026-12-25)', () => {

@@ -92,7 +92,7 @@ function fakeNode() {
     }
   });
   state.api = {
-    genesisHash: { toHex: () => GENESIS }, registry: { createType: (_type, value) => value }, disconnect: async () => {},
+    genesisHash: { toHex: () => GENESIS }, query: { system: { account: async () => ({ nonce: 0 }) } }, registry: { createType: (_type, value) => value }, disconnect: async () => {},
     // The final block as another connection reads it.
     at: async () => ({ events: state.api.events, query: { system: { events: async () => [{ phase: { isApplyExtrinsic: true, asApplyExtrinsic: 0 }, event: { data: [{ isModule: false, toString: () => 'BadOrigin' }] } }] } } }),
     tx: { system: { remarkWithEvent: (arg) => dress(tx.system.remarkWithEvent(arg)) }, utility: { batchAll: (calls) => dress(tx.utility.batchAll(calls.map(({ call }) => call))) } },

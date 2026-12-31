@@ -191,9 +191,11 @@ async function multisendUnlocked(accountId: string, input: MultisendRequestInput
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
 
+  const transaction = buildMultisendCall(api.tx as any, preview.assetId, transfers);
+  const { signingNumber, options } = await signingStart(api, account.accountId);
+  // Nothing may be awaited between these two lines.
   review.take(account.accountId, api.genesisHash.toHex());
-  const { signingNumber, options } = await signingStart(api);
-  const extrinsic = await buildMultisendCall(api.tx as any, preview.assetId, transfers).signAsync(pair, options);
+  const extrinsic = await transaction.signAsync(pair, options);
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: null,

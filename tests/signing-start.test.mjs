@@ -16,6 +16,7 @@ await build({
     export { ApiPromise } from '@polkadot/api';
     export { default as Keyring } from '@polkadot/keyring';
     export { waitReady } from '@polkadot/wasm-crypto';
+    export { u8aToHex } from '@polkadot/util';
     export { signatureVerify } from '@polkadot/util-crypto';
     export { TypeRegistry } from '@polkadot/types';
     export { signingStart, SIGNED_EXTENSIONS, CHAIN_TYPES } from './src/background/chain';
@@ -35,18 +36,20 @@ for (let number = BEST - 20, parentHash = `0x${'aa'.repeat(32)}`; number <= BEST
   parentHash = hashes[number] = registry.createType('Header', header).hash.toHex();
   headers.set(parentHash, header);
 }
-let final, lie;
+let final, lie, asked;
 const runtime = { specName: 'mfcoin', implName: 'mfcoin', authoringVersion: 1, specVersion: 125, implVersion: 1, apis: [['0xdf6acb689907609b', 5], ['0x37e397fc7c91f5e4', 2]], transactionVersion: 1, stateVersion: 1 };
 class Node extends EventEmitter {
   hasSubscriptions = true; isClonable = false; isConnected = true; stats = undefined;
   clone() { return this; } async connect() {} async disconnect() {}
   on(type, listener) { super.on(type, listener); if (type === 'connected') setImmediate(listener); return () => this.off(type, listener); }
   async subscribe(_type, method, params, listener) {
+    asked?.push(method);
     if (method === 'state_subscribeStorage') setImmediate(() => listener(null, { block: hashes[BEST], changes: params[0].map((key) => [key, null]) }));
     return 1;
   }
   async unsubscribe() { return true; }
   async send(method, params) {
+    asked?.push(method);
     switch (method) {
       case 'chain_getBlockHash': return params[0] === 0 ? GENESIS : hashes[BEST];
       case 'chain_getFinalizedHead': return hashes[final];
@@ -69,7 +72,8 @@ await w.waitReady();
 const api = await w.ApiPromise.create({ provider: new Node(), types: w.CHAIN_TYPES, signedExtensions: w.SIGNED_EXTENSIONS, throwOnConnect: true, noInitWarn: true });
 const pair = new w.Keyring({ type: 'sr25519' }).addFromUri('//Alice');
 async function sign() {
-  const { signingNumber, options } = await w.signingStart(api);
+  const { signingNumber, options } = await w.signingStart(api, w.u8aToHex(pair.publicKey));
+  asked = [];
   const signed = await api.tx.balances.transferKeepAlive(`0x${'33'.repeat(32)}`, 1n).signAsync(pair, options);
   return { signed, signingNumber, ...w.lifetime(signed, signingNumber) };
 }
@@ -98,4 +102,11 @@ test('with finality far behind it starts at the parent of the best block', async
 test('a header with another number does not have the hash that was asked for: nothing is signed', async () => {
   final = BEST - 2; lie = true;
   await assert.rejects(sign(), /another block header/);
+});
+
+test('after the start block and the nonce are read, signing asks the node nothing', async () => {
+  final = BEST - 2; lie = false;
+  const { signed } = await sign();
+  assert.equal(signed.nonce.toNumber(), 0);
+  assert.deepEqual(asked, []);
 });

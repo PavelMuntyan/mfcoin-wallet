@@ -77,7 +77,7 @@ export async function signAndFinalize(api: ApiPromise, account: { id: string; ac
   await waitReady();
   const pair = new Keyring({ ss58Format: 42, type: 'sr25519' }).addFromUri(secret);
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
-  const { signingNumber, options } = await signingStart(api);
+  const { signingNumber, options } = await signingStart(api, account.accountId);
   const signed = await extrinsic.signAsync(pair, options);
   const extrinsicHash = signed.hash.toHex() as string;
   const entry: HistoryEntry = { ...view, sender: account.accountId, hash: extrinsicHash, blockHash: null, status: 'pending', timestamp: Date.now(), ...lifetime(signed, signingNumber) };

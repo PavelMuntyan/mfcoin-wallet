@@ -74,7 +74,7 @@ const dress = (call) => ({
 globalThis.__teamNode = {
   genesisHash: hex(GENESIS),
   tx: { assets: { create: () => assert.fail('not used'), setTeam: (...args) => dress(tx.assets.setTeam(...args)) } },
-  query: { assets: {
+  query: { system: { account: async () => ({ nonce: 0 }) }, assets: {
     nextAssetId: () => assert.fail('not used'),
     asset: async () => ({ isNone: false, unwrap: () => ({ ...Object.fromEntries(Object.entries(team).map(([role, id]) => [role, hex(id)])), status: 'Live', supply: 5n, isSufficient: { isTrue: false } }) }),
     metadata: async () => ({ name: { toUtf8: () => 'Token' }, symbol: { toUtf8: () => 'TKN' }, decimals: { toNumber: () => 6 } })

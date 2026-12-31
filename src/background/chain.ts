@@ -81,15 +81,18 @@ const MAX_FINALITY_LAG = 5;
 /**
  * The block a signature starts from. The signature and the stored lifetime use the same checked header: with a number the
  * node only claims, the blocks looked through later could be other ones than those that can include the transaction.
+ * The nonce is read here too: with it signAsync asks the node nothing, so everything that needs the node is over before
+ * a review is used up.
  */
-export async function signingStart(api: ApiPromise): Promise<{ signingNumber: number; options: Record<string, unknown> }> {
+export async function signingStart(api: ApiPromise, accountId: string): Promise<{ signingNumber: number; options: Record<string, unknown> }> {
   assertSigningGenesis(api);
   let header = await headerOf(api, await api.rpc.chain.getFinalizedHead());
   const best = await api.rpc.chain.getHeader();
   if (best.number.toNumber() - header.number.toNumber() > MAX_FINALITY_LAG) header = await headerOf(api, best.parentHash);
   const signingNumber = header.number.toNumber();
   const era = api.registry.createType('ExtrinsicEra', { current: signingNumber, period: MORTALITY_BLOCKS });
-  return { signingNumber, options: { ...signingOptions(api, header.hash), era } };
+  const { nonce } = await api.query.system!.account!(accountId) as AccountInfo;
+  return { signingNumber, options: { ...signingOptions(api, header.hash), era, nonce } };
 }
 
 // The runtime carries frame_system::AuthorizeCall (empty in the extrinsic and the payload).
@@ -461,11 +464,13 @@ async function transferUnlocked(accountId: string, recipient: string, amount: st
   if (u8aToHex(pair.publicKey) !== account.accountId) throw new Error('Decrypted key does not match the selected account');
 
   const api = await getApi();
-  review.take(account.accountId, api.genesisHash.toHex());
   const recipientAccountId = decodeAddress(recipient).accountId;
   const amountBase = BigInt(preview.amount);
-  const { signingNumber, options } = await signingStart(api);
-  const extrinsic = await api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase).signAsync(pair, options);
+  const transaction = api.tx.balances!.transferKeepAlive!(recipientAccountId, amountBase);
+  const { signingNumber, options } = await signingStart(api, account.accountId);
+  // Nothing may be awaited between these two lines.
+  review.take(account.accountId, api.genesisHash.toHex());
+  const extrinsic = await transaction.signAsync(pair, options);
   const entry: HistoryEntry = {
     sender: account.accountId,
     recipient: recipientAccountId,

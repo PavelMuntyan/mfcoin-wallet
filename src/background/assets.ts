@@ -361,8 +361,12 @@ async function sendStage(api: ApiPromise, extrinsic: any, entry: AssetHistoryEnt
   return { ...outcome, fee, blockNumber };
 }
 
-async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']>, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n): Promise<StageOutcome> {
-  const { signingNumber, options } = await signingStart(api);
+/** `review` comes with the first transaction of an operation and is used up right before it is signed. */
+async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']>, extrinsic: any, entry: AssetHistoryEntry, estimatedFee: bigint, previousFee = 0n, review?: OpenReview<AssetPreview>): Promise<StageOutcome> {
+  const signer = u8aToHex(pair.publicKey);
+  const { signingNumber, options } = await signingStart(api, signer);
+  // Nothing may be awaited between these two lines.
+  review?.take(signer, api.genesisHash.toHex());
   const signed = await extrinsic.signAsync(pair, options);
   const stageEntry = {
     ...entry,
@@ -375,7 +379,7 @@ async function signStage(api: ApiPromise, pair: ReturnType<Keyring['addFromUri']
   return sendStage(api, signed, stageEntry, estimatedFee, previousFee);
 }
 
-async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promise<StageOutcome> {
+async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry, review?: OpenReview<AssetPreview>): Promise<StageOutcome> {
   const { account, pair } = await signingPair(entry.walletId || entry.accountId);
   const name = metadataText(entry.name, 'Asset name', 64);
   const symbol = metadataText(entry.symbol, 'Asset symbol', 16);
@@ -397,7 +401,7 @@ async function submitMetadata(api: ApiPromise, entry: AssetHistoryEntry): Promis
     status: 'pending',
     error: undefined,
     timestamp: Date.now()
-  }, fee, BigInt(entry.fee));
+  }, fee, BigInt(entry.fee), review);
 }
 
 async function submitAssetOperationUnlocked(accountId: string, input: AssetOperationInput, maxFee: string, confirmedPreview?: AssetPreview, review?: OpenReview<AssetPreview>): Promise<AssetResult> {
@@ -407,7 +411,6 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   assertPreviewMatches(confirmedPreview, preview);
   if (BigInt(preview.fee) > BigInt(maxFee)) throw new Error('Fee increased after preview; review the new fee before signing');
   const api = await getApi();
-  review?.take(account.accountId, api.genesisHash.toHex());
   const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const base: AssetHistoryEntry = {
     id,
@@ -431,7 +434,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'create') {
     const create = (api.tx.assets as any).create!(preview.assetId, account.accountId, 1);
     const createFee = await paymentFee(create, account.accountId);
-    const createOutcome = await signStage(api, pair, create, base, createFee);
+    const createOutcome = await signStage(api, pair, create, base, createFee, 0n, review);
     const current = (await readHistory()).find((entry) => entry.id === id)!;
     if (createOutcome.status !== 'finalized') return { operation: 'create', assetId: preview.assetId, historyId: id, hash: current.hash, blockHash: createOutcome.blockHash, status: createOutcome.status, fee: createOutcome.fee, error: createOutcome.error, stage: 'create' };
     // The reviewed preview already covers both transactions (name, symbol, decimals and the create + metadata fee),
@@ -451,18 +454,18 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
   if (preview.operation === 'burn') {
     const plan = await zeroTransferPlan(api, preview.assetId, BigInt(preview.amount), account.accountId);
     if (plan.zeroTouchRequired) {
-      const touchOutcome = await signStage(api, pair, plan.touch, { ...base, preparatory: true }, plan.touchFee);
+      const touchOutcome = await signStage(api, pair, plan.touch, { ...base, preparatory: true }, plan.touchFee, 0n, review);
       if (touchOutcome.status !== 'finalized') return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
       const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee, BigInt(touchOutcome.fee));
       return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
     }
-    const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee);
+    const outcome = await signStage(api, pair, plan.transfer, base, plan.transferFee, 0n, review);
     return { operation: 'burn', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
   }
   if (preview.operation === 'transfer' && preview.recipientTouchRequired) {
     const touch = (api.tx.assets as any).touchOther!(preview.assetId, preview.recipient!);
     const touchFee = await paymentFee(touch, account.accountId);
-    const touchOutcome = await signStage(api, pair, touch, { ...base, preparatory: true }, touchFee);
+    const touchOutcome = await signStage(api, pair, touch, { ...base, preparatory: true }, touchFee, 0n, review);
     if (touchOutcome.status !== 'finalized') return { operation: 'transfer', assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: touchOutcome.blockHash, status: touchOutcome.status, fee: touchOutcome.fee, error: touchOutcome.error, stage: 'operation' };
     const transfer = (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
     const transferFee = await paymentFee(transfer, account.accountId);
@@ -482,7 +485,7 @@ async function submitAssetOperationUnlocked(accountId: string, input: AssetOpera
           : preview.operation === 'projectMetadata'
             ? (api.tx as any).mfcAssetsMeta.setProjectMetadata!(preview.assetId, new TextEncoder().encode(preview.logoMime), bytesFromBase64(preview.logoData!), new TextEncoder().encode(preview.website || ''), new TextEncoder().encode(preview.xHandle || ''))
             : (api.tx.assets as any).transfer!(preview.assetId, preview.recipient!, BigInt(preview.amount));
-  const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee));
+  const outcome = await signStage(api, pair, extrinsic, base, BigInt(preview.fee), 0n, review);
   return { operation: preview.operation, assetId: preview.assetId, hash: (await readHistory()).find((entry) => entry.id === id)!.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'operation' };
 }
 
@@ -537,11 +540,11 @@ export async function submitPendingMetadata(accountId: string, historyId: string
     if (!/^\d+$/.test(maxFee)) throw new Error('A valid maximum fee is required');
     const account = await getAccountById(accountId);
     if (!account) throw new Error('Account not found');
+    review?.assertFor(account.accountId);
     if (await hasPendingTransaction(accountId, account.accountId)) throw new Error('A transaction is already pending for this account');
     const entry = await metadataEntry(accountId, historyId);
     const api = await getApi();
-    review?.take(account.accountId, api.genesisHash.toHex());
-    const outcome = await submitMetadata(api, { ...entry, maxFee });
+    const outcome = await submitMetadata(api, { ...entry, maxFee }, review);
     const final = (await readHistory()).find((candidate) => candidate.id === historyId)!;
     return { operation: 'create', assetId: entry.assetId, hash: final.hash, blockHash: outcome.blockHash, status: outcome.status, fee: outcome.fee, error: outcome.error, stage: 'metadata' };
   } finally {
