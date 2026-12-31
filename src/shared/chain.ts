@@ -31,7 +31,7 @@ export interface ReviewStamp {
 }
 export const REVIEW_OVER = 'This review was already used or has expired. Check History first, then review the payment again';
 
-/** What the user typed on the burn review, with that review and its amount. Without it nothing is sent to the zero account. */
+/** What the user typed on the burn review, with that review and its amount. Without it the wallet page sends nothing to the zero account. */
 export interface BurnConfirmation {
   word: string;
   amount: string;
@@ -319,7 +319,7 @@ export type ChainRequest =
   | { type: 'chain.closeCheck'; request: { accountId: string; hash: string } }
   | { type: 'chain.assets'; request: { accountId: string } }
   | { type: 'chain.assetPreview'; request: { sender: string; input: AssetOperationInput } }
-  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview & ReviewStamp; password: string } }
+  | { type: 'chain.assetSubmit'; request: { accountId: string; input: AssetOperationInput; maxFee: string; confirmedPreview: AssetPreview & ReviewStamp; burn?: BurnConfirmation; password: string } }
   | { type: 'chain.assetMetadataPreview'; request: { accountId: string; historyId: string } }
   | { type: 'chain.assetMetadataSubmit'; request: { accountId: string; historyId: string; maxFee: string; confirmedPreview: AssetPreview & ReviewStamp; password: string } }
   | { type: 'chain.assetHistory'; request: { accountId: string; direction?: HistoryDirection; cursor?: string } }

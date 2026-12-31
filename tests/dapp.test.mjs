@@ -64,6 +64,37 @@ test('account sharing requires explicit approval and can be revoked', async () =
   api.lockVault();
 });
 
+test('Settings: the connected site, and a disconnection with a request open', async () => {
+  await api.unlockVault('correct horse battery staple');
+  const open = async (method, params) => {
+    const before = popups.length;
+    const answer = api.handleDappRequest({ origin, method, params }, senderUrl);
+    answer.catch(() => {});
+    while (popups.length === before) await new Promise(resolve => setImmediate(resolve));
+    return { answer, id: popups.at(-1).path.split('/').pop() };
+  };
+  const connect = async () => {
+    const { id } = await open('mfc_requestAccounts');
+    await api.resolveDappRequest(id, true, (await api.getPendingDappRequest(id)).account.id);
+  };
+  assert.equal(await api.getConnectedSite(), null);
+  await connect();
+  assert.deepEqual(await api.getConnectedSite(), { origin, accountName: 'Main account' });
+  // By the wallet and by the site itself: the same end for what is still open.
+  for (const disconnect of [() => api.disconnectSite(origin), () => api.handleDappRequest({ origin, method: 'mfc_disconnect' }, senderUrl)]) {
+    if (!await api.getConnectedSite()) await connect();
+    const { answer, id } = await open('mfc_proveAccounts', { profile: 'user-1', challenge: 'c'.repeat(32) });
+    assert.equal(await disconnect(), true);
+    await assert.rejects(answer, /disconnected in MFCoin Wallet/);
+    await assert.rejects(api.getPendingDappRequest(id), /expired or was already handled/);
+    await assert.rejects(api.resolveDappRequest(id, true), /expired or was already handled/);
+    assert.equal(await api.getConnectedSite(), null);
+    assert.deepEqual(await api.handleDappRequest({ origin, method: 'mfc_getAccounts' }, senderUrl), []);
+  }
+  await assert.rejects(api.disconnectSite('https://example.com'), /not allowed/);
+  api.lockVault();
+});
+
 test('provider rejects origin spoofing and unapproved sites', async () => {
   await assert.rejects(api.handleDappRequest({ origin, method: 'mfc_getNetwork' }, 'https://example.com'), /origin mismatch/);
   // D-13: other sections of mf.life get no provider, even with the right origin.

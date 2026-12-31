@@ -1,6 +1,6 @@
 import type { AccountRequest, AccountResponse, WalletState } from './shared/accounts';
 import type { AssetPreview, ChainRequest, ChainResponse } from './shared/chain';
-import { dropReview, issueReview, openReview } from './background/reviews';
+import { assertTokenBurnConfirmed, dropReview, issueReview, openReview } from './background/reviews';
 import type { DappRequest, DappResponse, DappUiRequest } from './shared/dapp';
 import type { MultichainRequest, MultichainResponse } from './shared/multichain';
 import { addWatchOnly, confirmBackup, createAccount, discardPendingCreation, exportSecret, getAccountById, getState, importPrivateKey, importSeed, removeAccount, selectAccount } from './background/accounts';
@@ -12,7 +12,7 @@ import { nodeErrorText } from './shared/node-error';
 import { multisend, previewMultisend } from './background/multisend';
 import { allowOnePayment, getProvenAssets, getProvenBalance } from './background/proven';
 import { confirmPassword, createVault, lockVault, unlockVault } from './background/vault';
-import { getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
+import { disconnectSite, getConnectedSite, getPendingDappRequest, handleDappRequest, resolveDappRequest } from './background/dapp';
 import { listDigitalAssets } from './background/digital-asset-list';
 import { forgetMultichainAddresses, getMultichainAddresses, getMultichainSettings, getNativeBalance, setBalancesOptIn } from './background/multichain';
 
@@ -134,6 +134,7 @@ async function handleChain(request: ChainRequest): Promise<ChainResponse<unknown
         await confirmPassword(request.request.password);
         {
           const review = openReview<AssetPreview>('asset', request.request.confirmedPreview, request.request.maxFee);
+          assertTokenBurnConfirmed(review.preview, request.request.burn);
           data = await submitAssetOperation(request.request.accountId, request.request.input, request.request.maxFee, review.preview, review);
         }
         break;
@@ -196,6 +197,8 @@ async function handleDapp(request: DappRequest, senderUrl?: string): Promise<Dap
 
 async function handleDappUi(request: DappUiRequest): Promise<DappResponse<unknown>> {
   try {
+    if (request.type === 'dapp.getSite') return { ok: true, data: await getConnectedSite() };
+    if (request.type === 'dapp.disconnect') return { ok: true, data: await disconnectSite(request.request.origin) };
     if (request.type === 'dapp.getPending') return { ok: true, data: await getPendingDappRequest(request.request.id) };
     return { ok: true, data: await resolveDappRequest(request.request.id, request.request.approved, request.request.accountId, request.request.accountIds, request.request.password) };
   } catch (error) {

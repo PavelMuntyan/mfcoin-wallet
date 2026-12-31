@@ -18,10 +18,20 @@ const METADATA = `0x${gunzipSync(readFileSync(new URL('./fixtures/mainnet-125-me
 const ACCOUNT_KEY = '0x26aa394eea5630e07c48ae0c9558cef7b99d880ec681799c0cf30e8886371da9';
 const NEXT_ASSET = `${xxhashAsHex('Assets', 128)}${xxhashAsHex('NextAssetId', 128).slice(2)}`;
 const ZERO = `0x${'00'.repeat(32)}`;
+/** Token #5 with 100 TST on every account; the zero account has a balance of it already. */
+const TOKEN = 5;
+const tokenKey = (item) => `${xxhashAsHex('Assets', 128)}${xxhashAsHex(item, 128).slice(2)}`;
 const FEE = 2_000_000_000n;
 const PASSWORD = 'correct horse battery';
 const u128 = (value) => bnToU8a(value, { bitLength: 128, isLe: true });
 const account = u8aToHex(u8aConcat(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]), u128(1000n * 10n ** 12n), u128(0n), u128(0n), u128(1n << 127n)));
+const text = (value) => u8aConcat(compactToU8a(value.length), new TextEncoder().encode(value));
+const owner = hexToU8a(`0x${'44'.repeat(32)}`);
+const token = {
+  [tokenKey('Asset')]: u8aToHex(u8aConcat(owner, owner, owner, owner, u128(10n ** 12n), u128(0n), u128(1n), new Uint8Array([0]), new Uint8Array(12), new Uint8Array([0]))),
+  [tokenKey('Metadata')]: u8aToHex(u8aConcat(u128(0n), text('Test token'), text('TST'), new Uint8Array([6, 0]))),
+  [tokenKey('Account')]: u8aToHex(u8aConcat(u128(100_000_000n), new Uint8Array([0, 0])))
+};
 const HEADER = { parentHash: `0x${'22'.repeat(32)}`, number: '0x64', stateRoot: ZERO, extrinsicsRoot: ZERO, digest: { logs: [] } };
 const HEAD = blake2AsHex(u8aConcat(hexToU8a(HEADER.parentHash), compactToU8a(100), hexToU8a(ZERO), hexToU8a(ZERO), compactToU8a(0)), 256);
 
@@ -39,7 +49,7 @@ function answer(socket, { id, method, params }) {
   const send = (value) => socket.send(JSON.stringify({ jsonrpc: '2.0', ...value }));
   const reply = (result) => send({ id, result });
   if (broken?.(method, params)) return send({ id, error: { code: -32000, message: 'the node is out of order' } });
-  const stored = (key) => key.startsWith(ACCOUNT_KEY) ? account : key === NEXT_ASSET ? '0x0b000000' : null;
+  const stored = (key) => key.startsWith(ACCOUNT_KEY) ? account : key === NEXT_ASSET ? '0x0b000000' : Object.entries(token).find(([prefix]) => key.startsWith(prefix))?.[1] ?? null;
   switch (method) {
     case 'rpc_methods': return reply({ version: 1, methods: ['author_submitAndWatchExtrinsic', 'chain_getBlockHash', 'chain_getFinalizedHead', 'chain_getHeader', 'state_call', 'state_getMetadata', 'state_getRuntimeVersion', 'state_getStorage', 'state_queryStorageAt', 'state_subscribeRuntimeVersion', 'state_subscribeStorage', 'system_accountNextIndex', 'system_chain', 'system_properties'] });
     case 'chain_getBlockHash': return reply(params?.[0] === 0 ? GENESIS : HEAD);
@@ -81,7 +91,7 @@ function start(path) {
   };
   delete require.cache[require.resolve(path)];
   require(path);
-  return (type, request) => new Promise((done) => listener({ type, request: structuredClone(request) }, { id: 'wallet', url: 'chrome-extension://wallet/sidepanel.html' }, done));
+  return (type, request, sender = { id: 'wallet', url: 'chrome-extension://wallet/sidepanel.html' }) => new Promise((done) => listener({ type, request: structuredClone(request) }, sender, done));
 }
 
 const path = join(process.env.MFC_TEST_BUILD, 'background-live.cjs');
@@ -226,6 +236,49 @@ for (const [what, make] of Object.entries(ways)) {
     assert.equal(submitted.length, 1, 'one review, one transaction');
   });
 }
+
+test('tokens are burned only with the word typed on that review, by Burn and by Send to the zero address', async () => {
+  for (const input of [{ operation: 'burn', assetId: String(TOKEN), amount: '5' }, { operation: 'transfer', assetId: String(TOKEN), amount: '5', recipient: zero() }]) {
+    submitted = [];
+    const make = async () => {
+      const preview = ok(await ask('chain.assetPreview', { sender: main.accountId, input }));
+      assert.equal(preview.recipient, ZERO);
+      return { accountId: main.id, input, maxFee: preview.fee, confirmedPreview: preview, burn: { word: 'BURN', amount: preview.amount, reviewId: preview.reviewId }, password: PASSWORD };
+    };
+    const request = await make();
+    const other = await make();
+    refused(await ask('chain.assetSubmit', { ...request, burn: undefined }), /zero \(burn\) address/);
+    // What the message says about the recipient does not help.
+    refused(await ask('chain.assetSubmit', { ...request, burn: undefined, confirmedPreview: { ...request.confirmedPreview, recipient: undefined } }), /zero \(burn\) address/);
+    for (const word of ['', 'burn', 'BURN ']) refused(await ask('chain.assetSubmit', { ...request, burn: { ...request.burn, word } }), /Type BURN to confirm/);
+    refused(await ask('chain.assetSubmit', { ...request, burn: other.burn }), /belongs to another review/);
+    refused(await ask('chain.assetSubmit', { ...request, password: 'wrong password!' }), /Incorrect password/);
+    assert.equal(submitted.length, 0);
+    ok(await ask('chain.assetSubmit', request));
+    settle();
+    refused(await ask('chain.assetSubmit', request), OVER);
+    assert.equal(submitted.length, 1);
+  }
+  const input = { operation: 'transfer', assetId: String(TOKEN), amount: '5', recipient: recipient() };
+  const preview = ok(await ask('chain.assetPreview', { sender: main.accountId, input }));
+  refused(await ask('chain.assetSubmit', { accountId: main.id, input, maxFee: preview.fee, confirmedPreview: preview, burn: { word: 'BURN', amount: preview.amount, reviewId: preview.reviewId }, password: PASSWORD }), /not a burn/);
+});
+
+test('only a page of the wallet can read or disconnect the connected site', async () => {
+  const origin = 'https://mf.life';
+  const permissions = [{ origin, accountId: main.id, network: 'testnet', createdAt: 1 }];
+  store.set('mfcoin.dapp.permissions.v1', permissions);
+  const page = { id: 'wallet', url: `${origin}/tokens/`, tab: { id: 1 } };
+  const senders = [page, { ...page, tab: undefined }, { id: 'other', url: 'chrome-extension://other/x.html' }, { id: 'wallet', url: 'chrome-extension://wallet/sidepanel.html', tab: { id: 1 } }];
+  for (const sender of senders) {
+    for (const type of ['dapp.disconnect', 'dapp.getSite']) refused(await ask(type, { origin }, sender), /Privileged wallet UI required/);
+  }
+  assert.deepEqual(store.get('mfcoin.dapp.permissions.v1'), permissions);
+  assert.deepEqual(ok(await ask('dapp.getSite', {})), { origin, accountName: 'Main' });
+  assert.equal(ok(await ask('dapp.disconnect', { origin })), true);
+  assert.deepEqual(store.get('mfcoin.dapp.permissions.v1'), []);
+  assert.equal(ok(await ask('dapp.getSite', {})), null);
+});
 
 test('after a restart of the background an old review is unknown and nothing is signed', async () => {
   submitted = [];

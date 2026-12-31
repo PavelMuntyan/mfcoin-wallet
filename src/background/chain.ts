@@ -4,8 +4,8 @@ import { u8aToHex } from '@polkadot/util';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
-import { BURN_WORD, isBurn } from '../shared/chain';
-import { issueReview, openReview, type OpenReview } from './reviews';
+import { isBurn } from '../shared/chain';
+import { assertBurnConfirmed, issueReview, openReview, type OpenReview } from './reviews';
 import type { BalanceView, BurnConfirmation, HistoryDirection, HistoryEntry, HistoryPage, RefusedCheck, ReviewStamp, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
 import { assertNoAlarm } from './proven';
@@ -462,9 +462,7 @@ function assertTransferReviewed(confirmed: TransferPreview & ReviewStamp, recipi
     return;
   }
   if (confirmed.burn !== true || !burn) throw new Error('This is the zero (burn) address. MFC sent there is destroyed for good; review the burn first');
-  if (burn.word !== BURN_WORD) throw new Error(`Type ${BURN_WORD} to confirm`);
-  if (burn.amount !== confirmed.amount) throw new Error('The amount changed after review; review the burn again');
-  if (burn.reviewId !== confirmed.reviewId) throw new Error('This confirmation belongs to another review; review the burn again');
+  assertBurnConfirmed(confirmed, burn);
 }
 
 async function transferUnlocked(accountId: string, recipient: string, amount: string, maxFee: string, review: OpenReview<TransferPreview>): Promise<TransferResult> {

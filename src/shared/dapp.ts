@@ -131,7 +131,15 @@ export interface PendingDappRequest {
   reject?: (error: Error) => void;
 }
 
+/** The site the user connected, for the wallet's own Settings. */
+export interface ConnectedSite {
+  origin: string;
+  accountName: string;
+}
+
 export type DappUiRequest =
+  | { type: 'dapp.getSite'; request: Record<string, never> }
+  | { type: 'dapp.disconnect'; request: { origin: string } }
   | { type: 'dapp.getPending'; request: { id: string } }
   | { type: 'dapp.resolve'; request: { id: string; approved: boolean; accountId?: string; accountIds?: string[]; password?: string } };
 

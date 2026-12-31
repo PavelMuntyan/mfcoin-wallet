@@ -1,6 +1,6 @@
 import Keyring from '@polkadot/keyring';
 import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
-import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
+import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type ConnectedSite, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
 import { parseDigitalAssetsRequest } from '../shared/digital-assets';
 import { getAccountById, getState } from './accounts';
@@ -62,6 +62,29 @@ async function removePermission(origin: string): Promise<void> {
   await storageSet({ [PERMISSIONS_KEY]: (await readPermissions()).filter(permission => permission.origin !== origin) });
 }
 
+/** Counts disconnections: a request that was being prepared meanwhile must not open any more. */
+let disconnects = 0;
+const DISCONNECTED = 'This site was disconnected in MFCoin Wallet';
+
+/** By the site itself or in Settings: the permission is gone and nothing this site asked for can be signed any more. */
+export async function disconnectSite(origin: string): Promise<true> {
+  assertOrigin(origin);
+  await removePermission(origin);
+  disconnects += 1;
+  for (const request of [...pending.values()]) {
+    if (request.origin !== origin) continue;
+    clearPending(request.id);
+    request.reject?.(new Error(DISCONNECTED));
+  }
+  return true;
+}
+
+export async function getConnectedSite(): Promise<ConnectedSite | null> {
+  const permission = (await readPermissions()).find(candidate => ALLOWED_ORIGINS.has(candidate.origin) && candidate.network === WALLET_NETWORK);
+  const account = permission && await getAccountById(permission.accountId);
+  return permission && account ? { origin: permission.origin, accountName: account.name } : null;
+}
+
 function assertOrigin(origin: string): void {
   if (!ALLOWED_ORIGINS.has(origin)) throw new Error('This site is not allowed to use the MFC wallet provider');
 }
@@ -101,7 +124,8 @@ export function approvalTimeoutMs(kind: PendingDappRequest['kind']): number {
  * 400 s without this, an answer with it). Any extension API call counts as activity. */
 const KEEP_ALIVE_MS = 20_000;
 
-function openPending(request: PendingDappRequest): Promise<unknown> {
+function openPending(request: PendingDappRequest, since: number): Promise<unknown> {
+  if (since !== disconnects) throw new Error(DISCONNECTED);
   if (pending.size > 0) throw new Error('Another wallet confirmation is already pending');
   pending.set(request.id, request);
   const keepAlive = setInterval(() => { void chrome.runtime.getPlatformInfo?.(); }, KEEP_ALIVE_MS);
@@ -236,13 +260,13 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
     return [publicAccount(account)];
   }
   if (request.method === 'mfc_disconnect') {
-    await removePermission(request.origin);
-    return true;
+    return disconnectSite(request.origin);
   }
+  const since = disconnects;
   if (request.method === 'mfc_proveAccounts') {
     const proof = proofRequest(request.params);
     const accounts = (await signingAccounts()).map(publicAccount);
-    return openPending({ id: crypto.randomUUID(), kind: 'prove', origin: request.origin, account: accounts[0]!, accounts, proof });
+    return openPending({ id: crypto.randomUUID(), kind: 'prove', origin: request.origin, account: accounts[0]!, accounts, proof }, since);
   }
   if (request.method === 'mfc_requestSignatureCertificate' || request.method === 'mfc_signDocument') {
     const signature = parseSignatureRequest(request.method === 'mfc_signDocument' ? 'document' : 'certificate', request.params);
@@ -250,12 +274,12 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
     // D-05: one message for every unusable address, so a site cannot probe which addresses this wallet holds.
     const account = publicAccount(await signatureAccount(signature.address).catch(() => { throw new Error('This wallet cannot sign for that address'); }));
     const signaturePreview = await previewSignature(signature);
-    return openPending({ id: crypto.randomUUID(), kind: 'signature', origin: request.origin, account, signature, signaturePreview });
+    return openPending({ id: crypto.randomUUID(), kind: 'signature', origin: request.origin, account, signature, signaturePreview }, since);
   }
   if (request.method === 'mfc_requestAccounts') {
     if (await readPermissions().then(permissions => permissions.some(permission => permission.origin === request.origin))) return [publicAccount(await permittedAccount(request.origin))];
     const account = await currentAccount();
-    return openPending({ id: crypto.randomUUID(), kind: 'connect', origin: request.origin, account });
+    return openPending({ id: crypto.randomUUID(), kind: 'connect', origin: request.origin, account }, since);
   }
   if (DIGITAL_ASSET_METHODS.has(request.method)) {
     assertDigitalAssetsNetwork();
@@ -265,17 +289,17 @@ export async function handleDappRequest(request: DappRequest, senderUrl?: string
     if (connected.address !== digitalAssets.address) throw new Error('This wallet cannot sign for that address');
     const digitalAssetsPreview = await previewDigitalAssets(digitalAssets);
     if (request.method === 'mfc_previewDigitalAssets') return digitalAssetsPreview;
-    return openPending({ id: crypto.randomUUID(), kind: 'digital', origin: request.origin, account: publicAccount(connected), digitalAssets, digitalAssetsPreview });
+    return openPending({ id: crypto.randomUUID(), kind: 'digital', origin: request.origin, account: publicAccount(connected), digitalAssets, digitalAssetsPreview }, since);
   }
   const account = await permittedAccount(request.origin);
   if (request.method === 'mfc_submitTokenMetadata') {
     const historyId = (request.params as { historyId?: string })?.historyId;
     if (!historyId) throw new Error('A metadata history ID is required');
     const preview = await previewPendingMetadata(account.id, historyId);
-    return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, metadataId: historyId, preview });
+    return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, metadataId: historyId, preview }, since);
   }
   const input = request.params as AssetOperationInput;
   const preview = await previewAssetOperation(account.accountId, input);
   if (request.method === 'mfc_previewTokenOperation') return preview;
-  return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, input, preview });
+  return openPending({ id: crypto.randomUUID(), kind: 'sign', origin: request.origin, account, input, preview }, since);
 }

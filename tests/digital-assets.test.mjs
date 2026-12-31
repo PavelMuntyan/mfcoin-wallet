@@ -280,6 +280,48 @@ test('a request that expired or was rejected during the password check signs not
   }
 });
 
+test('a site that was disconnected gets nothing signed: open, during the password check, or while the request is prepared', async () => {
+  const params = { address: main.address, assets: many(1) };
+  const reconnect = async () => {
+    const { id } = await opened('mfc_requestAccounts');
+    await api.resolveDappRequest(id, true, main.id);
+  };
+  await api.selectAccount(main.id);
+  let request = await opened('mfc_submitDigitalAssets', params);
+  assert.equal(await api.disconnectSite(origin), true);
+  await assert.rejects(request.answer, /disconnected in MFCoin Wallet/);
+  await assert.rejects(api.resolveDappRequest(request.id, true, undefined, undefined, PASSWORD), /expired or was already handled/);
+  await assert.rejects(call('mfc_submitDigitalAssets', params), /Connect this site in MFCoin Wallet first/);
+
+  await reconnect();
+  request = await opened('mfc_submitDigitalAssets', params);
+  const approval = assert.rejects(api.resolveDappRequest(request.id, true, undefined, undefined, PASSWORD), /expired or was already handled/);
+  await api.disconnectSite(origin);
+  await approval;
+  await assert.rejects(request.answer, /disconnected in MFCoin Wallet/);
+
+  await reconnect();
+  const before = popups.length;
+  let go;
+  let asked;
+  const waiting = new Promise((next) => { asked = next; });
+  const { remarkWithEvent } = node.api.tx.system;
+  node.api.tx.system.remarkWithEvent = (arg) => {
+    const dressed = remarkWithEvent(arg);
+    return { ...dressed, paymentInfo: () => new Promise((next) => { go = () => next({ partialFee: node.fee }); asked(); }) };
+  };
+  const answer = call('mfc_submitDigitalAssets', params);
+  answer.catch(() => {});
+  await waiting;
+  await api.disconnectSite(origin);
+  go();
+  await assert.rejects(answer, /disconnected in MFCoin Wallet/);
+  assert.equal(popups.length, before, 'no window opens for it');
+  assert.equal(node.signed.length, 0);
+  node.api.tx.system.remarkWithEvent = remarkWithEvent;
+  await reconnect();
+});
+
 test('a pending transaction of the account, and a network with two histories, stop the signature', async () => {
   const params = { address: main.address, assets: many(1) };
   const key = 'mfcoin.history.v1.mainnet';

@@ -1,5 +1,5 @@
 import { GENESIS_HASH } from '../shared/network';
-import { REVIEW_OVER, type ReviewStamp } from '../shared/chain';
+import { BURN_WORD, isBurn, REVIEW_OVER, type BurnConfirmation, type ReviewStamp } from '../shared/chain';
 
 /**
  * One review, one signature. The background keeps every preview it gave to the wallet page under a one-time
@@ -29,6 +29,23 @@ export function issueReview<T extends { fee: string }>(kind: ReviewKind, sender:
 /** The person left the review without signing. */
 export function dropReview(reviewId: string): void {
   open.delete(reviewId);
+}
+
+/** The word was typed on this review of a burn, for this amount. */
+export function assertBurnConfirmed(confirmed: { amount: string } & ReviewStamp, burn: BurnConfirmation): void {
+  if (burn.word !== BURN_WORD) throw new Error(`Type ${BURN_WORD} to confirm`);
+  if (burn.amount !== confirmed.amount) throw new Error('The amount changed after review; review the burn again');
+  if (burn.reviewId !== confirmed.reviewId) throw new Error('This confirmation belongs to another review; review the burn again');
+}
+
+/** Tokens go to the zero account, by Burn or by Send, only with the word typed on that review. */
+export function assertTokenBurnConfirmed(confirmed: { recipient?: string; amount: string } & ReviewStamp, burn?: BurnConfirmation): void {
+  if (!isBurn(confirmed.recipient)) {
+    if (burn) throw new Error('This operation is not a burn; review it again');
+    return;
+  }
+  if (!burn) throw new Error('Tokens sent to the zero (burn) address are destroyed for good; review the burn first');
+  assertBurnConfirmed(confirmed, burn);
 }
 
 export interface OpenReview<T> {
