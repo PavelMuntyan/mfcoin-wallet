@@ -635,3 +635,5 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 .field-hint { color: var(--muted); font-size: 12px; font-weight: 500; }
 .view-header button:focus-visible, .wallet-actions button:focus-visible, .account-row > .secondary-button:focus-visible, .lock-button:focus-visible, .payment-note:focus-visible, .send-view button:focus-visible, .receive-content button:focus-visible, .text-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 380px) { .topbar-actions .lock-button { padding: 8px 10px; } }
+/* The narrowest side panel: one row for the top bar */
+@media (max-width: 345px) { .topbar:has(.lock-button) .brand-version { display: none; } }
