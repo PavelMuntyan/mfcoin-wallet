@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { BurnWarning, ConfirmBurn } from './Burn';
 import { ConfirmSigning } from './ConfirmSigning';
 import { sendChainRequest } from './api';
 import { AlarmNotice } from './ProvenNotices';
 import { accountAddress, assetProofText, formatAsset, formatMfc, isEmptyAssetBalance, recipientDisplay, shortHash, tokenText } from './format';
 import type { PublicAccount } from '../shared/accounts';
+import { isBurn } from '../shared/chain';
 import type { AssetBalances, AssetHistoryEntry, AssetHistoryPage, AssetOperation, AssetOperationInput, AssetPreview, AssetResult, CheckView, HistoryDirection, ProvenAssetView, ReviewStamp } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL } from '../shared/network';
 import { formatUnits } from '../shared/multisend';
@@ -71,6 +73,8 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
   const checkStates = checks.map(({ hash, state }) => `${hash}:${state}`).join();
   const panel = useOpenWith(checks);
   const returned = useRef('');
+  /** Tokens on their way to the zero account, by Burn or by Send. */
+  const burning = isBurn(preview?.recipient);
   const hasPending = checking || history.some((entry) => entry.accountId === account.accountId && entry.status === 'pending');
 
   useEffect(() => {
@@ -275,7 +279,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     }
   }
 
-  async function submit(password: string) {
+  async function submit(password: string, burnWord = '') {
     if (!preview || hasPending) return;
     const generation = requestGeneration.current;
     setBusy(true);
@@ -284,7 +288,7 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
     const metadata = Boolean(metadataId);
     const request = metadata
       ? sendChainRequest<AssetResult>({ type: 'chain.assetMetadataSubmit', request: { accountId: account.id, historyId: metadataId, maxFee: preview.fee, confirmedPreview: preview, password } })
-      : sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, password } });
+      : sendChainRequest<AssetResult>({ type: 'chain.assetSubmit', request: { accountId: account.id, input: input(), maxFee: preview.fee, confirmedPreview: preview, ...(burning ? { burn: { word: burnWord, amount: preview.amount, reviewId: preview.reviewId } } : {}), password } });
     await follow(sent.start(account.id, request.then(({ data }) => ({ data, metadata }))), generation, true);
   }
 
@@ -383,14 +387,17 @@ export default function AssetPanel({ account, checking, checks, reloadChecks, on
             </form>
             {preview && (
               <div className="preview-card">
+                {burning && <BurnWarning what="tokens" />}
                 <div className="confirmation-address"><span>{metadataId ? 'SET METADATA' : preview.operation.toUpperCase()} · ASSET #{preview.assetId} · {NETWORK_LABEL.toUpperCase()} · UNVERIFIED</span><code>{tokenText(preview.name) || 'Metadata is not set'} {tokenText(preview.symbol) ? `(${tokenText(preview.symbol)})` : ''}</code></div>
-                {preview.recipient && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
+                {preview.recipient && preview.operation !== 'burn' && (() => { const shown = recipientDisplay(preview.recipient); return <div className={`confirmation-address${shown.burn ? ' burn-recipient' : ''}`}><span>{shown.label}</span><code>{shown.address}</code></div>; })()}
                 {preview.recipientTouchRequired && <p className="watch-note">The recipient has no MFC yet. As the token admin you first open their token balance (a refundable 0.001 MFC deposit from you), then send. Two transactions, one approval.</p>}
                 {preview.operation !== 'create' && !NO_AMOUNT.has(preview.operation) && <p>Amount <strong>{formatAsset(preview.amount, preview.decimals, preview.symbol)}</strong></p>}
-                <p>{metadataId ? 'Maximum total gas (create + metadata)' : 'Maximum total gas'} <strong>{formatMfc(preview.fee)}</strong></p>
-                <p>{metadataId ? 'Metadata gas + reserve' : 'Gas + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>
-                <p>Remaining native MFC <strong>{formatMfc(preview.remaining)}</strong></p>
-                <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={submit} />
+                <p>{metadataId ? 'Network fee of both steps, at most' : 'Network fee, at most'} <strong>{formatMfc(preview.fee)}</strong></p>
+                {(metadataId || preview.nativeTotal !== preview.fee) && <p>{metadataId ? 'Fee of this step + reserve' : burning ? 'Fee + deposit for the burn address' : 'Fee + refundable reserves'} <strong>{formatMfc(preview.nativeTotal)}</strong></p>}
+                <p>MFC balance after <strong>{formatMfc(preview.remaining)}</strong></p>
+                {burning
+                  ? <ConfirmBurn key={preview.reviewId} amount={formatAsset(preview.amount, preview.decimals, tokenText(preview.symbol) || `#${preview.assetId}`)} busy={busy} disabled={hasPending} onConfirm={submit} />
+                  : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={metadataId ? 'Sign metadata' : preview.operation === 'create' ? 'Sign asset creation' : 'Sign and send'} busyLabel="Signing and sending…" onConfirm={(password) => submit(password)} />}
                 {errorMessage}
               </div>
             )}

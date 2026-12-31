@@ -77,6 +77,28 @@ test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Ch
     assert.deepEqual(seen.add, ['Add account', 'Add account', 'New']);
     assert.deepEqual(seen.addClosed, ['account-card-switch', false]);
   });
+
+  await t.test('burning tokens needs the typed word, and the word goes with its review', () => {
+    assert.deepEqual(seen.burn, ['These tokens will be destroyed for good. Nobody can return them.', 'BURN · ASSET #1 · MAIN NET · UNVERIFIEDTest (TST)', ['Amount 5 TST', 'Network fee, at most 0.00151 MFC', 'MFC balance after 8 MFC']]);
+    assert.deepEqual(seen.burnLocked, [true, 'danger-button', true, false]);
+    assert.deepEqual(seen.burnAgain, ['', true, ['Amount 6 TST', 'Network fee, at most 0.00151 MFC', 'Fee + deposit for the burn address 0.00251 MFC', 'MFC balance after 8 MFC']]);
+    assert.deepEqual(seen.burnSent, [1, 'BURN', '6000000', true]);
+  });
+
+  await t.test('the token request of a site names the account and the network, and keeps every row', () => {
+    const [[site, account], rows] = seen.request;
+    assert.deepEqual([site, account[0]], [['Site', 'https://mf.life'], 'Account “A B” · Main Net']);
+    assert.match(account[1], /^mfcx1\w{50,}$/);
+    assert.deepEqual(rows, ['Operation TRANSFER · ASSET #1', 'Name Test (TST) · UNVERIFIED', 'Amount 5 TST', 'Network fee, at most 0.001510000000 MFC', 'Fee + refundable reserves 0.001510000000 MFC', 'MFC balance after 8.000000000000 MFC']);
+  });
+
+  await t.test('Settings: the connected site and Disconnect in the browser extension only', () => {
+    assert.ok(!seen.noSites[0].includes('Connected site'));
+    assert.equal(seen.noSites[1], 0);
+    assert.deepEqual(seen.site.slice(0, 3), ['Connected site', 'mf.life', 'Account “A B”']);
+    assert.match(seen.site[3], /^The site sees the address, name and type of this account and the date you added it\. It sees other accounts only if you choose them/);
+    assert.deepEqual(seen.siteGone, ['dapp.disconnect', 'https://mf.life', false, ['No site is connected. Only mf.life can ask to connect, and you approve it here in the wallet.', 'mf.life is disconnected.'], 'Connected site']);
+  });
 });
 
 test('Max: the balance minus the fee and the existential deposit, in base units, and never zero or less', () => {

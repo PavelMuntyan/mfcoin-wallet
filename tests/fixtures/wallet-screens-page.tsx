@@ -1,6 +1,7 @@
 // Test page: the whole wallet page with a fake background. tests/wallet-screens.test.mjs runs `steps` in a real browser.
 import { createRoot } from 'react-dom/client';
 import App from '../../src/App';
+import DappRequestPanel from '../../src/ui/DappRequestPanel';
 import { encodeAddress } from '../../src/lib/mfc-address.js';
 
 const hex = (byte: string) => `0x${byte.repeat(32)}`;
@@ -13,6 +14,7 @@ let state = { initialized: false, unlocked: false, accounts: [] as ReturnType<ty
 let reviews = 0;
 let proof: unknown = { status: 'unproven', reason: 'x' };
 let history: unknown[] = [];
+let site: { origin: string; accountName: string } | null = { origin: 'https://mf.life', accountName: 'A\u202e\n B' };
 const seen: { type: string; request: any }[] = [];
 const count = (type: string) => seen.filter((message) => message.type === type).length;
 /** A held request answers when `release` is called. */
@@ -34,7 +36,12 @@ const answers: Record<string, (request: any) => unknown> = {
   'chain.preview': preview,
   'chain.dropReview': () => null,
   'chain.maxTransfer': () => '8997000000001',
-  'chain.transfer': done
+  'chain.transfer': done,
+  'chain.assetPreview': ({ sender, input }) => ({ operation: input.operation, assetId: Number(input.assetId), amount: String(Number(input.amount) * 1e6), fee: '1510000000', nativeTotal: input.amount === '6' ? '2510000000' : '1510000000', remaining: String(8 * MFC), name: 'Test', symbol: 'TST', decimals: 6, recipient: hex(input.operation === 'burn' ? '00' : '33'), reviewId: `t${++reviews}`, sender, genesis: 'g' }),
+  'chain.assetSubmit': () => ({ operation: 'burn', assetId: 1, hash: hex('dd'), blockHash: hex('bb'), status: 'finalized', fee: '1', stage: 'operation' }),
+  'dapp.getPending': () => ({ id: 'x', kind: 'sign', origin: 'https://mf.life', account: { ...A, name: 'A\u202e\n B' }, input: { operation: 'transfer' }, preview: { operation: 'transfer', assetId: 1, amount: '5000000', recipient: hex('33'), fee: '1510000000', nativeTotal: '1510000000', remaining: String(8 * MFC), name: 'Test', symbol: 'TST', decimals: 6 } }),
+  'dapp.getSite': () => site,
+  'dapp.disconnect': () => { site = null; return true; }
 };
 const wallet: Record<string, (request: any) => void> = {
   'wallet.getState': () => {},
@@ -209,6 +216,51 @@ async function steps() {
   out.add = [text('.view-header h2'), focused(), text('[role=tab][aria-selected=true]')];
   await press('← Back');
   out.addClosed = [document.activeElement?.className, Boolean($('.add-account'))];
+
+  // Burning tokens: the word belongs to one review.
+  await choose('A');
+  const open = async (selector: string) => { ($(selector) as HTMLDetailsElement).open = true; await wait(100); };
+  await open('.assets-panel');
+  ([...document.querySelectorAll('.asset-operations [role=tab]')].find((item) => item.textContent === 'Burn') as HTMLElement).click();
+  await wait();
+  await type('Asset ID', '1');
+  await type('Amount', '5');
+  await press('Review operation');
+  const card = () => [...document.querySelectorAll('.assets-panel .preview-card > p')].map((row) => row.textContent);
+  const word = () => ($('.assets-panel .confirm-signing input') as HTMLInputElement | null)?.value;
+  out.burn = [text('.assets-panel .burn-warning'), text('.assets-panel .confirmation-address'), card()];
+  await type('Password to sign', 'pw');
+  out.burnLocked = [button('Burn 5 TST')?.disabled, button('Burn 5 TST')?.className];
+  await type('Type BURN', 'burn');
+  (out.burnLocked as unknown[]).push(button('Burn 5 TST')?.disabled);
+  await type('Type BURN', 'BURN');
+  (out.burnLocked as unknown[]).push(button('Burn 5 TST')?.disabled);
+  await type('Amount', '6');
+  await press('Review operation');
+  await type('Password to sign', 'pw');
+  out.burnAgain = [word(), button('Burn 6 TST')?.disabled, card().map((row) => row!.split('  ')[0])];
+  await type('Type BURN', 'BURN');
+  await press('Burn 6 TST');
+  const { burn } = seen.filter((message) => message.type === 'chain.assetSubmit').at(-1)!.request;
+  out.burnSent = [count('chain.assetSubmit'), burn.word, burn.amount, burn.reviewId === `t${reviews}`];
+  await press('Send');
+  await press('← Back');
+
+  // Settings: no site can connect here, then the same in the browser extension.
+  await open('.settings-panel');
+  out.noSites = [[...document.querySelectorAll('.settings-panel h3')].map((item) => item.textContent), count('dapp.getSite')];
+  Object.assign((globalThis as any).chrome, { sidePanel: { open: async () => {} } });
+  await press('Receive');
+  await press('← Back');
+  await open('.settings-panel');
+  out.site = [text('.settings-panel h3'), text('.connected-site h4'), text('.connected-site p'), text('.connected-site + p')];
+  await press('Disconnect');
+  out.siteGone = [seen.at(-1)!.type, seen.at(-1)!.request.origin, Boolean($('.connected-site')), [...document.querySelectorAll('.settings-panel section:first-child > p')].map((item) => item.textContent), focused()];
+
+  // The token request of a site.
+  createRoot(document.getElementById('root')!.appendChild(document.createElement('div'))).render(<DappRequestPanel id="x" state={state as never} />);
+  await wait(200);
+  out.request = [[...document.querySelectorAll('.token-request > .confirmation-address')].map((box) => [box.firstChild!.textContent, box.lastChild!.textContent]), [...document.querySelectorAll('.token-request .preview-card > p')].map((row) => row.textContent)];
   return out;
 }
 

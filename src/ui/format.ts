@@ -120,7 +120,8 @@ export function historyTitle(entry: HistoryEntry, accountId: string): string {
   if (entry.kind === 'dustLost') return 'Dust lost';
   if (entry.kind === 'slashed') return 'Slashed';
   if (entry.kind === 'multisend') return `Batch to ${entry.recipients ?? 'many'}`;
-  if (entry.sender !== accountId) return 'Received';
+  if (entry.kind && entry.kind !== 'transfer') return `Other: ${cleanText(entry.kind)}`;
+  if (entry.sender !== accountId) return entry.recipient === accountId ? 'Received' : 'Transaction';
   if (isBurn(entry.recipient)) return entry.status === 'finalized' ? 'Burned' : 'Burn';
   return 'Sent';
 }

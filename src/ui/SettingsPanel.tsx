@@ -3,6 +3,7 @@ import { sendWalletRequest } from './api';
 import type { PublicAccount, SecretFormat, WalletState } from '../shared/accounts';
 import { copySecret as copySecretToClipboard } from './clipboard';
 import { NetworksSettings } from './Networks';
+import ConnectedSite, { sitesCanConnect } from './ConnectedSite';
 import { formProblem, friendlyError } from './messages';
 import { disableBiometric, getBiometricStatus, type BiometricStatus } from '../web/biometric';
 
@@ -32,6 +33,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
   const revealGeneration = useRef(0);
   const secretBox = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [biometric, setBiometric] = useState<BiometricStatus>({ supported: false, available: false, enabled: false });
 
@@ -148,6 +150,7 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
 
   return (
     <details className="settings-panel" onToggle={(event) => {
+      setOpen(event.currentTarget.open);
       if (!event.currentTarget.open) {
         revealGeneration.current += 1;
         setSecret('');
@@ -156,6 +159,8 @@ export default function SettingsPanel({ account, onChange, onDeleted }: Props) {
     }}>
       <summary>Settings</summary>
       <div className="settings-content">
+        {sitesCanConnect() && <ConnectedSite open={open} />}
+
         <section>
           <h3>Security & backup</h3>
           {biometric.supported && (

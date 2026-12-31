@@ -2,8 +2,10 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ConfirmSigning } from './ConfirmSigning';
 import { toDataURL } from 'qrcode';
 import { sendChainRequest } from './api';
-import { formatAsset, formatMfc, historyTitle, recipientDisplay, shortAddress, shortHash } from './format';
+import { formatMfc, recipientDisplay, shortAddress } from './format';
 import { formProblem, friendlyError, noticeClass, pendingError, reviewIsOver } from './messages';
+import { BurnWarning, ConfirmBurn } from './Burn';
+import HistoryList from './HistoryList';
 import SettingsPanel from './SettingsPanel';
 import AssetPanel from './AssetPanel';
 import DigitalAssetsPanel from './DigitalAssetsPanel';
@@ -14,12 +16,11 @@ import { useSystemBack } from './useSystemBack';
 import ViewHeader from './ViewHeader';
 import { nextProof } from './balance-view';
 import { lastSent, type Outcome } from './last-sent';
-import CheckCard, { historyStatus, useChecks } from './CheckCard';
+import CheckCard, { useChecks } from './CheckCard';
 import { accountAddress } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import type { PublicAccount, WalletState } from '../shared/accounts';
-import { BURN_WORD, isBurn } from '../shared/chain';
-import type { BalanceView, HistoryDirection, HistoryEntry, HistoryPage, ProvenBalanceView, ReviewStamp, TransferPreview, TransferResult } from '../shared/chain';
+import type { BalanceView, HistoryDirection, HistoryPage, ProvenBalanceView, ReviewStamp, TransferPreview, TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
 export type PanelView = 'main' | 'send' | 'receive';
@@ -41,12 +42,6 @@ function dropReview(reviewId: string): void {
   void sendChainRequest({ type: 'chain.dropReview', request: { reviewId } }).catch(() => undefined);
 }
 
-function historyHref(entry: HistoryEntry): string {
-  if (entry.hash) return `${EXPLORER_WEB_URL}/#/tx/${entry.hash}`;
-  if (entry.blockNumber !== undefined) return `${EXPLORER_WEB_URL}/#/block/${entry.blockNumber}`;
-  return `${EXPLORER_WEB_URL}/`;
-}
-
 export default function ChainPanel({ account, view, onView, onChange, onDeleted, onProof }: Props) {
   const [qr, setQr] = useState('');
   const [balance, setBalance] = useState<BalanceView>();
@@ -55,8 +50,6 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<TransferPreview & ReviewStamp>();
-  /** The word typed on the burn review; it belongs to one preview. */
-  const [burnWord, setBurnWord] = useState('');
   const [result, setResult] = useState<TransferResult>();
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -126,8 +119,6 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
 
   // Only when the proof changes: after a switch the old proof is cleared first, so it never goes to the new account.
   useEffect(() => { onProof?.(account.accountId, proven); }, [proven]);
-
-  useEffect(() => { setBurnWord(''); }, [preview]);
 
   // A review that is no longer on the screen (Back, an edit, another account, a lock) cannot be signed later.
   useEffect(() => {
@@ -272,7 +263,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
     }
   }
 
-  async function confirmTransfer(password: string) {
+  async function confirmTransfer(password: string, burnWord = '') {
     if (!preview || hasPending) return;
     const { reviewId } = preview;
     signingReview.current = reviewId;
@@ -353,7 +344,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
     if (sendChecking) return null;
     if (preview) return (
       <div className="preview-card">
-        {preview.burn && <div className="burn-warning" role="alert"><p>These MFC will be destroyed for good. Nobody can return them.</p></div>}
+        {preview.burn && <BurnWarning what="MFC" />}
         <div className={`confirmation-address${preview.burn ? ' burn-recipient' : ''}`}><span>{preview.burn ? 'Burn address' : 'Recipient'} · {NETWORK_LABEL}</span><code>{recipient.trim()}</code></div>
         <p>{preview.burn ? 'Burn' : 'Amount'} <strong>{formatMfc(preview.amount)}</strong></p>
         <p>Network fee, at most <strong>{formatMfc(preview.fee)}</strong></p>
@@ -362,10 +353,8 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
         {!preview.burn && <p className="form-info">Check the address. A payment cannot be cancelled or returned.</p>}
         {pendingNote}
         {preview.burn
-          ? <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending || burnWord !== BURN_WORD} label={`Burn ${formatMfc(preview.amount)}`} biometricLabel="Burn with biometrics" busyLabel="Signing and burning…" danger onConfirm={confirmTransfer}>
-            <label>Type {BURN_WORD} to confirm<input value={burnWord} onChange={(event) => setBurnWord(event.target.value)} placeholder={BURN_WORD} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} /></label>
-          </ConfirmSigning>
-          : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send ${formatMfc(preview.amount)}`} biometricLabel="Sign and send with biometrics" busyLabel="Signing and sending…" onConfirm={confirmTransfer} />}
+          ? <ConfirmBurn key={preview.reviewId} amount={formatMfc(preview.amount)} busy={busy} disabled={hasPending} onConfirm={confirmTransfer} />
+          : <ConfirmSigning key={preview.reviewId} busy={busy} disabled={hasPending} label={`Sign and send ${formatMfc(preview.amount)}`} biometricLabel="Sign and send with biometrics" busyLabel="Signing and sending…" onConfirm={(password) => confirmTransfer(password)} />}
         {errorMessage}
         {noticeMessage}
         {transactionPending && <p className="transaction-progress" role="status">{progress}</p>}
@@ -451,16 +440,7 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
             <summary>History</summary>
             {historyPage?.source === 'local' && <p className="watch-note">Explorer is unavailable. Showing local history only.</p>}
             {history.length ? (
-              <div className="history-list">
-                {history.map((entry) => (
-                  <a className="history-entry" key={entry.id || entry.hash} href={historyHref(entry)} target="_blank" rel="noreferrer">
-                    <div><strong>{historyTitle(entry, account.accountId)} {entry.kind === 'multisend' && entry.assetId !== undefined ? formatAsset(entry.assetAmount || '0', entry.assetDecimals ?? 0, entry.assetSymbol || `#${entry.assetId}`) : formatMfc(entry.amount)}</strong><span>{historyStatus(entry)}</span></div>
-                    {entry.kind && entry.kind !== 'transfer' && entry.kind !== 'multisend' ? <p>{entry.kind}</p> : <p>Fee {formatMfc(entry.fee)}</p>}
-                    {entry.error && <p className="history-error">{entry.status === 'pending' ? pendingError(entry.error, isBurn(entry.recipient)) : friendlyError(entry.error)}</p>}
-                    <code>{entry.hash ? shortHash(entry.hash) : `Block #${entry.blockNumber}`}</code>
-                  </a>
-                ))}
-              </div>
+              <HistoryList entries={history} accountId={account.accountId} />
             ) : (
               <p className="watch-note">No transactions from this device yet.</p>
             )}

@@ -196,7 +196,14 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .history-list .history-entry { display: block; padding: 13px; border-radius: 11px; color: inherit; background: var(--panel-soft); text-decoration: none; }
 .history-list .history-entry:hover { outline: 1px solid var(--line); }
 .history-list .history-entry > div { display: flex; justify-content: space-between; gap: 10px; }
-.history-list .history-entry > div span { color: var(--accent); font-size: 11px; }
+.history-list .history-entry > div b { min-width: 0; font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.history-list section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.history-list h3 { margin: 6px 0 0; font-size: 12px; font-weight: 750; }
+.history-list .history-detail { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 0; }
+.history-list .history-detail > span:last-child { white-space: nowrap; }
+/* Amber belongs to the test networks. */
+.history-list .history-state { margin-bottom: 0; color: var(--text); font-weight: 650; }
+.history-list .history-state.is-failed { color: var(--danger); }
 .history-list p { margin: 6px 0; color: var(--muted); font-size: 12px; }
 .history-list code { color: var(--muted); font-size: 11px; }
 
@@ -637,3 +644,12 @@ p.form-notice::before { content: "✓"; color: var(--accent-contrast); backgroun
 @media (max-width: 380px) { .topbar-actions .lock-button { padding: 8px 10px; } }
 /* The narrowest side panel: one row for the top bar */
 @media (max-width: 345px) { .topbar:has(.lock-button) .brand-version { display: none; } }
+
+/* Settings: the connected site. The token request of a site. */
+.connected-site { align-items: flex-start; margin-bottom: 12px; }
+.connected-site > div { min-width: 0; }
+.connected-site h4, .connected-site p { overflow-wrap: anywhere; }
+.settings-content h3:focus { outline: none; }
+.assets-content .burn-warning { margin: 0; }
+.token-request { padding-top: 20px; }
+.token-request h1 { font-size: 26px; }

@@ -68,7 +68,7 @@ test('an incomplete form is named in the wallet’s own words', () => {
 });
 
 test('a pending entry in History and a pending dApp result use the words for a payment on its way', () => {
-  const history = readFileSync('src/ui/ChainPanel.tsx', 'utf8');
+  const history = readFileSync('src/ui/HistoryList.tsx', 'utf8');
   const dapp = readFileSync('src/ui/DappRequestPanel.tsx', 'utf8');
   assert.ok(history.includes("{entry.status === 'pending' ? pendingError(entry.error, isBurn(entry.recipient)) : friendlyError(entry.error)}"));
   assert.ok(dapp.includes("resultStatus === 'pending' ? pendingError(resultError) : friendlyError(resultError)"));

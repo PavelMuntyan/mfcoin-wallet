@@ -107,10 +107,11 @@ test('the burn button is off without the word and is the danger button', () => {
   assert.ok(signing.includes('disabled={busy || disabled || prompting || !password}'));
   assert.ok(signing.includes('disabled={busy || disabled || prompting} onClick={useBiometrics}'));
   const panel = read('src/ui/ChainPanel.tsx');
-  assert.ok(panel.includes('disabled={hasPending || burnWord !== BURN_WORD}'));
-  assert.ok(panel.includes("useEffect(() => { setBurnWord(''); }, [preview]);"));
+  const shared = read('src/ui/Burn.tsx');
+  assert.ok(shared.includes('disabled={disabled || word !== BURN_WORD}'));
+  assert.ok(shared.includes('These {what} will be destroyed for good. Nobody can return them.'));
+  assert.ok(panel.includes('<BurnWarning what="MFC" />'));
   assert.ok(panel.includes('<p>Network fee, at most <strong>{formatMfc(preview.fee)}</strong></p>'));
-  assert.ok(panel.includes('These MFC will be destroyed for good. Nobody can return them.'));
   assert.match(panel, /resultStatus === 'finalized'\n\s+\? result\.burn \? `✓ \$\{formatMfc\(result\.amount\)\} burned`/);
 });
 
@@ -124,6 +125,8 @@ test('history: «Burned» only when final, also from the Explorer; other lines k
   assert.equal(historyTitle({ ...entry, recipient: null }, me), 'Sent');
   assert.equal(historyTitle({ ...entry, sender: OTHER, recipient: me }, me), 'Received');
   assert.equal(historyTitle({ ...entry, kind: 'withdraw' }, me), 'Fee / withdrawal');
+  assert.equal(historyTitle({ ...entry, sender: null, recipient: null }, me), 'Transaction');
+  assert.equal(historyTitle({ ...entry, kind: 'something' }, me), 'Other: something');
 });
 
 test('a burn with an unknown result: the card and the lost connection speak of a burn', () => {
@@ -163,8 +166,10 @@ test('one confirmation at a time: a password during a biometric prompt, a late a
 });
 
 test('every card that signs is a new one for a new review', () => {
-  for (const [file, count] of [['src/ui/ChainPanel.tsx', 2], ['src/ui/MultisendPanel.tsx', 1], ['src/ui/AssetPanel.tsx', 1]]) {
-    assert.equal(read(file).split('<ConfirmSigning key={preview.reviewId} ').length - 1, count, file);
+  for (const file of ['src/ui/ChainPanel.tsx', 'src/ui/MultisendPanel.tsx', 'src/ui/AssetPanel.tsx']) {
+    const cards = (name) => read(file).split(`<${name} key={preview.reviewId} `).length - 1;
+    assert.deepEqual([cards('ConfirmSigning'), cards('ConfirmBurn')], [1, file.includes('Multisend') ? 0 : 1], file);
+    assert.equal(read(file).match(/<Confirm(Signing|Burn) /g).length, file.includes('Multisend') ? 1 : 2, file);
   }
 });
 
@@ -181,6 +186,6 @@ test('Android: the same review, the burn button with biometrics, one prompt for 
   const signing = read('src/ui/ConfirmSigning.tsx');
   assert.match(signing, /requestBiometricUnlock/);
   assert.match(read('src/web/biometric.ts'), /if \(globalThis\.MFCoinBiometric\) \{\s+const password = await invoke\(\(callbackId\) => nativeBridge\(\)\.unlock\(callbackId\)/);
-  assert.match(read('src/ui/ChainPanel.tsx'), /biometricLabel="Burn with biometrics"/);
+  assert.match(read('src/ui/Burn.tsx'), /biometricLabel="Burn with biometrics"/);
   assert.match(read('android/app/build.gradle'), /versionCode 736\n\s+versionName '0\.7\.34'/);
 });
