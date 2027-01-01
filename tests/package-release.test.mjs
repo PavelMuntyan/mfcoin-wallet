@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, utimesSync } from 'node:fs';
 
 test('release ZIP contains extension files at the archive root', () => {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -20,6 +20,19 @@ test('release ZIP contains extension files at the archive root', () => {
   assert.ok(files.includes('index.js'));
   assert.ok(files.includes('background.js'));
   assert.ok(!files.some((file) => file.startsWith('mfcoin-wallet/build/') || file.startsWith('build/')));
+});
+
+test('the same files give the same ZIP, whenever and wherever it is made', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const pack = (env) => {
+    const packaged = spawnSync('node', ['scripts/package-release.mjs'], { encoding: 'utf8', env: { ...process.env, MFCOIN_NETWORK: 'testnet', ...env } });
+    assert.equal(packaged.status, 0, packaged.stderr);
+    return readFileSync(`dist/mfcoin-wallet-chrome-${version}.zip`);
+  };
+  const first = pack({ TZ: 'Europe/Athens' });
+  utimesSync('build/manifest.json', new Date('2026-06-01T12:00:00Z'), new Date('2026-06-01T12:00:00Z'));
+  chmodSync('build/index.js', 0o600);
+  assert.ok(first.equals(pack({ TZ: 'America/New_York' })));
 });
 
 test('side panel layout follows the panel width instead of the browser viewport', () => {
