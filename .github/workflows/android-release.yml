@@ -62,7 +62,7 @@ jobs:
           esac
           # File and artifact names follow package.json; the Android versionName must match it.
           VERSION="$(node -p "require('./package.json').version")"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected package version: $VERSION" >&2; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "Unexpected package version: $VERSION" >&2; exit 1; }
           grep -qx "        versionName '$VERSION'" android/app/build.gradle || { echo "android/app/build.gradle versionName is not $VERSION" >&2; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           export MFC_ANDROID_APPLICATION_ID_SUFFIX="$APP_ID_SUFFIX"
