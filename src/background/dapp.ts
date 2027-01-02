@@ -1,5 +1,6 @@
 import Keyring from '@polkadot/keyring';
 import { u8aToHex, u8aWrapBytes } from '@polkadot/util';
+import { waitReady } from '@polkadot/wasm-crypto';
 import { accountProofMessage, parseSignatureRequest, PROOF_CHALLENGE_PATTERN, PROOF_PROFILE_PATTERN, type AccountProof, type AccountProofRequest, type ConnectedSite, type DappMethod, type DappPermission, type DappRequest, type PendingDappRequest } from '../shared/dapp';
 import type { AssetOperationInput } from '../shared/chain';
 import { parseDigitalAssetsRequest } from '../shared/digital-assets';
@@ -234,6 +235,8 @@ async function signingAccounts() {
 /** Signs the fixed proof text with every account the user approved; never an arbitrary message. */
 async function proveAccounts(origin: string, proof: AccountProofRequest, ids: string[]): Promise<AccountProof[]> {
   assertOrigin(origin);
+  // Right after a restart of the background nothing else has loaded it yet.
+  await waitReady();
   const result: AccountProof[] = [];
   for (const id of ids) {
     const account = await getAccountById(id);
