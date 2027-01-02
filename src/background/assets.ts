@@ -645,7 +645,7 @@ export async function getAssetHistory(accountId: string, direction?: HistoryDire
     const address = encodeAddress(ADDRESS_HRP, accountId);
     const page = validateAssetHistoryPage(await explorerRequest(`/accounts/${address}/asset-activity?${params}`));
     const events = (page.assetEvents as any[]).map((event: any) => mapExplorerEvent(event, accountId));
-    const localOnly = local.filter((entry) => entry.status === 'pending' || entry.status === 'metadataRequired' || !events.some((event) => event.hash === entry.hash || event.hash === entry.createHash));
+    const localOnly = local.filter((entry) => ['pending', 'metadataRequired', 'failed'].includes(entry.status) || !events.some((event) => event.hash === entry.hash || event.hash === entry.createHash));
     return {
       assetEvents: direction ? events : [...events, ...localOnly].sort((a, b) => b.timestamp - a.timestamp),
       nextCursor: page.nextCursor,

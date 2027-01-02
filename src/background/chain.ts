@@ -4,7 +4,7 @@ import { u8aToHex } from '@polkadot/util';
 import type { AccountInfo, RuntimeDispatchInfo } from '@polkadot/types/interfaces';
 import { waitReady } from '@polkadot/wasm-crypto';
 import { decodeAddress, encodeAddress } from '../lib/mfc-address.js';
-import { isBurn } from '../shared/chain';
+import { isBurn, provesPayment } from '../shared/chain';
 import { assertBurnConfirmed, issueReview, openReview, type OpenReview } from './reviews';
 import type { BalanceView, BurnConfirmation, HistoryDirection, HistoryEntry, HistoryPage, RefusedCheck, ReviewStamp, TransferPreview, TransferResult, TransferStatus } from '../shared/chain';
 import { getAccountById, getState } from './accounts';
@@ -606,6 +606,31 @@ function mapExplorerMovement(movement: ExplorerMovement): HistoryEntry {
   };
 }
 
+/**
+ * The Explorer has no word for a failure: it lists only the fee, as a final movement. So a failed entry of this device takes
+ * the place of that row (which page has it does not matter), and an open one stays until its own movement is there.
+ */
+function joinHistory(events: HistoryEntry[], local: HistoryEntry[], accountId: string, hasOlder: boolean): { rows: HistoryEntry[]; localOnly: HistoryEntry[] } {
+  let rows = events;
+  const oldest = events.at(-1)?.timestamp ?? 0;
+  const localOnly = local.filter((entry) => {
+    const same = entry.hash ? events.filter((event) => event.hash === entry.hash) : [];
+    if (entry.status === 'finalized') return !same.length;
+    if (entry.status !== 'failed') return !same.some((event) => provesPayment(event, entry));
+    // A failed transaction takes nothing but its fee.
+    const fee = same.find((event) => event.kind === 'withdraw' && event.sender === entry.sender && (!entry.blockHash || event.blockHash === entry.blockHash));
+    // Its fee is on an older page, and there it stands.
+    if (!fee) return entry.sender !== accountId || !hasOlder || entry.timestamp >= oldest;
+    const paid = BigInt(fee.fee) > 0n ? fee.fee : fee.amount;
+    const failed = { ...entry, fee: paid, ...(entry.kind === 'withdraw' ? { amount: paid } : {}), blockNumber: fee.blockNumber, timestamp: fee.timestamp };
+    // A payment says its fee itself (historyDetail), and a signature is stored as its fee. Beside anything else the row stays.
+    const saysFee = !entry.kind || ['transfer', 'multisend', 'withdraw'].includes(entry.kind);
+    rows = rows.flatMap((row) => row === fee ? saysFee ? [failed] : [failed, fee] : [row]);
+    return false;
+  });
+  return { rows, localOnly };
+}
+
 export async function getHistory(accountId: string, direction?: HistoryDirection, cursor?: string): Promise<HistoryPage> {
   void reconcilePending();
   const localHistory = (await readHistory()).filter((entry) => entry.sender === accountId || entry.recipient === accountId);
@@ -621,8 +646,8 @@ export async function getHistory(accountId: string, direction?: HistoryDirection
     if (!response.ok) throw new Error('Explorer history is unavailable');
     const page = validateHistoryPage(await response.json()) as ExplorerHistoryPage;
     const events = page.balanceEvents.map(mapExplorerMovement);
-    const localOnly = localHistory.filter((local) => !local.hash || !events.some((event) => event.hash === local.hash));
-    const balanceEvents = direction ? events : [...events, ...localOnly].sort((a, b) => b.timestamp - a.timestamp);
+    const { rows, localOnly } = joinHistory(events, localHistory, accountId, page.hasOlder);
+    const balanceEvents = direction ? rows : [...rows, ...localOnly].sort((a, b) => b.timestamp - a.timestamp);
     return {
       balanceEvents,
       nextCursor: page.nextCursor,

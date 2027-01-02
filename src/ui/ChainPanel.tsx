@@ -21,7 +21,7 @@ import CheckCard, { useChecks } from './CheckCard';
 import { accountAddress } from './format';
 import { formatUnits, MFC_DECIMALS } from '../shared/multisend';
 import type { PublicAccount, WalletState } from '../shared/accounts';
-import type { BalanceView, HistoryDirection, HistoryPage, ProvenBalanceView, ReviewStamp, TransferPreview, TransferResult } from '../shared/chain';
+import { provesPayment, type BalanceView, type HistoryDirection, type HistoryPage, type ProvenBalanceView, type ReviewStamp, type TransferPreview, type TransferResult } from '../shared/chain';
 import { ADDRESS_HRP, EXPLORER_WEB_URL, NETWORK_LABEL, WALLET_NETWORK } from '../shared/network';
 
 export type PanelView = 'main' | 'send' | 'receive';
@@ -68,7 +68,8 @@ export default function ChainPanel({ account, view, onView, onChange, onDeleted,
   const returned = useRef('');
   const checkStates = checks.map(({ hash, state }) => `${hash}:${state}`).join();
   const hasPending = checking || history.some((entry) => entry.sender === account.accountId && entry.status === 'pending');
-  const resultHistoryStatus = result ? history.find((entry) => entry.hash === result.hash)?.status : undefined;
+  // Only a result that is still open is settled by the history: by the entry of this payment, or by its own movement there.
+  const resultHistoryStatus = result?.status === 'pending' ? history.find((entry) => entry.hash === result.hash && entry.sender === account.accountId && entry.recipient === result.recipient && (!entry.kind || provesPayment(entry, { ...result, sender: account.accountId, kind: undefined })))?.status : undefined;
   const resultStatus = resultHistoryStatus || result?.status;
   const transactionPending = submitting || resultStatus === 'pending';
   const finalizedResult = result && (resultStatus === 'finalized' || resultStatus === 'failed');

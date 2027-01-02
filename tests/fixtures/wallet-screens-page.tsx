@@ -184,6 +184,38 @@ async function steps() {
   out.pendingInHistory = text('.payment-note');
   history = [];
 
+  // A failed payment whose fee the Explorer already lists, a pending one with the fee only, then with its own movement.
+  const entry = (change: object) => ({ id: 'f', sender: A.accountId, recipient: null, amount: '2000000000', fee: '2000000000', hash: hex('aa'), blockHash: hex('bb'), kind: 'withdraw', status: 'finalized', timestamp: 1, ...change });
+  const movement = entry({ id: 't', kind: 'transfer', recipient: hex('33'), amount: String(1.5 * MFC) });
+  const shownResult = () => [text('.transaction-result > span'), $('.transaction-result')?.className.includes('is-failed') ?? null, text('.send-view .form-error'), Boolean($('.transaction-progress'))];
+  const fresh = async () => { for (let i = 0; i < 2; i += 1) { await choose('B'); await choose('A'); } };
+  await fresh();
+  const wrongPassword = answers['chain.transfer']!;
+  out.failed = [];
+  for (const rows of [[entry({})], [movement, entry({})]]) {
+    history = rows;
+    answers['chain.transfer'] = () => ({ ...done(), status: 'failed', error: 'balances.LiquidityRestrictions' });
+    await review();
+    await sign();
+    await wait(100);
+    (out.failed as unknown[]).push(shownResult());
+    await press('Back to the wallet');
+  }
+  out.pendingResult = [];
+  for (const rows of [[entry({})], [{ ...movement, recipient: hex('44') }, entry({})], [movement, entry({})], [{ ...movement, kind: undefined, status: 'failed' }, entry({})]]) {
+    history = rows;
+    answers['chain.transfer'] = () => ({ ...done(), status: 'pending', blockHash: null });
+    await review();
+    await sign();
+    await wait(100);
+    (out.pendingResult as unknown[]).push(shownResult());
+    await press('Back to the wallet');
+    // Seen once after the switch, then forgotten: the next one starts from the form.
+    await fresh();
+  }
+  history = [];
+  answers['chain.transfer'] = wrongPassword;
+
   // The alarm stands above the balance and stays in the other views.
   proof = { status: 'alarm' };
   await choose('B');

@@ -63,6 +63,19 @@ test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Ch
     assert.match(seen.pendingInHistory, /^A transaction of this account is on its way\./);
   });
 
+  await t.test('a failed payment stays failed, whatever the Explorer lists; a pending one is settled only by its own movement', () => {
+    const failed = ['! Transaction included but failed', true];
+    for (const shown of seen.failed) {
+      assert.deepEqual([shown[0], shown[1], shown[3]], [...failed, false]);
+      assert.ok(shown[2], 'the reason stays');
+    }
+    const [feeOnly, other, paid, later] = seen.pendingResult;
+    assert.deepEqual([feeOnly[0], feeOnly[3], other[0], other[3]], [null, true, null, true]);
+    assert.match(paid[0], /^✓ Sent 1\.5 MFC to /);
+    assert.deepEqual([paid[1], paid[3]], [false, false]);
+    assert.deepEqual([later[0], later[1], later[3]], [...failed, false]);
+  });
+
   await t.test('the alarm is above the balance and stays on the Send view', () => assert.deepEqual(seen.alarm, [true, true, false]));
 
   await t.test('the Back button of Android closes one view at a time and leaves nothing in the page history', () => {

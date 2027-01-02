@@ -285,3 +285,72 @@ test('token transfer to a new holder: an unread first step is not taken for the 
   const again = await send();
   assert.deepEqual([again.status, node.sent.length], ['finalized', 2]);
 });
+
+// The Explorer as it answers: the newest row first. A failed transaction has only the row of its fee there.
+const rowsOf = (hash, { paid = false, id = 900, blockHash = BLOCK, amount = AMOUNT, at = Date.now() } = {}) => {
+  const row = (number, kind, toAccount, value) => ({ id: String(number), blockNumber: HEIGHT, blockHash, extrinsicHash: hash, kind, fromAccount: account.accountId, toAccount, amount: String(value), fee: String(FEE), timestamp: new Date(at).toISOString() });
+  return [...(paid ? [row(id + 1, 'transfer', RECIPIENT, amount)] : []), row(id, 'withdraw', null, FEE)];
+};
+const OTHER_ROW = () => ({ ...rowsOf(`0x${'ee'.repeat(32)}`, { id: 10, at: 1_700_000_000_000 })[0] });
+/** One page of the Explorer; without `direction` the first one. */
+async function explorerPage(rows, direction, { hasOlder = false, assets = false } = {}) {
+  const offline = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ [assets ? 'assetEvents' : 'balanceEvents']: rows, nextCursor: '1', previousCursor: '9', hasOlder, hasNewer: false }) });
+  try {
+    return assets ? (await wallet.getAssetHistory(account.accountId)).assetEvents : (await wallet.getHistory(account.accountId, direction, direction && '1')).balanceEvents;
+  } finally {
+    globalThis.fetch = offline;
+  }
+}
+const withHash = (entries, hash) => entries.filter((entry) => entry.hash === hash).map(({ status, kind, fee, error }) => [status, kind, fee, error]);
+
+for (const name of ['native transfer', 'batch', 'document signature']) {
+  test(`${name}: a failure stays in the history when the Explorer has the row of its fee, and the fee is there once`, async () => {
+    node.listen = () => ({ events: failure() });
+    node.block = failure;
+    const sent = await paths[name].send();
+    const hash = sent.hash ?? sent.extrinsicHash;
+    const kind = { 'native transfer': undefined, batch: 'multisend', 'document signature': 'withdraw' }[name];
+    const own = ['failed', kind, String(FEE), 'BadOrigin'];
+    for (const direction of [undefined, 'before', 'after']) {
+      const shown = withHash(await explorerPage([...rowsOf(hash), OTHER_ROW()], direction), hash);
+      assert.deepEqual(shown, [own], String(direction));
+    }
+    // The fee is on an older page: the failure is there, not on this one as well.
+    const old = { ...OTHER_ROW(), timestamp: new Date(Date.now() + 1000).toISOString() };
+    assert.deepEqual(withHash(await explorerPage([old], undefined, { hasOlder: true }), hash), []);
+    assert.deepEqual(withHash(await explorerPage([old]), hash).map(([status, , , error]) => [status, error]), [['failed', 'BadOrigin']], 'the last page: nothing else shows it');
+  });
+}
+
+test('native transfer: a pending payment is settled by its own movement, not by the row of a fee', async () => {
+  node.listen = MISSING.internalError;
+  node.block = () => [];
+  const { hash } = await paths['native transfer'].send();
+  const statuses = async (rows) => withHash(await explorerPage(rows), hash).map(([status, kind]) => `${status} ${kind ?? 'transfer'}`).sort();
+  assert.deepEqual(await statuses(rowsOf(hash)), ['finalized withdraw', 'pending transfer']);
+  const [transfer, fee] = rowsOf(hash, { paid: true });
+  assert.deepEqual(await statuses([{ ...transfer, toAccount: `0x${'44'.repeat(32)}` }, fee]), ['finalized transfer', 'finalized withdraw', 'pending transfer'], 'to somebody else');
+  assert.deepEqual(await statuses([transfer, fee]), ['finalized transfer', 'finalized withdraw']);
+  node.block = failure;
+  await settles(history, 'failed');
+  // The movement cannot turn a final failure around either.
+  assert.deepEqual(await statuses(rowsOf(hash)), ['failed transfer']);
+});
+
+test('the same signed transaction in two blocks: the failure and the payment are both there, each with its own fee', async () => {
+  node.listen = () => ({ events: failure() });
+  node.block = failure;
+  const { hash } = await paths['native transfer'].send();
+  const later = rowsOf(hash, { paid: true, id: 950, blockHash: `0x${'ce'.repeat(32)}` });
+  assert.deepEqual(withHash(await explorerPage([...later, ...rowsOf(hash)]), hash).map(([status, kind]) => [status, kind]), [['finalized', 'transfer'], ['finalized', 'withdraw'], ['failed', undefined]]);
+});
+
+test('a token whose details failed in the second transaction: the history keeps the failure beside the created token', async () => {
+  const entry = { id: 'x1', walletId: account.id, accountId: account.accountId, operation: 'create', stage: 'metadata', assetId: 12, amount: '0', name: 'T', symbol: 'T', decimals: 6, fee: '1', maxFee: '1', hash: `0x${'a2'.repeat(32)}`, createHash: `0x${'a1'.repeat(32)}`, blockHash: BLOCK, status: 'failed', error: 'BadOrigin', timestamp: 1 };
+  const key = [...values.keys()].find((name) => /asset.*history/i.test(name));
+  values.set(key, JSON.stringify([entry]));
+  const created = { id: '5', assetId: 12, blockNumber: HEIGHT, blockHash: BLOCK, extrinsicHash: entry.createHash, kind: 'created', fromAccount: account.accountId, toAccount: account.accountId, amount: null, fee: '1', assetName: 'T', assetSymbol: 'T', assetDecimals: 6, timestamp: new Date().toISOString() };
+  const shown = await explorerPage([created], undefined, { assets: true });
+  assert.deepEqual(shown.map(({ kind, status }) => [kind, status]), [['created', 'finalized'], [undefined, 'failed']]);
+});

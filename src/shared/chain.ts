@@ -131,6 +131,14 @@ export interface HistoryEntry {
   assetDecimals?: number;
 }
 
+/**
+ * The money of this payment has moved: a transfer of the same transaction, from the same account, to the same recipient (any
+ * recipient for a batch). The hash alone proves nothing: the Explorer also lists the fee, and a failed payment has one too.
+ */
+export function provesPayment(movement: HistoryEntry, { hash, sender, recipient, kind }: Pick<HistoryEntry, 'hash' | 'sender' | 'recipient' | 'kind'>): boolean {
+  return movement.kind === 'transfer' && movement.hash === hash && movement.sender === sender && (kind === 'multisend' || movement.recipient === recipient);
+}
+
 export interface HistoryPage {
   balanceEvents: HistoryEntry[];
   nextCursor: string | null;
