@@ -71,3 +71,35 @@ test('web session storage is independent from persistent storage', async () => {
   const removed = await new Promise(resolve => chrome.storage.session.get('unlock', resolve));
   assert.equal(removed.unlock, undefined);
 });
+
+const ask = (run) => Promise.race([
+  new Promise((resolve) => run((result) => resolve({ result, error: chrome.runtime.lastError?.message }))),
+  new Promise((resolve) => setTimeout(resolve, 500, 'no answer'))
+]);
+
+test('an undefined value is left out, and the word that older versions stored is read as no value', async () => {
+  await ask((done) => chrome.storage.local.set({ current: 'first', list: [1] }, done));
+  assert.deepEqual(await ask((done) => chrome.storage.local.set({ current: undefined, list: [] }, done)), { result: undefined, error: undefined });
+  assert.equal(localStorage.getItem('current'), '"first"');
+  assert.equal(localStorage.getItem('list'), '[]');
+  localStorage.setItem('current', 'undefined');
+  assert.deepEqual(await ask((done) => chrome.storage.local.get('current', done)), { result: { current: undefined }, error: undefined });
+});
+
+test('a storage error is answered once, and the next request works', async () => {
+  const write = localStorage.setItem;
+  let writes = 0;
+  localStorage.setItem = () => { writes += 1; throw new Error('QuotaExceededError'); };
+  try {
+    assert.equal((await ask((done) => chrome.storage.local.set({ full: 1 }, done))).error, 'QuotaExceededError');
+    assert.equal(writes, 1);
+  } finally {
+    localStorage.setItem = write;
+  }
+  assert.equal(chrome.runtime.lastError, undefined);
+  assert.equal((await ask((done) => chrome.storage.local.set({ full: 1 }, done))).error, undefined);
+  localStorage.setItem('broken', '{');
+  assert.match((await ask((done) => chrome.storage.local.get('broken', done))).error, /JSON/);
+  localStorage.removeItem('broken');
+  localStorage.removeItem('full');
+});

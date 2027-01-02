@@ -5,17 +5,29 @@ let lastError: { message: string } | undefined;
 
 function readValue(key: string): unknown {
   const value = localStorage.getItem(key);
-  return value === null ? undefined : JSON.parse(value);
+  // Versions up to 0.7.34 could store the word "undefined", which is not JSON: it means "no value".
+  return value === null || value === 'undefined' ? undefined : JSON.parse(value);
 }
 
-function callbackWithError(callback: () => void): void {
+/** Like Chrome: a key whose value is undefined is left as it is. Everything is turned into text before the first write. */
+function serialized(values: Record<string, unknown>): Array<[string, string]> {
+  return Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => [key, JSON.stringify(value)]);
+}
+
+/** Does the work once and answers once; an error is in chrome.runtime.lastError during the answer, as in Chrome. */
+function answer<T>(work: () => T, callback: (result?: T) => void): void {
   queueMicrotask(() => {
+    let result: T | undefined;
+    lastError = undefined;
     try {
-      lastError = undefined;
-      callback();
+      result = work();
     } catch (error) {
       lastError = { message: error instanceof Error ? error.message : 'Storage operation failed' };
-      callback();
+    }
+    try {
+      callback(result);
+    } finally {
+      lastError = undefined;
     }
   });
 }
@@ -65,21 +77,21 @@ export function installWebChrome(): void {
 
   const sessionValues = new Map<string, string>();
   const session = {
-    get(key: string, callback: (values: Record<string, unknown>) => void) {
-      const value = sessionValues.get(key);
-      callbackWithError(() => callback({ [key]: value === undefined ? undefined : JSON.parse(value) }));
+    get(key: string, callback: (values?: Record<string, unknown>) => void) {
+      answer(() => {
+        const value = sessionValues.get(key);
+        return { [key]: value === undefined ? undefined : JSON.parse(value) };
+      }, callback);
     },
     set(values: Record<string, unknown>, callback: () => void) {
-      callbackWithError(() => {
-        for (const [key, value] of Object.entries(values)) sessionValues.set(key, JSON.stringify(value));
-        callback();
-      });
+      answer(() => {
+        for (const [key, value] of serialized(values)) sessionValues.set(key, value);
+      }, () => callback());
     },
     remove(key: string, callback: () => void) {
-      callbackWithError(() => {
+      answer(() => {
         sessionValues.delete(key);
-        callback();
-      });
+      }, () => callback());
     }
   };
 
@@ -87,20 +99,16 @@ export function installWebChrome(): void {
     runtime,
     storage: {
       local: {
-        get(key: string, callback: (values: Record<string, unknown>) => void) {
-          callbackWithError(() => callback({ [key]: readValue(key) }));
+        get(key: string, callback: (values?: Record<string, unknown>) => void) {
+          answer(() => ({ [key]: readValue(key) }), callback);
         },
         set(values: Record<string, unknown>, callback: () => void) {
-          callbackWithError(() => {
-            for (const [key, value] of Object.entries(values)) localStorage.setItem(key, JSON.stringify(value));
-            callback();
-          });
+          answer(() => {
+            for (const [key, value] of serialized(values)) localStorage.setItem(key, value);
+          }, () => callback());
         },
         remove(key: string, callback: () => void) {
-          callbackWithError(() => {
-            localStorage.removeItem(key);
-            callback();
-          });
+          answer(() => localStorage.removeItem(key), () => callback());
         }
       },
       session
