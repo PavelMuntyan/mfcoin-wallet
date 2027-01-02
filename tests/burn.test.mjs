@@ -187,5 +187,5 @@ test('Android: the same review, the burn button with biometrics, one prompt for 
   assert.match(signing, /requestBiometricUnlock/);
   assert.match(read('src/web/biometric.ts'), /if \(globalThis\.MFCoinBiometric\) \{\s+const password = await invoke\(\(callbackId\) => nativeBridge\(\)\.unlock\(callbackId\)/);
   assert.match(read('src/ui/Burn.tsx'), /biometricLabel="Burn with biometrics"/);
-  assert.match(read('android/app/build.gradle'), /versionCode 737\n\s+versionName '0\.7\.35'/);
+  assert.match(read('android/app/build.gradle'), /versionCode 738\n\s+versionName '0\.7\.35\.1'/);
 });
