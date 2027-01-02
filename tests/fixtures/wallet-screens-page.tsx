@@ -201,6 +201,16 @@ async function steps() {
     (out.failed as unknown[]).push(shownResult());
     await press('Back to the wallet');
   }
+  // To the own address: there is no movement, the entry of this device settles it.
+  const self = entry({ id: undefined, kind: undefined, recipient: A.accountId, amount: String(1.5 * MFC) });
+  history = [self];
+  answers['chain.transfer'] = () => ({ ...done(), recipient: A.accountId, status: 'pending', blockHash: null });
+  await review();
+  await sign();
+  await wait(100);
+  out.self = shownResult();
+  await press('Back to the wallet');
+  await fresh();
   out.pendingResult = [];
   for (const rows of [[entry({})], [{ ...movement, recipient: hex('44') }, entry({})], [movement, entry({})], [{ ...movement, kind: undefined, status: 'failed' }, entry({})]]) {
     history = rows;

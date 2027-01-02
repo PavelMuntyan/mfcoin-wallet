@@ -607,25 +607,32 @@ function mapExplorerMovement(movement: ExplorerMovement): HistoryEntry {
 }
 
 /**
- * The Explorer has no word for a failure: it lists only the fee, as a final movement. So a failed entry of this device takes
- * the place of that row (which page has it does not matter), and an open one stays until its own movement is there.
+ * The Explorer lists movements, and some transactions have only the one of their fee: a failed one, a payment to the own
+ * address and a batch of tokens. The entry of this device takes the place of that row, on whatever page it is. An open
+ * entry stays until its own movement is there.
  */
 function joinHistory(events: HistoryEntry[], local: HistoryEntry[], accountId: string, hasOlder: boolean): { rows: HistoryEntry[]; localOnly: HistoryEntry[] } {
   let rows = events;
   const oldest = events.at(-1)?.timestamp ?? 0;
   const localOnly = local.filter((entry) => {
     const same = entry.hash ? events.filter((event) => event.hash === entry.hash) : [];
-    if (entry.status === 'finalized') return !same.length;
-    if (entry.status !== 'failed') return !same.some((event) => provesPayment(event, entry));
-    // A failed transaction takes nothing but its fee.
+    const proofs = same.filter((event) => provesPayment(event, entry));
+    if (entry.status === 'failed') {
+      // Versions before 0.7.33 could call a paid transaction failed when its block had a network upgrade. A failed one moves nothing.
+      if (entry.blockHash && proofs.some((event) => event.blockHash === entry.blockHash)) return false;
+    } else if (entry.status !== 'finalized' || proofs.length) {
+      return !proofs.length;
+    } else if (entry.sender !== entry.recipient && (entry.kind !== 'multisend' || entry.assetId === undefined)) {
+      return !same.length;
+    }
     const fee = same.find((event) => event.kind === 'withdraw' && event.sender === entry.sender && (!entry.blockHash || event.blockHash === entry.blockHash));
     // Its fee is on an older page, and there it stands.
     if (!fee) return entry.sender !== accountId || !hasOlder || entry.timestamp >= oldest;
     const paid = BigInt(fee.fee) > 0n ? fee.fee : fee.amount;
-    const failed = { ...entry, fee: paid, ...(entry.kind === 'withdraw' ? { amount: paid } : {}), blockNumber: fee.blockNumber, timestamp: fee.timestamp };
+    const own = { ...entry, fee: paid, ...(entry.kind === 'withdraw' ? { amount: paid } : {}), blockNumber: fee.blockNumber, timestamp: fee.timestamp };
     // A payment says its fee itself (historyDetail), and a signature is stored as its fee. Beside anything else the row stays.
     const saysFee = !entry.kind || ['transfer', 'multisend', 'withdraw'].includes(entry.kind);
-    rows = rows.flatMap((row) => row === fee ? saysFee ? [failed] : [failed, fee] : [row]);
+    rows = rows.flatMap((row) => row === fee ? saysFee ? [own] : [own, fee] : [row]);
     return false;
   });
   return { rows, localOnly };

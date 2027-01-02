@@ -69,6 +69,8 @@ test('the screens of the wallet, step by step', { skip: chromePath ? false : 'Ch
       assert.deepEqual([shown[0], shown[1], shown[3]], [...failed, false]);
       assert.ok(shown[2], 'the reason stays');
     }
+    assert.match(seen.self[0], /^✓ Sent 1\.5 MFC to /);
+    assert.deepEqual([seen.self[1], seen.self[3]], [false, false]);
     const [feeOnly, other, paid, later] = seen.pendingResult;
     assert.deepEqual([feeOnly[0], feeOnly[3], other[0], other[3]], [null, true, null, true]);
     assert.match(paid[0], /^✓ Sent 1\.5 MFC to /);

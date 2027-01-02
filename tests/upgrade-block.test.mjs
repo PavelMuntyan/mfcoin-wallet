@@ -346,6 +346,41 @@ test('the same signed transaction in two blocks: the failure and the payment are
   assert.deepEqual(withHash(await explorerPage([...later, ...rowsOf(hash)]), hash).map(([status, kind]) => [status, kind]), [['finalized', 'transfer'], ['finalized', 'withdraw'], ['failed', undefined]]);
 });
 
+/** What the history shows for one stored entry of this device: [kind, status, fee] of the rows with its hash. */
+async function shownFor(entry, rows, direction, options) {
+  const key = [...values.keys()].find((name) => /^(?!.*asset).*history/i.test(name));
+  values.set(key, JSON.stringify([entry]));
+  return withHash(await explorerPage(rows, direction, options), entry.hash).map(([status, kind, fee]) => [kind, status, fee]);
+}
+const stored = (change) => ({ sender: account.accountId, recipient: RECIPIENT, amount: '5', fee: '1', hash: `0x${'e2'.repeat(32)}`, blockHash: BLOCK, status: 'finalized', timestamp: Date.now(), ...change });
+
+test('a payment to the own address and a token batch have no movement of MFC: their entry takes the place of the fee', async () => {
+  const batch = { kind: 'multisend', recipient: null, recipients: 2, assetId: 7, assetAmount: '9', amount: '0' };
+  for (const change of [{ recipient: account.accountId }, batch]) {
+    const entry = stored(change);
+    const own = [entry.kind, 'finalized', String(FEE)];
+    for (const direction of [undefined, 'before']) assert.deepEqual(await shownFor(entry, [...rowsOf(entry.hash), OTHER_ROW()], direction), [own]);
+    const old = { ...OTHER_ROW(), timestamp: new Date(Date.now() + 1000).toISOString() };
+    assert.deepEqual(await shownFor(entry, [old], undefined, { hasOlder: true }), [], 'it is on the older page');
+    assert.equal((await shownFor({ ...entry, status: 'pending', blockHash: null, firstBlock: HEIGHT, expiresAfter: HEIGHT + 63, lastCheckedNumber: HEIGHT + 63 }, rowsOf(entry.hash))).length, 2, 'an open one waits for the block');
+  }
+  // Any other payment keeps the rows of the Explorer: its movement may be on the next page.
+  for (const change of [{}, { kind: 'multisend', recipient: null }]) {
+    assert.deepEqual(await shownFor(stored(change), rowsOf(stored().hash)), [['withdraw', 'finalized', String(FEE)]]);
+    assert.deepEqual(await shownFor(stored(change), rowsOf(stored().hash, { paid: true })), [['transfer', 'finalized', String(FEE)], ['withdraw', 'finalized', String(FEE)]]);
+  }
+});
+
+test('an entry an old version wrongly called failed: the payment in the same block is shown alone', async () => {
+  const paid = [['transfer', 'finalized', String(FEE)], ['withdraw', 'finalized', String(FEE)]];
+  for (const change of [{}, { kind: 'multisend', recipient: null }]) {
+    const entry = stored({ status: 'failed', error: 'x', ...change });
+    assert.deepEqual(await shownFor(entry, rowsOf(entry.hash, { paid: true })), paid);
+    // In another block it is another run of the same transaction.
+    assert.equal((await shownFor(entry, rowsOf(entry.hash, { paid: true, blockHash: `0x${'ce'.repeat(32)}` }))).filter(([, status]) => status === 'failed').length, 1);
+  }
+});
+
 test('a token whose details failed in the second transaction: the history keeps the failure beside the created token', async () => {
   const entry = { id: 'x1', walletId: account.id, accountId: account.accountId, operation: 'create', stage: 'metadata', assetId: 12, amount: '0', name: 'T', symbol: 'T', decimals: 6, fee: '1', maxFee: '1', hash: `0x${'a2'.repeat(32)}`, createHash: `0x${'a1'.repeat(32)}`, blockHash: BLOCK, status: 'failed', error: 'BadOrigin', timestamp: 1 };
   const key = [...values.keys()].find((name) => /asset.*history/i.test(name));
@@ -353,4 +388,8 @@ test('a token whose details failed in the second transaction: the history keeps 
   const created = { id: '5', assetId: 12, blockNumber: HEIGHT, blockHash: BLOCK, extrinsicHash: entry.createHash, kind: 'created', fromAccount: account.accountId, toAccount: account.accountId, amount: null, fee: '1', assetName: 'T', assetSymbol: 'T', assetDecimals: 6, timestamp: new Date().toISOString() };
   const shown = await explorerPage([created], undefined, { assets: true });
   assert.deepEqual(shown.map(({ kind, status }) => [kind, status]), [['created', 'finalized'], [undefined, 'failed']]);
+  // Called failed by an old version, but the Explorer has the event of this very transaction.
+  values.set(key, JSON.stringify([{ ...entry, operation: 'transfer', stage: 'operation', createHash: undefined }]));
+  const moved = { ...created, extrinsicHash: entry.hash, kind: 'transfer', amount: '5' };
+  assert.deepEqual((await explorerPage([moved], undefined, { assets: true })).map(({ kind, status }) => [kind, status]), [['transfer', 'finalized']]);
 });
