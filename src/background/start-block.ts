@@ -6,8 +6,8 @@ import { GENESIS_HASH } from '../shared/network';
  * the limit is the same for a new wallet, after months without use and while finality stands still.
  */
 const KNOWN_BLOCKS: Record<string, { number: number; time: number }> = {
-  '0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e': { number: 470_469, time: Date.UTC(2026, 11, 31, 1, 53) },
-  '0xfb9eb1e056d815df2090d33f049d1e823430eb7d700cc12eb6949acac470382a': { number: 306_453, time: Date.UTC(2026, 11, 31, 1, 53) }
+  '0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e': { number: 504_120, time: Date.UTC(2027, 0, 2, 10, 55) },
+  '0xfb9eb1e056d815df2090d33f049d1e823430eb7d700cc12eb6949acac470382a': { number: 340_676, time: Date.UTC(2027, 0, 2, 10, 55) }
 };
 /** Blocks come every 6 s on average. */
 const FASTEST_BLOCK_MS = 5_000;

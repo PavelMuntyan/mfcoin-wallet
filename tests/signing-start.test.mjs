@@ -132,14 +132,14 @@ test('a start block the network should not have yet is refused before anything i
 });
 
 test('the limit follows the time, without a memory of its own', () => {
-  const day = 86_400_000; const now = Date.UTC(2026, 11, 31, 1, 53);
-  const real = (days) => 470_469 + days * 14_400; // a block every 6 s
+  const day = 86_400_000; const now = Date.UTC(2027, 0, 2, 10, 55);
+  const real = (days) => 504_120 + days * 14_400; // a block every 6 s
   // A new wallet, one that was not used for months, and one release that is a year old: the real chain always fits,
   // also when blocks came 10 % faster all the time.
   for (const days of [0, 1, 30, 120, 365]) {
     const at = now + days * day;
     w.assertStartBlock(real(days), real(days) + 1, at);
-    w.assertStartBlock(Math.floor(470_469 + days * 14_400 * 1.1), Infinity, at);
+    w.assertStartBlock(Math.floor(504_120 + days * 14_400 * 1.1), Infinity, at);
     assert.ok(w.highestBlock(at) - real(days) <= 43_200 + days * 2_880, 'days, not years, above it');
     assert.throws(() => w.assertStartBlock(w.highestBlock(at) + 1, Infinity, at), /should not have yet/);
   }
